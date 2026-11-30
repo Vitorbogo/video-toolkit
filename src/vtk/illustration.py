@@ -1,15 +1,20 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
-Subcommands (to come): `init` (scaffold a video's illustration project from a style, Task 3) and
-`previews` (contact sheets of every style x variant in the author's brand, Task 7).
-Only the catalog functions exist for now.
+  python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
+
+`init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
+style x variant in the author's brand, Task 7) is still to come.
 """
-import os
-import re
+import argparse, datetime, json, os, re, shutil, subprocess, sys
+
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if os.path.join(ROOT, "src") not in sys.path:
+    sys.path.insert(0, os.path.join(ROOT, "src"))
+from vtk import brand as brand_mod, preset  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
+HF = ["npx", "hyperframes@0.9.16"]
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
 
 
@@ -25,3 +30,88 @@ def variants(style):
         text = f.read()
     m = re.search(r"(?ms)^## Variants\s*\n(.*?)(?=^## |\Z)", text)
     return re.findall(r"(?m)^- `([^`]+)`:", m.group(1)) if m else []
+
+
+def run_hf(args, cwd):
+    subprocess.run(HF + args, cwd=cwd, check=True)
+
+
+def board_vars(brand, style, variant):
+    return {}
+
+
+def _rewrite(html, variant, duration):
+    m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
+    if not m:
+        raise SystemExit("example.html has no #root")
+    tag = m.group(0)
+    dm = re.search(r'data-duration="([^"]*)"', tag)
+    orig = float(dm.group(1)) if dm else None
+    new = f"{duration:g}"
+
+    def fix_dur(mm):
+        try:
+            return f'data-duration="{new}"' if float(mm.group(1)) == orig else mm.group(0)
+        except ValueError:
+            return mm.group(0)
+
+    html = re.sub(r'data-duration="([^"]*)"', fix_dur, html)
+    m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
+    tag = re.sub(r'data-variant="[^"]*"', f'data-variant="{variant}"', m.group(0))
+    return html[:m.start()] + tag + html[m.end():]
+
+
+def scaffold(project, style, variant, duration, brand, ground, force=False):
+    vs = variants(style)
+    if variant not in vs:
+        raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}")
+    if os.path.exists(project):
+        if not force:
+            raise SystemExit(f"{project} already exists; use --force to replace it")
+        shutil.rmtree(project)
+    parent = os.path.dirname(project)
+    os.makedirs(parent, exist_ok=True)
+    run_hf(["init", os.path.basename(project), "--example", "blank", "--non-interactive",
+            "--skip-skills", "--resolution", "square"], cwd=parent)
+    src = os.path.join(ROOT, STYLES_DIR, style)
+    with open(os.path.join(src, "example.html"), encoding="utf-8") as f:
+        html = _rewrite(f.read(), variant, duration)
+    with open(os.path.join(project, "index.html"), "w", encoding="utf-8") as f:
+        f.write(html)
+    assets = os.path.join(project, "assets")
+    os.makedirs(assets, exist_ok=True)
+    if os.path.isdir(os.path.join(src, "assets")):
+        shutil.copytree(os.path.join(src, "assets"), assets, dirs_exist_ok=True)
+    brand_mod.write_css(brand, ground, assets, board_vars(brand, style, variant))
+
+
+def init(name, style, variant, duration, force=False, videos_dir=None):
+    videos_dir = videos_dir or os.path.join(ROOT, "videos")
+    vdir = os.path.join(videos_dir, name)
+    project = os.path.join(vdir, "illustration")
+    p = os.path.join(vdir, "preset.json")
+    if not os.path.exists(p):
+        p = os.path.join(ROOT, "presets", "tiktok-vertical.json")
+    ground = brand_mod.ground_from_preset(preset.load(p))
+    scaffold(project, style, variant, duration, brand_mod.load(), ground, force)
+    with open(os.path.join(project, "style.json"), "w", encoding="utf-8") as f:
+        json.dump({"style": style, "variant": variant,
+                   "created": datetime.date.today().isoformat()}, f, indent=2)
+    return project
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    i = sub.add_parser("init", help="scaffold videos/<name>/illustration from a style")
+    i.add_argument("--name", required=True)
+    i.add_argument("--style", required=True)
+    i.add_argument("--variant", required=True)
+    i.add_argument("--duration", type=float, required=True)
+    i.add_argument("--force", action="store_true")
+    a = ap.parse_args()
+    print(init(a.name, a.style, a.variant, a.duration, a.force))
+
+
+if __name__ == "__main__":
+    main()
