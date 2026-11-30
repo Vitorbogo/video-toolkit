@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=882, height=850" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="assets/brand.css" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 882px; height: 850px; overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: 882px; height: 850px; font-family: "brand-text"; }
+
+      /* the board: inset 40 px so it reads as a board, not as a light video */
+      #board { position: absolute; left: 40px; top: 40px; width: 802px; height: 770px; border-radius: 26px;
+               background: var(--board); border: 10px solid color-mix(in srgb, var(--board), var(--board-ink) 16%);
+               overflow: hidden; }
+      #board svg { position: absolute; left: -10px; top: -10px; width: 802px; height: 770px; }
+
+      /* strokes: ink for the drawing, accent only for underlines, arrows and circles (never text) */
+      .ink, .acc { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .ink { stroke: var(--board-ink); stroke-width: 6; }
+      .acc { stroke: var(--accent); stroke-width: 8; }
+      .wobble { filter: url(#wobble); }
+
+      /* text: always board-ink, revealed left to right by its clip rect */
+      .t { fill: var(--board-ink); text-anchor: middle; }
+      .title { font-family: "brand-title"; font-size: 66px; }
+      .label { font-family: "brand-text"; font-size: 50px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-variant="white" data-composition-id="main" data-start="0" data-duration="14" data-width="882" data-height="850">
+      <div id="board" class="clip" data-start="0" data-duration="14" data-track-index="0">
+        <svg viewBox="0 0 802 770">
+          <defs>
+            <!-- hand-drawn wobble: fixed seed and frequency, never animated -->
+            <filter id="wobble" filterUnits="userSpaceOnUse" x="0" y="0" width="802" height="770">
+              <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="noise" />
+              <feDisplacementMap in="SourceGraphic" in2="noise" scale="6" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+            <clipPath id="c-title"><rect class="wr" x="150" y="80" width="0" height="110" /></clipPath>
+            <clipPath id="c-plan"><rect class="wr" x="51" y="320" width="0" height="100" /></clipPath>
+            <clipPath id="c-build"><rect class="wr" x="321" y="320" width="0" height="100" /></clipPath>
+            <clipPath id="c-ship"><rect class="wr" x="591" y="320" width="0" height="100" /></clipPath>
+            <clipPath id="c-repeat"><rect class="wr" x="280" y="606" width="0" height="80" /></clipPath>
+          </defs>
+
+          <!-- 1. title + underline -->
+          <text class="t title" x="401" y="158" clip-path="url(#c-title)">How it works</text>
+          <g class="wobble">
+            <path id="underline" class="acc" d="M178 196 C260 186 340 190 420 188 C500 186 570 190 626 184" />
+
+            <!-- 2. three steps -->
+            <path id="box1" class="ink" d="M55 293 L209 289 Q223 288 222 302 L224 428 Q224 442 209 441 L53 443 Q39 443 40 428 L42 302 Q42 291 67 292" />
+            <path id="box2" class="ink" d="M326 291 L478 292 Q492 291 493 305 L491 430 Q492 443 478 443 L324 441 Q310 442 311 427 L310 304 Q311 290 339 293" />
+            <path id="box3" class="ink" d="M594 294 L750 290 Q764 290 763 303 L762 427 Q763 441 750 442 L595 444 Q580 444 581 429 L583 301 Q583 290 608 291" />
+
+            <!-- arrows between the steps -->
+            <path id="arrow1" class="acc" d="M238 368 C258 362 276 370 296 364" />
+            <path id="head1" class="acc" d="M280 348 L298 364 L281 381" />
+            <path id="arrow2" class="acc" d="M508 368 C528 372 546 362 566 366" />
+            <path id="head2" class="acc" d="M550 350 L568 366 L551 383" />
+
+            <!-- 3. back to the start -->
+            <path id="loop" class="ink" d="M672 458 C686 540 560 550 401 550 C240 550 114 544 132 462" />
+            <path id="head3" class="ink" d="M112 482 L132 458 L152 482" />
+
+            <!-- 4. circle around the word that matters -->
+            <path id="circle" class="acc" d="M311 601 C316 599 332 594 344 592 C355 590 369 589 382 589 C394 588 408 589 420 590 C432 591 444 593 455 595 C466 597 477 600 486 603 C496 606 505 610 513 613 C522 617 530 621 536 626 C542 630 548 635 551 640 C555 645 557 651 557 656 C556 661 554 667 549 672 C545 677 538 682 531 686 C523 690 513 694 504 697 C494 700 483 703 472 705 C461 707 449 709 438 711 C426 712 414 713 401 713 C389 714 376 714 363 713 C351 712 338 711 326 709 C314 706 303 703 294 699 C284 696 276 691 270 686 C264 682 259 677 257 671 C254 666 253 661 253 656 C253 651 254 646 256 641 C259 636 262 631 266 626 C271 621 277 616 284 612 C291 608 299 603 309 600 C319 596 331 593 343 591 C355 589 368 588 381 588 C394 587 414 589 420 589" />
+          </g>
+
+          <text class="t label" x="132" y="384" clip-path="url(#c-plan)">Plan</text>
+          <text class="t label" x="402" y="384" clip-path="url(#c-build)">Build</text>
+          <text class="t label" x="672" y="384" clip-path="url(#c-ship)">Ship</text>
+          <text class="t label" x="401" y="668" clip-path="url(#c-repeat)">repeat</text>
+        </svg>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // Every stroke is normalized to length 1, hidden until its draw starts (a round cap would leave a dot).
+      const strokes = gsap.utils.toArray("#board path");
+      strokes.forEach((p) => p.setAttribute("pathLength", "1"));
+      gsap.set(strokes, { attr: { "stroke-dasharray": "1 1", "stroke-dashoffset": 1 }, visibility: "hidden" });
+      gsap.set("#board", { opacity: 0, scale: 0.96 });
+
+      const draw = (sel, at, duration) => {
+        tl.set(sel, { visibility: "visible" }, at);
+        tl.to(sel, { attr: { "stroke-dashoffset": 0 }, duration, ease: "power1.inOut" }, at);
+      };
+      // Text is "written": its clip rect grows left to right.
+      const write = (clip, width, at, duration) =>
+        tl.to(`${clip} rect`, { attr: { width }, duration, ease: "none" }, at);
+
+      // 0. the board
+      tl.to("#board", { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.4)" }, 0.3);
+
+      // 1. "here's how it works" (1.0 s)
+      write("#c-title", 500, 1.0, 0.7);
+      draw("#underline", 1.8, 0.45);
+
+      // 2. "first you plan" (2.6 s), "then you build" (4.8 s), "then you ship" (7.0 s)
+      draw("#box1", 2.6, 0.6);
+      write("#c-plan", 162, 3.1, 0.35);
+      draw("#arrow1", 4.4, 0.3);
+      draw("#head1", 4.7, 0.15);
+      draw("#box2", 4.8, 0.6);
+      write("#c-build", 162, 5.3, 0.4);
+      draw("#arrow2", 6.6, 0.3);
+      draw("#head2", 6.9, 0.15);
+      draw("#box3", 7.0, 0.6);
+      write("#c-ship", 162, 7.5, 0.35);
+
+      // 3. "and then you start again" (9.4 s)
+      draw("#loop", 9.4, 0.9);
+      draw("#head3", 10.3, 0.2);
+      write("#c-repeat", 245, 10.5, 0.45);
+
+      // 4. "the secret is to repeat" (12.0 s)
+      draw("#circle", 12.0, 0.7);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

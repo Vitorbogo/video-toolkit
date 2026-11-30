@@ -15,6 +15,8 @@ from vtk import brand as brand_mod, preset  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
+BOARDS = {"white": "#FFFFFF", "black": "#161616"}
+INKS = {"light": "#1A1A1A", "dark": "#F5F5F5"}
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
 
 
@@ -32,12 +34,44 @@ def variants(style):
     return re.findall(r"(?m)^- `([^`]+)`:", m.group(1)) if m else []
 
 
+def _brand_board(brand):
+    return brand.get("styles", {}).get("whiteboard", {}).get("board")
+
+
+def available_variants(style, brand):
+    vs = variants(style)
+    if style == "whiteboard" and not _brand_board(brand):
+        vs = [v for v in vs if v != "brand"]
+    return vs
+
+
 def run_hf(args, cwd):
     subprocess.run(HF + args, cwd=cwd, check=True)
 
 
 def board_vars(brand, style, variant):
-    return {}
+    """CSS variables for a style's board: --board and --board-ink (whiteboard only).
+
+    Ink is picked from the board's luminance. Ink below 4.5:1 on the board is an error; accent,
+    success or danger below 3:1 is a warning (use that slot for shapes, never for text).
+    """
+    if style != "whiteboard":
+        return {}
+    board = _brand_board(brand) if variant == "brand" else BOARDS.get(variant)
+    if not board:
+        raise SystemExit(f"whiteboard variant '{variant}' has no board color"
+                         + (" (set styles.whiteboard.board in profile/brand.json)" if variant == "brand" else ""))
+    ink = INKS["light"] if brand_mod.luminance(board) > 0.179 else INKS["dark"]
+    ratio = brand_mod.contrast(ink, board)
+    if ratio < 4.5:
+        raise SystemExit(f"whiteboard: board {board} has too little contrast with its ink {ink} "
+                         f"({ratio:.1f}:1, needs 4.5:1); pick a lighter or darker board")
+    for slot in ("accent", "success", "danger"):
+        r = brand_mod.contrast(brand["colors"][slot], board)
+        if r < 3.0:
+            print(f"warning: whiteboard {variant}: {slot} {r:.1f}:1 on board {board} (under 3:1); "
+                  f"use {slot} for shapes and underlines, never for text", file=sys.stderr)
+    return {"board": board, "board-ink": ink}
 
 
 def _rewrite(html, variant, duration):
@@ -62,9 +96,12 @@ def _rewrite(html, variant, duration):
 
 
 def scaffold(project, style, variant, duration, brand, ground, force=False):
-    vs = variants(style)
+    vs = available_variants(style, brand)
     if variant not in vs:
-        raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}")
+        hint = ""
+        if variant in variants(style):
+            hint = " ('brand' needs styles.whiteboard.board in profile/brand.json)"
+        raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}{hint}")
     if os.path.exists(project):
         if not force:
             raise SystemExit(f"{project} already exists; use --force to replace it")

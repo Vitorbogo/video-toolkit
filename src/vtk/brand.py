@@ -4,19 +4,20 @@ Default: presets/illustration/brand.json. The author's own: profile/brand.json (
 default slot by slot. Slots are fixed, an unknown one is an error (catches typos):
 
     colors: surface line ink muted accent success danger        fonts: title text  ({family, file, weight})
-    styles: per-style overrides (validated elsewhere)
+    styles: per-style settings; only {"whiteboard": {"board": "#RRGGBB"}} exists
 
 There is no ground color slot: --ground comes from the video preset's canvas.bg.
 write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
 "brand-title"/"brand-text", and warm-up rules so the fonts are loaded before the first frame).
 """
-import json, os, shutil
+import json, os, re, shutil
 
 from vtk.preset import merge, resolve
 
 DEFAULT = "presets/illustration/brand.json"
 PROFILE = "profile/brand.json"
 TOP = ("colors", "fonts", "styles")
+STYLE_KEYS = {"whiteboard": ("board",)}
 FORMATS = {".ttf": "truetype", ".otf": "opentype", ".woff": "woff", ".woff2": "woff2"}
 
 
@@ -34,6 +35,17 @@ def load(profile_path=PROFILE):
         for slot in over.get(k, {}):
             if slot not in base[k]:
                 raise SystemExit("brand: unknown %s slot '%s' (allowed: %s)" % (k, slot, ", ".join(base[k])))
+    for style, opts in over.get("styles", {}).items():
+        if style not in STYLE_KEYS:
+            raise SystemExit("brand: unknown style '%s' in styles (allowed: %s)" % (style, ", ".join(STYLE_KEYS)))
+        if not isinstance(opts, dict):
+            raise SystemExit("brand: styles.%s must be an object" % style)
+        for key, value in opts.items():
+            if key not in STYLE_KEYS[style]:
+                raise SystemExit("brand: unknown key '%s' in styles.%s (allowed: %s)"
+                                 % (key, style, ", ".join(STYLE_KEYS[style])))
+            if not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(value)):
+                raise SystemExit("brand: styles.%s.%s must be a #RRGGBB color, got '%s'" % (style, key, value))
     return merge(base, over)
 
 

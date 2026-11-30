@@ -1,4 +1,4 @@
-import json, os, re, sys, tempfile, unittest
+import contextlib, io, json, os, re, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import brand, illustration
@@ -95,6 +95,60 @@ class Init(unittest.TestCase):
             json.dump({"base": "presets/tiktok-vertical.json", "canvas": {"bg": "0x000000"}}, f)
         p = self.init("b")
         self.assertIn("--ground: #000000", read(os.path.join(p, "assets", "brand.css")))
+
+
+class Board(unittest.TestCase):
+    def vars(self, b, variant):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            v = illustration.board_vars(b, "whiteboard", variant)
+        return v, err.getvalue()
+
+    def test_board_white(self):
+        v, err = self.vars(brand.load(None), "white")
+        self.assertEqual(v, {"board": "#FFFFFF", "board-ink": "#1A1A1A"})
+        self.assertRegex(err, r"accent \d+\.\d:1")
+
+    def test_board_black(self):
+        v, _ = self.vars(brand.load(None), "black")
+        self.assertEqual(v, {"board": "#161616", "board-ink": "#F5F5F5"})
+
+    def test_other_styles_no_vars(self):
+        self.assertEqual(illustration.board_vars(brand.load(None), "cards", "default"), {})
+
+    def test_brand_variant_needs_board(self):
+        b = brand.load(None)
+        self.assertEqual(illustration.available_variants("whiteboard", b), ["white", "black"])
+        self.assertEqual(illustration.available_variants("cards", b), ["default"])
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as c:
+            illustration.scaffold(os.path.join(d, "illustration"), "whiteboard", "brand", 10, b, "#141B2D")
+        self.assertIn("white, black", str(c.exception))
+        b = brand.merge(b, {"styles": {"whiteboard": {"board": "#FDF6E3"}}})
+        self.assertEqual(illustration.available_variants("whiteboard", b), ["white", "black", "brand"])
+        v, _ = self.vars(b, "brand")
+        self.assertEqual(v["board"], "#FDF6E3")
+        self.assertEqual(v["board-ink"], "#1A1A1A")
+
+    def test_board_low_contrast_fails(self):
+        b = brand.merge(brand.load(None), {"styles": {"whiteboard": {"board": "#808080"}}})
+        with self.assertRaises(SystemExit) as c:
+            self.vars(b, "brand")
+        self.assertIn("contrast", str(c.exception))
+        self.assertIn("#808080", str(c.exception))
+
+    def test_scaffold_whiteboard_css(self):
+        calls = []
+        orig = illustration.run_hf
+        illustration.run_hf = lambda args, cwd: (calls.append(args), os.makedirs(os.path.join(cwd, args[1])))
+        self.addCleanup(lambda: setattr(illustration, "run_hf", orig))
+        with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
+            p = os.path.join(d, "illustration")
+            illustration.scaffold(p, "whiteboard", "black", 10, brand.load(None), "#141B2D")
+            css = read(os.path.join(p, "assets", "brand.css"))
+            html = read(os.path.join(p, "index.html"))
+        self.assertIn("--board: #161616", css)
+        self.assertIn("--board-ink: #F5F5F5", css)
+        self.assertIn('data-variant="black"', html)
 
 
 if __name__ == "__main__":

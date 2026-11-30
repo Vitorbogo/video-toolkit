@@ -39,7 +39,18 @@ class Load(unittest.TestCase):
 
     def test_styles_key_accepted(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertIn("styles", brand.load(write(d, "b.json", {"styles": {"x": {}}})))
+            b = brand.load(write(d, "b.json", {"styles": {"whiteboard": {"board": "#FDF6E3"}}}))
+        self.assertEqual(b["styles"]["whiteboard"]["board"], "#FDF6E3")
+
+    def test_brand_styles_validation(self):
+        for bad, name in [({"styles": {"cards": {}}}, "cards"),
+                          ({"styles": {"whiteboard": {"paper": "#FFF"}}}, "paper"),
+                          ({"styles": {"whiteboard": {"board": "white"}}}, "board"),
+                          ({"styles": {"whiteboard": "#FFFFFF"}}, "whiteboard")]:
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(SystemExit) as c:
+                    brand.load(write(d, "b.json", bad))
+                self.assertIn(name, str(c.exception))
 
 
 class Colors(unittest.TestCase):
