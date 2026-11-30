@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=882, height=850" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="assets/brand.css" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 882px; height: 850px; overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: 882px; height: 850px; font-family: "brand-text"; color: var(--ink); }
+      #words { position: absolute; inset: 0; }
+
+      /* keywords: brand title font, ink; .acc is the one word that matters */
+      .kw { font-family: "brand-title"; font-weight: 800; line-height: 1; white-space: nowrap; color: var(--ink);
+            letter-spacing: -0.01em; }
+      .kw.acc { color: var(--accent); }
+      .n { font-variant-numeric: tabular-nums; }
+
+      /* word: one keyword at a time, centred */
+      #root[data-variant="word"] .kw { position: absolute; inset: 0; display: flex; flex-direction: column;
+                                       align-items: center; justify-content: center; text-align: center; }
+      #root[data-variant="word"] .kw .n { line-height: 0.9; }
+      #root[data-variant="word"] .kw .unit { font-family: "brand-text"; font-weight: 700; font-size: 72px;
+                                             color: var(--muted); margin-top: 10px; }
+
+      /* stack: keywords pile up top to bottom, left-aligned; the column is laid out from the start */
+      #root[data-variant="stack"] #words { display: flex; flex-direction: column; justify-content: center;
+                                           align-items: flex-start; padding: 0 61px; gap: 0.2em; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-variant="word" data-composition-id="main" data-start="0" data-duration="12" data-width="882" data-height="850">
+      <div id="words" class="clip" data-start="0" data-duration="12" data-track-index="0">
+        <!-- "Good habits..." -->
+        <div class="kw" data-at="0.4">habits</div>
+        <!-- "...come down to three steps." -->
+        <div class="kw" data-at="2.2"><span class="n">3</span> <span class="unit">steps</span></div>
+        <!-- "Start small," -->
+        <div class="kw" data-at="4.4">start small</div>
+        <!-- "repeat it" -->
+        <div class="kw" data-at="6.2">repeat</div>
+        <!-- "every single day," -->
+        <div class="kw" data-at="7.9">every day</div>
+        <!-- "and what makes it stick is consistency." -->
+        <div class="kw acc" data-at="10.0">consistency</div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      const variant = document.getElementById("root").dataset.variant;
+      const items = gsap.utils.toArray("#words .kw");
+      const brand = getComputedStyle(document.documentElement);
+      const muted = brand.getPropertyValue("--muted").trim();
+
+      // Size from the character count (no text measuring: fonts may still be loading when this runs).
+      // Tuned for Poppins ExtraBold; lower MAX if a wider brand font touches the edge.
+      const WIDTH = 760, HEIGHT = 730, EM = 0.64, MAX = { word: 170, number: 280, stack: 100 };
+      const label = (el) => el.textContent.trim().replace(/\s+/g, " ");
+      const fit = (chars, max) => Math.min(max, Math.floor(WIDTH / (chars * EM)));
+      if (variant === "stack") {
+        // one size for every line: the longest line fits the width, and all lines (1.2 em each) fit the height
+        const size = Math.min(Math.floor(HEIGHT / (items.length * 1.2)),
+                              ...items.map((el) => fit(label(el).length, MAX.stack)));
+        document.getElementById("words").style.fontSize = size + "px";
+      } else {
+        items.forEach((el) => {
+          const n = el.querySelector(".n");
+          if (n) n.style.fontSize = fit(label(n).length, MAX.number) + "px";
+          else el.style.fontSize = fit(label(el).length, MAX.word) + "px";
+        });
+      }
+
+      // Numbers count up from 0 to the value written in the HTML.
+      const count = (el, at) => {
+        const n = el.querySelector(".n");
+        if (!n) return;
+        const to = Number(n.textContent), v = { x: 0 };
+        n.textContent = "0";
+        tl.to(v, { x: to, duration: 0.7, ease: "power1.out",
+          onUpdate: () => { n.textContent = String(Math.round(v.x)); } }, at);
+      };
+
+      gsap.set(items, { opacity: 0 });
+      items.forEach((el, i) => {
+        const at = Number(el.dataset.at);
+        if (variant === "stack") {
+          // the line before dims as this one lands, so every earlier line is muted (the accent word never dims)
+          const prev = items[i - 1];
+          if (prev && !prev.classList.contains("acc")) tl.to(prev, { color: muted, duration: 0.3, ease: "power1.out" }, at);
+          tl.fromTo(el, { opacity: 0, y: 24, scale: 0.92, transformOrigin: "0% 50%" },
+                        { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: "back.out(1.7)" }, at);
+        } else {
+          // the previous keyword leaves just before this one arrives
+          if (i > 0) tl.to(items[i - 1], { opacity: 0, y: -40, duration: 0.15, ease: "power2.in" }, at - 0.15);
+          tl.fromTo(el, { opacity: 0, y: 40, scale: 0.8 },
+                        { opacity: 1, y: 0, scale: 1, duration: 0.35, ease: "back.out(1.7)" }, at);
+        }
+        count(el, at);
+      });
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
