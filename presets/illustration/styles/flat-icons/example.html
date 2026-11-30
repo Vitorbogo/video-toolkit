@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=882, height=850" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="assets/brand.css" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 882px; height: 850px; overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: 882px; height: 850px; font-family: "brand-text"; color: var(--ink); }
+      #scene { position: absolute; inset: 0; }
+
+      /* nodes: a 200 px box for the icon, its label under it; .key is the one that matters */
+      .node { position: absolute; width: 260px; display: flex; flex-direction: column; align-items: center; }
+      .tile { width: 200px; height: 200px; display: flex; align-items: center; justify-content: center;
+              color: var(--ink); }
+      .tile svg { display: block; }
+      .label { margin-top: 22px; font-family: "brand-text"; font-weight: 700; font-size: 50px; line-height: 1.1;
+               color: var(--ink); white-space: nowrap; }
+
+      /* outline: the icon alone on the ground, Lucide's 2 px stroke scaled up; the key icon in accent */
+      #root[data-variant="outline"] .tile svg { width: 200px; height: 200px; }
+      #root[data-variant="outline"] .key .tile { color: var(--accent); }
+
+      /* tile: the outline icon on a solid rounded tile; surface + ink, the key tile accent + ground */
+      #root[data-variant="tile"] .tile { border-radius: 48px; background: var(--surface);
+                                         border: 4px solid color-mix(in srgb, var(--surface), var(--ink) 12%); }
+      #root[data-variant="tile"] .tile svg { width: 116px; height: 116px; }
+      #root[data-variant="tile"] .key .tile { background: var(--accent); border-color: var(--accent);
+                                              color: var(--ground); }
+
+      /* connections: flat arrows, a rounded bar and a solid head */
+      #links { position: absolute; inset: 0; width: 882px; height: 850px; }
+      .shaft { fill: none; stroke: var(--muted); stroke-width: 12; stroke-linecap: round; }
+      .head { fill: var(--muted); stroke: var(--muted); stroke-width: 6; stroke-linejoin: round; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-variant="outline" data-composition-id="main" data-start="0" data-duration="12" data-width="882" data-height="850">
+      <div id="scene" class="clip" data-start="0" data-duration="12" data-track-index="0">
+        <svg id="links" viewBox="0 0 882 850">
+          <!-- idea -> build (right) -->
+          <path id="a1" class="shaft" pathLength="1" d="M361 171 L503 171" />
+          <path id="h1" class="head" d="M503 151 L525 171 L503 191 Z" />
+          <!-- build -> ship (down) -->
+          <path id="a2" class="shaft" pathLength="1" d="M651 387 L651 443" />
+          <path id="h2" class="head" d="M631 443 L651 465 L671 443 Z" />
+          <!-- ship -> learn (left) -->
+          <path id="a3" class="shaft" pathLength="1" d="M521 595 L379 595" />
+          <path id="h3" class="head" d="M379 575 L357 595 L379 615 Z" />
+          <!-- learn -> idea (up): the loop closes -->
+          <path id="a4" class="shaft" pathLength="1" d="M231 463 L231 407" />
+          <path id="h4" class="head" d="M211 407 L231 385 L251 407 Z" />
+        </svg>
+
+        <div class="node" id="idea" style="left: 101px; top: 71px;">
+          <div class="tile">
+            <!-- @license lucide-static v1.73.0 - ISC -->
+            <svg
+              class="lucide lucide-lightbulb"
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" />
+              <path d="M9 18h6" />
+              <path d="M10 22h4" />
+            </svg>
+          </div>
+          <div class="label">Idea</div>
+        </div>
+
+        <div class="node" id="build" style="left: 521px; top: 71px;">
+          <div class="tile">
+            <!-- @license lucide-static v1.73.0 - ISC -->
+            <svg
+              class="lucide lucide-hammer"
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9" />
+              <path d="m18 15 4-4" />
+              <path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5" />
+            </svg>
+          </div>
+          <div class="label">Build</div>
+        </div>
+
+        <div class="node" id="ship" style="left: 521px; top: 495px;">
+          <div class="tile">
+            <!-- @license lucide-static v1.73.0 - ISC -->
+            <svg
+              class="lucide lucide-rocket"
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" />
+              <path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09" />
+              <path d="M9 12a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.4 22.4 0 0 1-4 2z" />
+              <path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 .05 5 .05" />
+            </svg>
+          </div>
+          <div class="label">Ship</div>
+        </div>
+
+        <div class="node key" id="learn" style="left: 101px; top: 495px;">
+          <div class="tile">
+            <!-- @license lucide-static v1.73.0 - ISC -->
+            <svg
+              class="lucide lucide-chart-line"
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+              <path d="m19 9-5 5-4-4-3 3" />
+            </svg>
+          </div>
+          <div class="label">Learn</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // Arrows: the shaft draws (pathLength="1"), hidden until it starts (a round cap would leave a dot);
+      // the head pops at the end of it.
+      gsap.set(".shaft", { attr: { "stroke-dasharray": "1 1", "stroke-dashoffset": 1 }, visibility: "hidden" });
+      gsap.set(".head", { opacity: 0, scale: 0, transformOrigin: "50% 50%" });
+      gsap.set(".node .tile", { opacity: 0, scale: 0.6 });
+      gsap.set(".node .label", { opacity: 0, y: 16 });
+
+      const arrow = (n, at) => {
+        tl.set(`#a${n}`, { visibility: "visible" }, at);
+        tl.to(`#a${n}`, { attr: { "stroke-dashoffset": 0 }, duration: 0.25, ease: "power1.inOut" }, at);
+        tl.to(`#h${n}`, { opacity: 1, scale: 1, duration: 0.2, ease: "back.out(2)" }, at + 0.2);
+      };
+      // One node at a time: the icon pops in, its label follows.
+      const enter = (id, at) => {
+        tl.to(`#${id} .tile`, { opacity: 1, scale: 1, duration: 0.4, ease: "back.out(1.7)" }, at);
+        tl.to(`#${id} .label`, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, at + 0.12);
+      };
+
+      // "Every product starts with an idea." (0.4 s)
+      enter("idea", 0.4);
+      // "You build it," (2.6 s)
+      arrow(1, 2.2);
+      enter("build", 2.6);
+      // "you ship it," (4.8 s)
+      arrow(2, 4.4);
+      enter("ship", 4.8);
+      // "and you learn from how people use it." (7.0 s): the key node
+      arrow(3, 6.6);
+      enter("learn", 7.0);
+      // "That's what feeds the next idea." (9.4 s): the loop closes, the idea answers with a short beat
+      arrow(4, 9.2);
+      tl.to("#idea .tile", { scale: 1.1, duration: 0.15, ease: "power2.out", yoyo: true, repeat: 1 }, 9.6);
+
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>
