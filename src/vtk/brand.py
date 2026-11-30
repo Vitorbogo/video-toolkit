@@ -66,13 +66,19 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def check_fonts(brand):
+    """Every font file exists; SystemExit naming the slot and the path otherwise."""
+    for slot, f in brand["fonts"].items():
+        if not os.path.exists(resolve(f["file"])):
+            raise SystemExit("brand: font '%s' not found: %s" % (slot, f["file"]))
+
+
 def write_css(brand, ground, assets_dir, extra=None):
+    check_fonts(brand)
     os.makedirs(assets_dir, exist_ok=True)
     faces, warm = [], []
     for slot, f in brand["fonts"].items():
         src = resolve(f["file"])
-        if not os.path.exists(src):
-            raise SystemExit("brand: font '%s' not found: %s" % (slot, f["file"]))
         ext = os.path.splitext(src)[1].lower()
         name = "brand-%s%s" % (slot, ext)
         shutil.copyfile(src, os.path.join(assets_dir, name))

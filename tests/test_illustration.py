@@ -1,4 +1,4 @@
-import contextlib, io, json, os, re, sys, tempfile, unittest
+import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import brand, illustration
@@ -77,6 +77,94 @@ class Init(unittest.TestCase):
         # force: the old folder is removed so HyperFrames init can recreate it
         self.scaffold(force=True)
         self.assertEqual(len(self.calls), 1)
+
+    def old_project(self):
+        """An existing, approved project the author would lose on a bad --force."""
+        p = self.project()
+        os.makedirs(p)
+        with open(os.path.join(p, "index.html"), "w", encoding="utf-8") as f:
+            f.write("approved")
+        return p
+
+    def assert_untouched(self, p):
+        self.assertEqual(read(os.path.join(p, "index.html")), "approved")
+        self.assertEqual(sorted(os.listdir(self.tmp.name)), ["illustration"])
+
+    def test_force_missing_font_keeps_old(self):
+        p = self.old_project()
+        self.brand["fonts"]["text"]["file"] = "/nope/x.ttf"
+        with self.assertRaises(SystemExit) as c:
+            self.scaffold(force=True)
+        self.assertIn("text", str(c.exception))
+        self.assertIn("/nope/x.ttf", str(c.exception))
+        self.assertEqual(self.calls, [])
+        self.assert_untouched(p)
+
+    def test_force_low_contrast_keeps_old(self):
+        p = self.old_project()
+        b = brand.merge(self.brand, {"styles": {"whiteboard": {"board": "#808080"}}})
+        with self.assertRaises(SystemExit) as c:
+            self.scaffold(style="whiteboard", variant="brand", brand=b, force=True)
+        self.assertIn("contrast", str(c.exception))
+        self.assertEqual(self.calls, [])
+        self.assert_untouched(p)
+
+    def failing_hf(self, args, cwd):
+        self.calls.append(args)
+        if args[0] == "init":
+            os.makedirs(os.path.join(cwd, args[1]))  # half-built, as a real crash could leave it
+        raise subprocess.CalledProcessError(1, args)
+
+    def test_force_hf_failure_keeps_old(self):
+        p = self.old_project()
+        illustration.run_hf = self.failing_hf
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.scaffold(force=True)
+        self.assertEqual(len(self.calls), 1)
+        self.assert_untouched(p)
+
+    def test_failure_leaves_no_half_built_project(self):
+        illustration.run_hf = self.failing_hf
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.scaffold()
+        self.assertEqual(os.listdir(self.tmp.name), [])
+        # a temp folder left over by a crash is cleared, not reused
+        os.makedirs(os.path.join(self.project() + ".new", "illustration", "stale"))
+        illustration.run_hf = self.fake_hf
+        self.scaffold()
+        self.assertFalse(os.path.exists(os.path.join(self.project(), "stale")))
+        self.assertEqual(os.listdir(self.tmp.name), ["illustration"])
+
+    def test_crash_mid_swap_restores_old(self):
+        # the old project was moved aside and the process died before the new one took its place
+        self.old_project()
+        os.rename(self.project(), self.project() + ".old")
+        with self.assertRaises(SystemExit) as c:
+            self.scaffold()
+        self.assertIn("already exists", str(c.exception))
+        self.assert_untouched(self.project())
+
+    def test_force_replaces_project(self):
+        p = self.old_project()
+        self.scaffold(force=True)
+        self.assertIn('id="root"', read(os.path.join(p, "index.html")))
+        self.assertEqual(os.listdir(self.tmp.name), ["illustration"])
+
+    def test_init_bad_name(self):
+        for name in ["", ".", "..", "../x", "a/b", "a\\b", "/abs", os.path.join(self.tmp.name, "x")]:
+            with self.subTest(name=name):
+                with self.assertRaises(SystemExit) as c:
+                    self.init(name)
+                self.assertIn("--name", str(c.exception))
+        self.assertEqual(self.calls, [])
+
+    def test_init_bad_duration(self):
+        for d in (0, -3):
+            with self.subTest(duration=d):
+                with self.assertRaises(SystemExit) as c:
+                    illustration.init("vid", "cards", "default", d, videos_dir=self.tmp.name)
+                self.assertIn("--duration", str(c.exception))
+        self.assertEqual(self.calls, [])
 
     def init(self, name="vid", **kw):
         return illustration.init(name, "cards", "default", 12.5, videos_dir=self.tmp.name, **kw)

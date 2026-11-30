@@ -60,7 +60,8 @@ is fine. A `rejected` style or variant is never proposed.
    `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
    `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
    unknown style or variant stops it with the list of valid ones. A contrast warning (whiteboard): say it to the author and follow
-   the style's gotcha. Redoing the project from scratch: `--force` (it deletes the old one).
+   the style's gotcha. Redoing the project from scratch: `--force` (it replaces the old one, only once the new one
+   is fully built: a failed check or HyperFrames error leaves the old one untouched).
 3. **Write the animation.** Replace the example's content in `index.html` with the approved list, keeping the
    style's structure and motion (its `style.md`). HyperFrames rules: `#root` with `data-composition-id`,
    `data-start`, `data-duration` (= duration of the final video) and `data-width="882" data-height="850"`. Every

@@ -108,33 +108,71 @@ def _rewrite(html, variant, duration):
 
 
 def scaffold(project, style, variant, duration, brand, ground, force=False):
+    """Build the project in a sibling temp folder and swap it in only when everything worked.
+
+    Every check (variant, whiteboard contrast, font files) runs before anything is touched; a failure
+    later (HyperFrames init, a copy) leaves the existing project as it was and removes the temp folder.
+    """
     vs = available_variants(style, brand)
     if variant not in vs:
         hint = ""
         if variant in variants(style):
             hint = " ('brand' needs styles.whiteboard.board in profile/brand.json)"
         raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}{hint}")
-    if os.path.exists(project):
-        if not force:
-            raise SystemExit(f"{project} already exists; use --force to replace it")
-        shutil.rmtree(project)
-    parent = os.path.dirname(project)
+    extra = board_vars(brand, style, variant)
+    brand_mod.check_fonts(brand)
+    tmp, old = project + ".new", project + ".old"
+    if os.path.exists(old):  # a crash mid-swap in an earlier run: the old project is the one to keep
+        if os.path.exists(project):
+            shutil.rmtree(old)
+        else:
+            os.rename(old, project)
+    if os.path.exists(project) and not force:
+        raise SystemExit(f"{project} already exists; use --force to replace it")
+    parent, base = os.path.split(os.path.abspath(project))
     os.makedirs(parent, exist_ok=True)
-    run_hf(["init", os.path.basename(project), "--example", "blank", "--non-interactive",
-            "--skip-skills", "--resolution", "square"], cwd=parent)
-    src = os.path.join(ROOT, STYLES_DIR, style)
-    with open(os.path.join(src, "example.html"), encoding="utf-8") as f:
-        html = _rewrite(f.read(), variant, duration)
-    with open(os.path.join(project, "index.html"), "w", encoding="utf-8") as f:
-        f.write(html)
-    assets = os.path.join(project, "assets")
-    os.makedirs(assets, exist_ok=True)
-    if os.path.isdir(os.path.join(src, "assets")):
-        shutil.copytree(os.path.join(src, "assets"), assets, dirs_exist_ok=True)
-    brand_mod.write_css(brand, ground, assets, board_vars(brand, style, variant))
+    if os.path.exists(tmp):  # left over by a crash in an earlier run
+        shutil.rmtree(tmp)
+    os.makedirs(tmp)
+    try:
+        # HyperFrames `init <name>` creates <cwd>/<name>: init in the temp folder with the same basename
+        run_hf(["init", base, "--example", "blank", "--non-interactive",
+                "--skip-skills", "--resolution", "square"], cwd=tmp)
+        built = os.path.join(tmp, base)
+        src = os.path.join(ROOT, STYLES_DIR, style)
+        with open(os.path.join(src, "example.html"), encoding="utf-8") as f:
+            html = _rewrite(f.read(), variant, duration)
+        with open(os.path.join(built, "index.html"), "w", encoding="utf-8") as f:
+            f.write(html)
+        assets = os.path.join(built, "assets")
+        os.makedirs(assets, exist_ok=True)
+        if os.path.isdir(os.path.join(src, "assets")):
+            shutil.copytree(os.path.join(src, "assets"), assets, dirs_exist_ok=True)
+        brand_mod.write_css(brand, ground, assets, extra)
+        if os.path.exists(project):
+            os.rename(project, old)
+        try:
+            os.rename(built, project)
+        except OSError:
+            if os.path.exists(old):
+                os.rename(old, project)
+            raise
+        if os.path.exists(old):
+            shutil.rmtree(old)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def check_name(name):
+    """--name is a plain folder name under videos/: not empty, no separators, not '.' or '..', not absolute."""
+    if not name or name in (".", "..") or "/" in name or "\\" in name or os.path.isabs(name):
+        raise SystemExit(f"--name must be a plain folder name (no '/', '\\', '..'), got '{name}'")
 
 
 def init(name, style, variant, duration, force=False, videos_dir=None):
+    check_name(name)
+    if not duration > 0:
+        raise SystemExit(f"--duration must be greater than 0 (seconds), got {duration:g}")
     videos_dir = videos_dir or os.path.join(ROOT, "videos")
     vdir = os.path.join(videos_dir, name)
     project = os.path.join(vdir, "illustration")
