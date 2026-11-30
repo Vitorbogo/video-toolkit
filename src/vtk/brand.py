@@ -3,12 +3,15 @@
 Default: presets/illustration/brand.json. The author's own: profile/brand.json (optional, partial), merged over the
 default slot by slot. Slots are fixed, an unknown one is an error (catches typos):
 
-    colors: surface line ink muted accent success danger        fonts: title text  ({family, file, weight})
+    colors: surface line ink muted accent success danger  (#RRGGBB)
+    fonts: title text  ({family, file, weight}: family and file strings, weight an integer)
     styles: per-style settings; only {"whiteboard": {"board": "#RRGGBB"}} exists
 
-There is no ground color slot: --ground comes from the video preset's canvas.bg.
+There is no ground color slot: --ground comes from the video preset's canvas.bg (0xRRGGBB or #RRGGBB).
 write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
-"brand-title"/"brand-text", and warm-up rules so the fonts are loaded before the first frame).
+"brand-title"/"brand-text", and warm-up rules so the fonts are loaded before the first frame). Each @font-face
+covers every weight (font-weight: 1 1000), so the file is drawn as is at the 700/800 the styles ask for, never
+faux-bolded; a font's `weight` is metadata only.
 """
 import json, os, re, shutil
 
@@ -21,20 +24,55 @@ STYLE_KEYS = {"whiteboard": ("board",)}
 FORMATS = {".ttf": "truetype", ".otf": "opentype", ".woff": "woff", ".woff2": "woff2"}
 
 
+HEX = r"#[0-9A-Fa-f]{6}"
+FONT_KEYS = {"family": str, "file": str, "weight": int}
+
+
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except json.JSONDecodeError as e:
+        raise SystemExit("brand: %s is not valid JSON: %s" % (path, e))
+    if not isinstance(data, dict):
+        raise SystemExit("brand: %s must be a JSON object" % path)
+    return data
+
+
+def _check_font(slot, f):
+    if not isinstance(f, dict):
+        raise SystemExit("brand: fonts.%s must be an object {family, file, weight}" % slot)
+    for key in f:
+        if key not in FONT_KEYS:
+            raise SystemExit("brand: unknown key '%s' in fonts.%s (allowed: %s)" % (key, slot, ", ".join(FONT_KEYS)))
+    for key in ("family", "file"):
+        if key not in f:
+            raise SystemExit("brand: fonts.%s needs '%s'" % (slot, key))
+    for key, kind in FONT_KEYS.items():
+        if key in f and (not isinstance(f[key], kind) or isinstance(f[key], bool)):
+            raise SystemExit("brand: fonts.%s.%s must be %s, got %r"
+                             % (slot, key, "an integer" if kind is int else "a string", f[key]))
+
+
 def load(profile_path=PROFILE):
-    with open(resolve(DEFAULT), encoding="utf-8") as f:
-        base = json.load(f)
+    base = _read(resolve(DEFAULT))
     over = {}
     if profile_path and os.path.exists(resolve(profile_path)):
-        with open(resolve(profile_path), encoding="utf-8") as f:
-            over = json.load(f)
+        over = _read(resolve(profile_path))
     for k in over:
         if k not in TOP:
             raise SystemExit("brand: unknown key '%s' (allowed: %s)" % (k, ", ".join(TOP)))
+        if not isinstance(over[k], dict):
+            raise SystemExit("brand: %s must be an object" % k)
     for k in ("colors", "fonts"):
         for slot in over.get(k, {}):
             if slot not in base[k]:
                 raise SystemExit("brand: unknown %s slot '%s' (allowed: %s)" % (k, slot, ", ".join(base[k])))
+    for slot, value in over.get("colors", {}).items():
+        if not isinstance(value, str) or not re.fullmatch(HEX, value):
+            raise SystemExit("brand: colors.%s must be a #RRGGBB color, got '%s'" % (slot, value))
+    for slot, f in over.get("fonts", {}).items():
+        _check_font(slot, f)
     for style, opts in over.get("styles", {}).items():
         if style not in STYLE_KEYS:
             raise SystemExit("brand: unknown style '%s' in styles (allowed: %s)" % (style, ", ".join(STYLE_KEYS)))
@@ -44,14 +82,19 @@ def load(profile_path=PROFILE):
             if key not in STYLE_KEYS[style]:
                 raise SystemExit("brand: unknown key '%s' in styles.%s (allowed: %s)"
                                  % (key, style, ", ".join(STYLE_KEYS[style])))
-            if not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(value)):
+            if not re.fullmatch(HEX, str(value)):
                 raise SystemExit("brand: styles.%s.%s must be a #RRGGBB color, got '%s'" % (style, key, value))
     return merge(base, over)
 
 
 def ground_from_preset(preset):
+    """--ground from the video preset's canvas.bg ("0x141B2D" or "#141B2D") as "#141B2D"."""
     bg = preset["canvas"]["bg"]
-    return "#" + (bg[2:] if bg.lower().startswith("0x") else bg.lstrip("#")).upper()
+    m = re.fullmatch(r"(?:0[xX]|#)([0-9A-Fa-f]{6})", bg) if isinstance(bg, str) else None
+    if not m:
+        raise SystemExit("brand: the video preset's canvas.bg must be a 6-digit hex (0xRRGGBB or #RRGGBB) "
+                         "for illustrations, got %r" % (bg,))
+    return "#" + m.group(1).upper()
 
 
 def luminance(hex):
@@ -83,8 +126,10 @@ def write_css(brand, ground, assets_dir, extra=None):
         name = "brand-%s%s" % (slot, ext)
         shutil.copyfile(src, os.path.join(assets_dir, name))
         fmt = ' format("%s")' % FORMATS[ext] if ext in FORMATS else ""
-        faces.append('@font-face {\n  font-family: "brand-%s";\n  src: url("%s")%s;\n  font-weight: %s;\n}\n'
-                     % (slot, name, fmt, f["weight"]))
+        # a weight range, not the file's weight: the styles ask for 700/800, and a single declared weight
+        # makes the browser faux-bold a lighter brand font. The brand's `weight` stays as metadata.
+        faces.append('@font-face {\n  font-family: "brand-%s";\n  src: url("%s")%s;\n  font-weight: 1 1000;\n}\n'
+                     % (slot, name, fmt))
     for pseudo, slot in zip(("before", "after"), brand["fonts"]):
         warm.append('body::%s { content: "Aa"; font-family: "brand-%s"; position: absolute; left: -9999px; opacity: 0; }\n'
                     % (pseudo, slot))

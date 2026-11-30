@@ -52,11 +52,68 @@ class Load(unittest.TestCase):
                     brand.load(write(d, "b.json", bad))
                 self.assertIn(name, str(c.exception))
 
+    def test_color_values_validated(self):
+        for value in ["#FFF", "red", "#12345G", "#1234567", "0x141B2D", 123]:
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(SystemExit) as c:
+                    brand.load(write(d, "b.json", {"colors": {"accent": value}}))
+                self.assertIn("colors.accent", str(c.exception))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(brand.load(write(d, "b.json", {"colors": {"accent": "#00aaff"}}))["colors"]["accent"],
+                             "#00aaff")
+
+    def test_font_slots_validated(self):
+        ok = {"family": "Inter", "file": "profile/fonts/Inter.ttf", "weight": 800}
+        for slot, name in [("Inter", "fonts.title"),
+                           ({**ok, "style": "italic"}, "style"),
+                           ({"file": "x.ttf", "weight": 800}, "family"),
+                           ({"family": "Inter", "weight": 800}, "file"),
+                           ({**ok, "family": 1}, "family"),
+                           ({**ok, "file": ["x.ttf"]}, "file"),
+                           ({**ok, "weight": "800"}, "weight"),
+                           ({**ok, "weight": 800.5}, "weight"),
+                           ({**ok, "weight": True}, "weight")]:
+            with self.subTest(slot=slot), tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(SystemExit) as c:
+                    brand.load(write(d, "b.json", {"fonts": {"title": slot}}))
+                self.assertIn(name, str(c.exception))
+                self.assertIn("title", str(c.exception))
+        with tempfile.TemporaryDirectory() as d:
+            b = brand.load(write(d, "b.json", {"fonts": {"title": {"family": "Inter", "file": "x.ttf"}}}))
+        self.assertEqual(b["fonts"]["title"]["family"], "Inter")
+
+    def test_sections_must_be_objects(self):
+        for key, value in [("colors", ["#FFFFFF"]), ("fonts", "Inter"), ("styles", [])]:
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(SystemExit) as c:
+                    brand.load(write(d, "b.json", {key: value}))
+                self.assertIn(key, str(c.exception))
+                self.assertIn("object", str(c.exception))
+
+    def test_profile_must_be_json_object(self):
+        for text in ['{"colors": {"accent": "#00AAFF",}}', "[]"]:
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "brand.json")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(text)
+                with self.assertRaises(SystemExit) as c:
+                    brand.load(p)
+                self.assertIn(p, str(c.exception))
+
 
 class Colors(unittest.TestCase):
     def test_ground_from_preset(self):
         self.assertEqual(brand.ground_from_preset({"canvas": {"bg": "0x141B2D"}}), "#141B2D")
         self.assertEqual(brand.ground_from_preset({"canvas": {"bg": "#141b2d"}}), "#141B2D")
+        self.assertEqual(brand.ground_from_preset({"canvas": {"bg": "0X141b2d"}}), "#141B2D")
+
+    def test_ground_must_be_six_digit_hex(self):
+        for bg in ["black", "#FFF", "0x141B2", "141B2D", "0x141B2DFF", "#14 1B2D", 0x141B2D]:
+            with self.subTest(bg=bg):
+                with self.assertRaises(SystemExit) as c:
+                    brand.ground_from_preset({"canvas": {"bg": bg}})
+                self.assertIn("canvas.bg", str(c.exception))
+                self.assertIn("6-digit hex", str(c.exception))
 
     def test_contrast(self):
         self.assertEqual(round(brand.contrast("#FFFFFF", "#000000"), 2), 21.0)
@@ -68,9 +125,12 @@ class Css(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             css = read(brand.write_css(brand.load(None), "#141B2D", d))
             for s in ["--ground: #141B2D", "--accent: #F5A623", 'font-family: "brand-title"',
-                      'font-family: "brand-text"', "font-weight: 800", 'url("brand-title.ttf")',
+                      'font-family: "brand-text"', 'url("brand-title.ttf")',
                       "body::before", "body::after"]:
                 self.assertIn(s, css)
+            # a weight range: the styles ask for 700/800, and a regular-weight brand font must not be faux-bolded
+            self.assertEqual(css.count("font-weight: 1 1000;"), 2)
+            self.assertNotIn("font-weight: 800", css)
             self.assertTrue(os.path.exists(os.path.join(d, "brand-title.ttf")))
             self.assertTrue(os.path.exists(os.path.join(d, "brand-text.ttf")))
 

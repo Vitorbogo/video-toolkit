@@ -34,7 +34,8 @@ when they want to change their look.
 3. **Fonts.** Two slots: `title` (titles, keywords, numbers) and `text` (labels and smaller text), each
    `{"family", "file", "weight"}`. Only a font whose license allows use in published videos (SIL OFL or similar;
    check its license file). The font file goes in `profile/fonts/` (outside git), and `file` points there
-   (`"profile/fonts/Inter-Bold.ttf"`); `weight` is the weight of that file. Formats: `.ttf`, `.otf`, `.woff`,
+   (`"profile/fonts/Inter-Bold.ttf"`); `weight` is the weight of that file, recorded only (`brand.css` draws the file
+   as is at any weight the styles ask for, never faux-bolded). Formats: `.ttf`, `.otf`, `.woff`,
    `.woff2`. The author gives the file; download one (a Google Fonts TTF, with its license) only when the author
    asks.
 4. **Whiteboard board** (optional). The `whiteboard` style has a `white` and a `black` board. A board in another
@@ -52,7 +53,7 @@ when they want to change their look.
    }
    ```
 6. **Previews.** `python3 src/vtk/illustration.py previews` (from the repo root; output in `work/previews/`, outside
-   git). It loads the brand (an unknown slot or a missing font file stops it with the error), scaffolds every style ×
+   git). It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds every style ×
    variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
    (ink under 4.5:1 on the board stops it: pick a lighter or darker board; `accent`, `success` or `danger` under
    3:1 prints a warning naming the slot: tell the author that slot is used only for shapes there, never text),
