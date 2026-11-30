@@ -52,12 +52,14 @@ when they want to change their look.
      "styles": {"whiteboard": {"board": "#0F3D2E"}}
    }
    ```
-6. **Previews.** `python3 src/vtk/illustration.py previews` (from the repo root; output in `work/previews/`, outside
-   git). It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds every style ×
-   variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
+6. **Previews.** `python3 src/vtk/illustration.py previews` (output in the repo's `work/previews/`, outside git).
+   It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds
+   every style × variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
    (ink under 4.5:1 on the board stops it: pick a lighter or darker board; `accent`, `success` or `danger` under
    3:1 prints a warning naming the slot: tell the author that slot is used only for shapes there, never text),
-   then `lint` and `snapshot` each one, and prints one `contact-sheet.jpg` path per style × variant. It needs Node
+   then `lint` and `snapshot` each one, and prints one `contact-sheet.jpg` path per style × variant (progress, as
+   `== <style>-<variant>`, and HyperFrames output go to stderr; a failing lint or snapshot stops it naming that
+   style-variant). It needs Node
    22+ and takes a few minutes. Look at every contact sheet yourself first: text that doesn't read on its
    background, or a word overflowing in `kinetic` (its sizes are tuned for Poppins ExtraBold), goes back to steps
    2-5 before the author sees it.

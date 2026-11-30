@@ -1,8 +1,9 @@
-"""Opt-in: the real `hyperframes lint` on every style x variant (needs Node and network for npx).
+"""Opt-in: the real `hyperframes lint` on every style x variant (needs Node and network for npx), and the GSAP
+version our styles load matches the one HyperFrames vendors.
 
     VTK_HF_TESTS=1 .venv/bin/python -m unittest tests.test_styles_lint -v
 """
-import os, shutil, subprocess, sys, tempfile, unittest
+import glob, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import brand, illustration
@@ -20,6 +21,21 @@ class StylesLint(unittest.TestCase):
                     illustration.scaffold(project, style, variant, illustration.example_duration(style), b, "#141B2D")
                     r = subprocess.run(illustration.HF + ["lint"], cwd=project, capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_gsap_matches_hyperframes(self):
+        hf_version = illustration.HF[1].split("@", 1)[1]
+        pkgs = []
+        for pj in glob.glob(os.path.expanduser("~/.npm/_npx/*/node_modules/hyperframes/package.json")):
+            with open(pj, encoding="utf-8") as f:
+                if json.load(f).get("version") == hf_version:
+                    pkgs.append(os.path.dirname(pj))
+        if not pkgs:
+            self.skipTest(f"hyperframes@{hf_version} not found in the npx cache (~/.npm/_npx)")
+        ours = re.search(r"/gsap@([^/]+)/", illustration.GSAP_URL).group(1)
+        for pkg in pkgs:
+            vendored = [os.path.basename(d).split("@", 1)[1]
+                        for d in glob.glob(os.path.join(pkg, "dist", "vendor", "npm", "gsap@*"))]
+            self.assertEqual(vendored, [ours], f"{pkg}: HyperFrames vendors gsap {vendored}, GSAP_URL has {ours}")
 
 
 if __name__ == "__main__":

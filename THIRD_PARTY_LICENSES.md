@@ -46,6 +46,8 @@ SOFTWARE.
 ## Fluent Emoji — Microsoft
 
 - Source: https://github.com/microsoft/fluentui-emoji (3D set)
+- Version: fetched 2026-11-30 from `main` @ `1ffb34c752ecf5d402f04cfb4b392c77f57c54bc` (the committed PNGs are
+  byte-identical to that commit's files)
 - License: MIT, Copyright (c) Microsoft Corporation
 - Committed in `presets/illustration/styles/cards/assets/` (`man_office_worker_3d_default.png`,
   `face_with_symbols_on_mouth_3d.png`, `anger_symbol_3d.png`) so the `cards` example works offline. Illustrations

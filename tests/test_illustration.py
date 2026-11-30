@@ -187,7 +187,8 @@ class Init(unittest.TestCase):
 
     def test_previews_calls(self):
         out = os.path.join(self.tmp.name, "pv")
-        paths = illustration.previews(out, self.brand, "#141B2D")
+        with contextlib.redirect_stderr(io.StringIO()):
+            paths = illustration.previews(out, self.brand, "#141B2D")
         names = sorted(os.listdir(out))
         self.assertEqual(names, ["cards-default", "flat-icons-outline", "flat-icons-tile", "kinetic-stack",
                                  "kinetic-word", "whiteboard-black", "whiteboard-white"])
@@ -198,6 +199,51 @@ class Init(unittest.TestCase):
         self.assertEqual(len(snap[2].split(",")), 4)
         self.assertEqual(len(paths), len(names))
         self.assertTrue(all(p.endswith("contact-sheet.jpg") for p in paths))
+
+    def test_previews_progress_on_stderr(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            illustration.previews(os.path.join(self.tmp.name, "pv"), self.brand, "#141B2D")
+        heads = re.findall(r"(?m)^== (\S+)$", err.getvalue())
+        self.assertEqual(heads[:2], ["cards-default", "flat-icons-outline"])
+        self.assertEqual(len(heads), 7)
+
+    def test_previews_failure_names_project(self):
+        for kind in ("lint", "snapshot"):
+            def hf(args, cwd, kind=kind):
+                self.fake_hf(args, cwd)
+                if args[0] == kind:
+                    raise subprocess.CalledProcessError(1, illustration.HF + args)
+            illustration.run_hf = hf
+            with self.subTest(kind=kind), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as c:
+                    illustration.previews(os.path.join(self.tmp.name, kind), self.brand, "#141B2D")
+                self.assertIn("cards-default", str(c.exception))
+                self.assertIn(kind, str(c.exception))
+                # fail-fast: nothing after the failing project
+                self.assertEqual(os.listdir(os.path.join(self.tmp.name, kind)), ["cards-default"])
+
+    def test_previews_default_out_under_root(self):
+        got = []
+        orig_pv, orig_load = illustration.previews, brand.load
+        illustration.previews = lambda out, b, ground: got.append(out) or []
+        brand.load = lambda *a: self.brand
+        self.addCleanup(lambda: (setattr(illustration, "previews", orig_pv), setattr(brand, "load", orig_load)))
+        cwd = os.getcwd()
+        os.chdir(self.tmp.name)
+        self.addCleanup(os.chdir, cwd)
+        illustration.main(["previews"])
+        self.assertEqual(got, [os.path.join(illustration.ROOT, "work", "previews")])
+
+    def test_run_hf_output_to_stderr(self):
+        from unittest import mock
+        illustration.run_hf = self._orig
+        with mock.patch.object(illustration.subprocess, "run") as run:
+            illustration.run_hf(["lint"], cwd=self.tmp.name)
+        args, kw = run.call_args
+        self.assertEqual(args[0], illustration.HF + ["lint"])
+        self.assertEqual(kw["stdout"], 2)
+        self.assertTrue(kw["check"])
 
 
 class Board(unittest.TestCase):

@@ -1,7 +1,7 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
   python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
-  python3 src/vtk/illustration.py previews [--out work/previews]
+  python3 src/vtk/illustration.py previews [--out <repo>/work/previews]
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review.
@@ -47,7 +47,8 @@ def available_variants(style, brand):
 
 
 def run_hf(args, cwd):
-    subprocess.run(HF + args, cwd=cwd, check=True)
+    """HyperFrames with its output on stderr (fd 2), so stdout carries only this script's results."""
+    subprocess.run(HF + args, cwd=cwd, check=True, stdout=2)
 
 
 def board_vars(brand, style, variant):
@@ -191,6 +192,8 @@ def previews(out, brand, ground, times=None):
     """Scaffold, lint and snapshot every style x variant into out/<style>-<variant>/illustration.
 
     Returns the contact-sheet paths (snapshot --output <project>/snapshots writes contact-sheet.jpg there).
+    A "== <style>-<variant>" line on stderr heads each project; the first HyperFrames failure stops it, naming
+    that project.
     """
     sheets = []
     for style in styles():
@@ -198,16 +201,23 @@ def previews(out, brand, ground, times=None):
         ts = times or [duration * (i + 1) / 5 for i in range(4)]
         at = ",".join(f"{t:g}" for t in ts)
         for variant in available_variants(style, brand):
-            project = os.path.abspath(os.path.join(out, f"{style}-{variant}", "illustration"))
-            scaffold(project, style, variant, duration, brand, ground, force=True)
-            run_hf(["lint"], cwd=project)
+            name = f"{style}-{variant}"
+            print(f"== {name}", file=sys.stderr, flush=True)
+            project = os.path.abspath(os.path.join(out, name, "illustration"))
             shots = os.path.join(project, "snapshots")
-            run_hf(["snapshot", "--at", at, "--output", shots], cwd=project)
+            try:
+                scaffold(project, style, variant, duration, brand, ground, force=True)
+                run_hf(["lint"], cwd=project)
+                run_hf(["snapshot", "--at", at, "--output", shots], cwd=project)
+            except subprocess.CalledProcessError as e:
+                cmd = " ".join(map(str, e.cmd)) if isinstance(e.cmd, (list, tuple)) else str(e.cmd)
+                raise SystemExit(f"previews: {name} failed: `{cmd}` exited {e.returncode} (its output is above); "
+                                 f"project: {project}")
             sheets.append(os.path.join(shots, "contact-sheet.jpg"))
     return sheets
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     i = sub.add_parser("init", help="scaffold videos/<name>/illustration from a style")
@@ -217,8 +227,8 @@ def main():
     i.add_argument("--duration", type=float, required=True)
     i.add_argument("--force", action="store_true")
     pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
-    pv.add_argument("--out", default=os.path.join("work", "previews"))
-    a = ap.parse_args()
+    pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
+    a = ap.parse_args(argv)
     if a.cmd == "previews":
         ground = brand_mod.ground_from_preset(preset.load(os.path.join(ROOT, "presets", "tiktok-vertical.json")))
         for p in previews(a.out, brand_mod.load(), ground):
