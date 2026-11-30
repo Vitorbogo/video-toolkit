@@ -1,0 +1,15 @@
+{
+  "colors": {
+    "surface": "#1E2740",
+    "line": "#2C3757",
+    "ink": "#FFFFFF",
+    "muted": "#8C97B5",
+    "accent": "#F5A623",
+    "success": "#3DDC84",
+    "danger": "#FF5A4F"
+  },
+  "fonts": {
+    "title": {"family": "Poppins", "file": "assets/fonts/Poppins-ExtraBold.ttf", "weight": 800},
+    "text": {"family": "Poppins", "file": "assets/fonts/Poppins-Bold.ttf", "weight": 700}
+  }
+}
