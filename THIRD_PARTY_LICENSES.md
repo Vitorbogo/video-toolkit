@@ -42,3 +42,11 @@ SOFTWARE.
 
 - Files: `assets/fonts/Poppins-*.ttf`
 - License: SIL Open Font License 1.1 (`assets/fonts/OFL-Poppins.txt`)
+
+## Fluent Emoji — Microsoft
+
+- Source: https://github.com/microsoft/fluentui-emoji (3D set)
+- License: MIT, Copyright (c) Microsoft Corporation
+- Committed in `presets/illustration/styles/cards/assets/` (`man_office_worker_3d_default.png`,
+  `face_with_symbols_on_mouth_3d.png`, `anger_symbol_3d.png`) so the `cards` example works offline. Illustrations
+  also download more of them per video into `videos/<name>/illustration/assets/` (not committed).
