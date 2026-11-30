@@ -21,7 +21,8 @@ class Init(unittest.TestCase):
 
     def fake_hf(self, args, cwd):
         self.calls.append(args)
-        os.makedirs(os.path.join(cwd, args[1]))
+        if args[0] == "init":
+            os.makedirs(os.path.join(cwd, args[1]))
 
     def project(self):
         return os.path.join(self.tmp.name, "illustration")
@@ -95,6 +96,20 @@ class Init(unittest.TestCase):
             json.dump({"base": "presets/tiktok-vertical.json", "canvas": {"bg": "0x000000"}}, f)
         p = self.init("b")
         self.assertIn("--ground: #000000", read(os.path.join(p, "assets", "brand.css")))
+
+    def test_previews_calls(self):
+        out = os.path.join(self.tmp.name, "pv")
+        paths = illustration.previews(out, self.brand, "#141B2D")
+        names = sorted(os.listdir(out))
+        self.assertEqual(names, ["cards-default", "flat-icons-outline", "flat-icons-tile", "kinetic-stack",
+                                 "kinetic-word", "whiteboard-black", "whiteboard-white"])
+        for kind in ("lint", "snapshot"):
+            self.assertEqual(len([c for c in self.calls if c[0] == kind]), len(names))
+        snap = next(c for c in self.calls if c[0] == "snapshot")
+        self.assertEqual(snap[1], "--at")
+        self.assertEqual(len(snap[2].split(",")), 4)
+        self.assertEqual(len(paths), len(names))
+        self.assertTrue(all(p.endswith("contact-sheet.jpg") for p in paths))
 
 
 class Board(unittest.TestCase):

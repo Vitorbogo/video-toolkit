@@ -1,9 +1,10 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
   python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
+  python3 src/vtk/illustration.py previews [--out work/previews]
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
-style x variant in the author's brand, Task 7) is still to come.
+style x variant in the author's brand, one contact sheet each) renders them for review.
 """
 import argparse, datetime, json, os, re, shutil, subprocess, sys
 
@@ -74,6 +75,17 @@ def board_vars(brand, style, variant):
     return {"board": board, "board-ink": ink}
 
 
+def example_duration(style):
+    """data-duration of the #root in the style's example.html."""
+    with open(os.path.join(ROOT, STYLES_DIR, style, "example.html"), encoding="utf-8") as f:
+        html = f.read()
+    m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
+    dm = re.search(r'data-duration="([^"]*)"', m.group(0)) if m else None
+    if not dm:
+        raise SystemExit(f"{style}/example.html: #root has no data-duration")
+    return float(dm.group(1))
+
+
 def _rewrite(html, variant, duration):
     m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
     if not m:
@@ -137,6 +149,26 @@ def init(name, style, variant, duration, force=False, videos_dir=None):
     return project
 
 
+def previews(out, brand, ground, times=None):
+    """Scaffold, lint and snapshot every style x variant into out/<style>-<variant>/illustration.
+
+    Returns the contact-sheet paths (snapshot --output <project>/snapshots writes contact-sheet.jpg there).
+    """
+    sheets = []
+    for style in styles():
+        duration = example_duration(style)
+        ts = times or [duration * (i + 1) / 5 for i in range(4)]
+        at = ",".join(f"{t:g}" for t in ts)
+        for variant in available_variants(style, brand):
+            project = os.path.abspath(os.path.join(out, f"{style}-{variant}", "illustration"))
+            scaffold(project, style, variant, duration, brand, ground, force=True)
+            run_hf(["lint"], cwd=project)
+            shots = os.path.join(project, "snapshots")
+            run_hf(["snapshot", "--at", at, "--output", shots], cwd=project)
+            sheets.append(os.path.join(shots, "contact-sheet.jpg"))
+    return sheets
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -146,7 +178,14 @@ def main():
     i.add_argument("--variant", required=True)
     i.add_argument("--duration", type=float, required=True)
     i.add_argument("--force", action="store_true")
+    pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
+    pv.add_argument("--out", default=os.path.join("work", "previews"))
     a = ap.parse_args()
+    if a.cmd == "previews":
+        ground = brand_mod.ground_from_preset(preset.load(os.path.join(ROOT, "presets", "tiktok-vertical.json")))
+        for p in previews(a.out, brand_mod.load(), ground):
+            print(p)
+        return
     print(init(a.name, a.style, a.variant, a.duration, a.force))
 
 

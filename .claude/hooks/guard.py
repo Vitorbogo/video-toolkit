@@ -27,8 +27,9 @@ MSG_GIT = "Media and models never go into git (the repo is public)."
 MSG_MOV = "Don't delete or discard an original recording (.mov). Only after the video is published, and at the author's request."
 MSG_UPLOAD = "Don't send audio/video (or videos/) off this computer without an explicit request."
 MSG_API = "Transcription and editing are local and free in this project. No paid API without an explicit request."
-MSG_HF = ("HyperFrames: only the local render is free (init, lint, snapshot, render, docs, preview). Login, credits, cloud "
-          "and HeyGen Pro templates/skills are paid or send things out: only on explicit request.")
+MSG_HF = ("HyperFrames: only the local render is free (init, lint, snapshot, render, docs, preview). Login, credits, cloud, "
+          "snapshot --describe and HeyGen Pro templates/skills are paid or send things out: only on explicit request.")
+MSG_DESCRIBE = "hyperframes snapshot --describe sends the frames to Gemini (outside this computer). Look at the snapshot images yourself instead."
 
 RULES = [
     (GIT_ADD + S + r"\s(?:(?-i:-[a-zA-Z]*f[a-zA-Z]*)|--force)" + END, "git add --force overrides .gitignore. " + MSG_GIT),
@@ -46,6 +47,7 @@ RULES = [
     ("|".join(re.escape(h) for h in HOSTS), MSG_API),
     # HyperFrames: only the local render is free; these commands use a HeyGen account, credits or cloud
     (CMD + r"hyperframes(?:@\S+)?\s+(?:auth|login|billing|cloud|lambda|cloudrun|publish|templates|reverse|catch-up)\b", MSG_HF),
+    (CMD + r"hyperframes(?:@\S+)?\s+snapshot\b" + S + r"--describe\b", MSG_DESCRIBE),
     (CMD + r"hyperframes(?:@\S+)?\s+(?:transcribe|tts|remove-background)\s" + S + r"--engine[=\s]+[\"']?heygen\b", MSG_HF),
     (CMD + r"hyperframes(?:@\S+)?\s+skills\s+update\s+(?:reverse-any-video|style-sampling)\b", MSG_HF),
 ]
