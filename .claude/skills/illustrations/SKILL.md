@@ -21,47 +21,62 @@ ffmpeg, a headless Chrome it downloads itself) and doesn't send the video out. T
 `npx hyperframes@0.9.16 telemetry disable`. Offline docs: `npx hyperframes@0.9.16 docs <topic>`
 (data-attributes, gsap, compositions, rendering).
 
-**Free and unlimited is only the local part:** `init`, `lint`, `snapshot`, `render`, `preview`, `docs`. HeyGen's
-account, credits and cloud are paid or send things out, and `guard.py` blocks them: `auth`, `billing`, `cloud`,
-`lambda`, `cloudrun`, `publish`, `templates`, `reverse`, `--engine heygen`, and the Pro skills `reverse-any-video`
-and `style-sampling`. The HyperFrames Studio app (Free plan with 5 cloud exports a month, paid Pro) is not part of
-the flow either. Keep the pinned version: the Apache 2.0 license of 0.9.16 can't be withdrawn.
+**Free and unlimited is only the local part:** `init`, `lint`, `snapshot` (without `--describe`), `render`,
+`preview`, `docs`. HeyGen's account, credits and cloud are paid or send things out, and `guard.py` blocks them:
+`auth`, `billing`, `cloud`, `lambda`, `cloudrun`, `publish`, `templates`, `reverse`, `--engine heygen`,
+`snapshot --describe` (sends the frames to Gemini), and the Pro skills `reverse-any-video` and `style-sampling`. The
+HyperFrames Studio app (Free plan with 5 cloud exports a month, paid Pro) is not part of the flow either. Keep the
+pinned version: the Apache 2.0 license of 0.9.16 can't be withdrawn.
+
+## Styles
+
+Every illustration is built from a **style** of the catalog, in one of its named **variants**. Before proposing,
+read:
+
+- `presets/illustration/styles/*/style.md`: one per style. **Fits / Doesn't fit** decides the style;
+  **Structure**, **Motion**, **Assets** and **Gotchas** are the rules for writing it.
+- `profile/brand.md` → "Illustrations": the author's **pool** (approved styles, `decided`) and the rejections
+  (`rejected`, a whole style or one style + variant). Colors and fonts come from the brand (`profile/brand.json`
+  over `presets/illustration/brand.json`), already wired by `init`: the agent never picks them. To change them, or
+  to rate the styles, use the `branding` skill.
+
+The style is chosen for this video's content: the style whose "Fits" matches what is said. Propose from the pool, or
+a style the author never rated, flagged as **new** so they know they are rating it. Repeating the last video's style
+is fine. A `rejected` style or variant is never proposed.
 
 ## Steps
 
 1. **Proposal** (together with the cuts review, step 4 of `edit-video`). Run
-   `python3 src/vtk/sfx.py marks --plan videos/<name>/plan.json` to get the times in the final video. Write
-   a list: spoken sentence (with its time), what appears, how it comes in. Text, numbers and values on screen are
-   content: they are approved like the captions, and written in the video's spoken language. No made-up data
-   presented as real.
-   👀 Wait for confirmation: approve, cut or change. **Done when** the list is approved.
-2. **Project.** In `videos/<name>/illustration/` (outside git):
-   `npx hyperframes@0.9.16 init illustration --example blank --non-interactive --skip-skills --resolution square`.
-   Then replace `index.html` starting from `presets/illustration/example-spreadsheet.html`, and copy the Poppins
-   fonts from `assets/fonts/` to `illustration/assets/`.
-3. **Write the animation.** HyperFrames rules: `#root` with `data-composition-id`, `data-start`,
-   `data-duration` (= duration of the final video) and `data-width="882" data-height="850"`. Every timed element has
-   `class="clip"`, `data-start` and `data-duration`. One paused GSAP timeline in `window.__timelines["main"]`.
-   No `Math.random()`, `Date.now()` or fetch. Absolute times, taken from `marks` (the word, not the sentence).
+   `python3 src/vtk/sfx.py marks --plan videos/<name>/plan.json` to get the times in the final video. Write:
+   - **Style + variant + a one-line reason** tied to what the video says (e.g. "`whiteboard` `white`: he explains a
+     three-step process, drawn one box at a time").
+   - The list: spoken sentence (with its time), what appears, how it comes in. Text, numbers and values on screen are
+     content: they are approved like the captions, and written in the video's spoken language. No made-up data
+     presented as real.
+
+   👀 Wait for confirmation: approve, cut or change. **Done when** the style, the variant and the list are approved.
+2. **Project.** `python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
+   where `D` is the final video's duration (the end of the last segment in `marks`). It creates
+   `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
+   `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
+   unknown style or variant stops it with the list of valid ones. A contrast warning (whiteboard): say it to the author and follow
+   the style's gotcha. Redoing the project from scratch: `--force` (it deletes the old one).
+3. **Write the animation.** Replace the example's content in `index.html` with the approved list, keeping the
+   style's structure and motion (its `style.md`). HyperFrames rules: `#root` with `data-composition-id`,
+   `data-start`, `data-duration` (= duration of the final video) and `data-width="882" data-height="850"`. Every
+   timed element has `class="clip"`, `data-start` and `data-duration`. One paused GSAP timeline in
+   `window.__timelines["main"]`. No `Math.random()`, `Date.now()` or fetch. Absolute times, taken from `marks` (the
+   word, not the sentence). Colors and fonts only through the brand variables and the `brand-title` / `brand-text`
+   families.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
-   `contact-sheet.jpg`** before going on. A passing lint doesn't tell how it looks.
+   `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video).
 6. **Assemble.** `render.py ... --panel videos/<name>/illustration.mp4` (preview and final). Camera-only video: the
    video preset measures `camera_crop` around the face. `slide_crop` is not used with `--panel`, but must fit in
    the frame. 👀 The preview goes to review as always.
 
-## Default style
-
-The author's own style, if any, is in `profile/brand.md` ("Illustrations") and wins over this default.
-
-- Background `#141B2D` (the same as the video), cards `#1E2740` with border `#2C3757` and 22 px corners.
-- Poppins Bold and ExtraBold. Highlight in orange `#F5A623` (the same as the captions and the slide badge). Green
-  `#3DDC84` for "it worked", red `#FF5A4F` for error or anger.
-- Characters and reactions: Microsoft's Fluent Emoji 3D (MIT), downloaded from
-  `https://raw.githubusercontent.com/microsoft/fluentui-emoji/main/assets/<Name>/3D/<name>_3d.png` (with skin tone:
-  `<Name>/Default/3D/<name>_3d_default.png`). Don't draw faces in SVG by hand: it looked ugly and was rejected.
-- Short entrances (0.3–0.5 s, `back.out`), one element at a time, nothing moving while the author explains something
-  else. Shaking only for anger or error.
+**Resuming.** Read `videos/<name>/illustration/style.json` (`style`, `variant`) and that style's `style.md` before
+touching `index.html`. No `style.json` (made before the catalog): it is `cards` `default`.
 
 ## Gotchas
 
@@ -71,5 +86,8 @@ The author's own style, if any, is in `profile/brand.md` ("Illustrations") and w
   with the `sound-effects` skill at the same time. Minimum 3.5 s between effects.
 - **The illustration follows the final video.** If the cuts change later (`cuts.py --force`), the times change: run
   `marks` again and adjust the timeline before rendering.
-- GSAP comes from a CDN at render time (the example HTML uses jsDelivr). Without internet, download `gsap.min.js` to
-  `illustration/assets/` and point to it.
+- **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
+  HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
+  into the project (its license is not open source).
+- **A lesson about one style** goes in that style's `style.md` → "Gotchas"; one that holds for every style goes
+  here.

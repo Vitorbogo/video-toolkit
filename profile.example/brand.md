@@ -1,6 +1,6 @@
 # Brand
 
-Default: the look in `presets/` and the `illustrations` skill's default style.
+Default: the look in `presets/` and the illustration brand in `presets/illustration/brand.json`.
 
 ## Look
 
@@ -8,7 +8,10 @@ Default: the look in `presets/` and the `illustrations` skill's default style.
 
 ## Illustrations
 
-<!-- The author's illustration style, if it differs from the skill's default. -->
+<!-- The style pool (one `decided` entry listing the approved styles) and one `rejected` entry per style or
+     style + variant turned down; format in profile.example/README.md. Colors and fonts that differ from the
+     default go in the optional profile/brand.json (partial, over presets/illustration/brand.json). The `branding`
+     skill fills both. -->
 
 ## Cuts
 
