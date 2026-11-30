@@ -26,7 +26,10 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
 - Keyword: `<div class="kw" data-at="2.2">steps</div>`. `data-at` is when the word is spoken (seconds in the
   illustration); the script builds the timeline from these, so editing a time is editing that attribute.
 - Number: a `.kw` with a `.n` span holding the final value (`<span class="n">3</span>`) and an optional `.unit`
-  span (`steps`). The script counts `.n` up from 0 to that value.
+  span (`steps`). The script counts `.n` up from 0 to that value, keeping its decimal places (`3.5`). `.n` holds a
+  plain number only (`3`, `3.5`): `$`, `%` and thousands separators go outside it, in `.unit`
+  (`<span class="n">9</span> <span class="unit">dollars</span>`); a `.n` that isn't a plain number is shown as
+  written, without counting.
 - The word that matters: add `.acc` (`--accent`). One per illustration; it never dims.
 - Fonts: keywords and numbers in `"brand-title"` (weight 800), the `word` variant's `.unit` in `"brand-text"`.
 - Size is set by the script from the character count, so long keywords shrink to fit the 760 px text width:
@@ -62,6 +65,8 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
   before the first frame, so no fallback font shows.
 - The size-from-character-count rule is tuned for Poppins ExtraBold; a wider brand font can overflow. Check the
   snapshot and lower the `MAX` sizes in the script if a word touches the edge.
+- `.n` is a plain number (`^\d+(\.\d+)?$`). `1,000` or `$9` inside `.n` is never counted (it shows as written, static);
+  to count it, write `1000` and put the symbol or unit in `.unit`.
 - Use the words the author actually says, at the times they say them (from the transcript), so screen and voice
   agree; a synonym on screen reads as a mistake.
 - Use only the brand variables and the `brand-title` / `brand-text` families. Colors for the dim are read from the

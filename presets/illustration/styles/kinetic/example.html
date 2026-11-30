@@ -73,14 +73,17 @@
         });
       }
 
-      // Numbers count up from 0 to the value written in the HTML.
+      // Numbers count up from 0 to the value written in the HTML, with its decimal places (3.5 stays 3.5).
+      // Anything but a plain number ("1,000", "$9") is shown as written, never counted: no wrong number on screen.
       const count = (el, at) => {
         const n = el.querySelector(".n");
         if (!n) return;
-        const to = Number(n.textContent), v = { x: 0 };
-        n.textContent = "0";
+        const text = n.textContent.trim();
+        if (!/^\d+(\.\d+)?$/.test(text)) return;
+        const to = Number(text), decimals = (text.split(".")[1] || "").length, v = { x: 0 };
+        n.textContent = (0).toFixed(decimals);
         tl.to(v, { x: to, duration: 0.7, ease: "power1.out",
-          onUpdate: () => { n.textContent = String(Math.round(v.x)); } }, at);
+          onUpdate: () => { n.textContent = v.x.toFixed(decimals); } }, at);
       };
 
       gsap.set(items, { opacity: 0 });
