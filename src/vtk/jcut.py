@@ -18,7 +18,9 @@ Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
   - the borrowed footage must show the author NOT speaking: no audio (a J-cut's ends before B's first word, an
     L-cut's stays inside the removed gap) and, when the camera moves, the mouth closed. Silence is not enough: on
     the first test 4 of 6 joins had the mouth opening in the silence before speaking. For the L-cut that opening
-    sits right before B's start, where its footage must end, so a mouth that opens there refuses the join;
+    sits right before B's start, where its footage must end, so a mouth that opens there refuses the join. A frame
+    where no face is found (turned away, in profile) is not measured, so it counts as an open mouth: the borrowed
+    camera footage ends before it (teste2: two J-cut candidates over profile footage passed unchecked);
   - length is measured as V = voice over the other piece's picture, from the voice (J-cut: from B's first word
     onset; L-cut: to A's last word end), not from the cut: the engine already keeps a beat of silence there. When
     the footage is too short, V shrinks; under MIN_V the join is skipped (no frozen frame);
@@ -66,6 +68,7 @@ JOIN_WITHIN = 2.0   # an edit.json "jcut"/"lcut" time must be this close to a jo
 # moves; a slide-only J/L-cut borrows no face, and the borrowed footage is never heard (the sound does not move)
 SILENT = {"silence", "trim"}
 NO_MOUTH = "mouth not measured (MediaPipe or the face model missing)"
+NO_FACE = "face not found"
 
 
 def moves(area, which):
@@ -161,8 +164,8 @@ def check(plan, n, removed, fps, area="both", mouth=None):
     why = "silence"
     if moves(area, "camera"):
         if mouth is None: return None, NO_MOUTH
-        m = mouth(A["e"], end)
-        if m is not None and m < end: end, why = m, "mouth opens"
+        m, what = measure(mouth, A["e"], end)
+        if m is not None and m < end: end, why = m, what
     after = plan[n + 2] if n + 2 < len(plan) else {}
     own = B["e"] - B["s"] - max(0.0, -transitions.lead(after))  # B's own picture, before its own L-cut if any
     lead = min(floor_frame(end - A["e"], fps), floor_frame(own - MIN_PICTURE, fps))
@@ -185,8 +188,10 @@ def check_l(plan, n, removed, fps, area="both", mouth=None, kept=()):
     start, why = A["e"], f"removed gap {B['s'] - A['e']:.2f} s"
     if moves(area, "camera"):
         if mouth is None: return None, NO_MOUTH
-        m = mouth(A["e"], B["s"], last=True)
-        if m is not None and m > start: start, why = m, f"mouth closed only {max(0.0, B['s'] - m):.2f} s before the cut"
+        m, what = measure(mouth, A["e"], B["s"], last=True)
+        if m is not None and m > start:
+            start, why = m, (f"mouth closed only {max(0.0, B['s'] - m):.2f} s before the cut" if what != NO_FACE
+                             else f"{NO_FACE} until {max(0.0, B['s'] - m):.2f} s before the cut")
     own = A["e"] - A["s"] - max(0.0, transitions.lead(A))  # A's own picture, after its own J-cut if any
     lead, keep = floor_frame(B["s"] - start, fps), floor_frame(own - MIN_PICTURE, fps)
     if keep < lead: lead, why = keep, f"the piece before keeps {MIN_PICTURE:g} s of its own picture"
@@ -194,6 +199,25 @@ def check_l(plan, n, removed, fps, area="both", mouth=None, kept=()):
     if v < MIN_V - 1e-6:
         return None, f"only {max(0.0, v):.2f} s of voice over the next picture fits ({why})"
     return v, why
+
+
+def measure(mouth, t0, t1, last=False):
+    """mouth_meter's answer -> (time, why) or (None, None). A meter returns a time (the mouth opens, a fake) or
+    (time, why) (why = "mouth opens" or NO_FACE)."""
+    r = mouth(t0, t1, last=True) if last else mouth(t0, t1)
+    if r is None: return None, None
+    return tuple(r) if isinstance(r, (tuple, list)) else (r, "mouth opens")
+
+
+def scan(states, t0, t1, last=False, fps=MOUTH_FPS):
+    """Per-frame mouth states from t0 (True open, False closed, None no face found) -> mouth_meter's answer: the
+    first frame not seen closed (its time) or, last=True, the last one (the end of that frame), with why; None if
+    every frame shows a closed mouth. No face is not a closed mouth: it is not measured."""
+    bad = [i for i, x in enumerate(states) if x is not False]
+    if not bad: return None
+    i = bad[-1] if last else bad[0]
+    why = NO_FACE if states[i] is None else "mouth opens"
+    return (min(t1, t0 + (i + 1) / fps) if last else t0 + i / fps), why
 
 
 def gap_refused(removed, A, B):
@@ -327,9 +351,10 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
 
 
 def mouth_meter(video, crop, warnings=None):
-    """-> mouth(t0, t1, last=False): recording time the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN) in the
-    camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that frame);
-    None if it stays closed. Returns None (not measurable) without MediaPipe or the model."""
+    """-> mouth(t0, t1, last=False): (recording time, why) the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN)
+    in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
+    frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
+    (not measurable) without MediaPipe or the model."""
     import os, subprocess
     try:
         import numpy as np, mediapipe as mp
@@ -352,17 +377,17 @@ def mouth_meter(video, crop, warnings=None):
         raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", video,
                               "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{H},fps={MOUTH_FPS}",
                               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
-        size, seen = W * H * 3, None
+        size, states = W * H * 3, []
         with vision.FaceLandmarker.create_from_options(opts) as lm:
             for i in range(len(raw) // size):
                 img = np.frombuffer(raw[i * size:(i + 1) * size], np.uint8).reshape(H, W, 3)
                 r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img)))
-                if not r.face_landmarks: continue  # no face (turned away): nothing to lip-read
-                bs = {c.category_name: c.score for c in r.face_blendshapes[0]}
-                if face.penalties(bs)["mouth"] > MOUTH_OPEN:
-                    if not last: return t0 + i / MOUTH_FPS
-                    seen = min(t1, t0 + (i + 1) / MOUTH_FPS)
-        return seen
+                if not r.face_landmarks: states.append(None)  # turned away: not measured
+                else:
+                    bs = {c.category_name: c.score for c in r.face_blendshapes[0]}
+                    states.append(face.penalties(bs)["mouth"] > MOUTH_OPEN)
+                if states[-1] is not False and not last: break
+        return scan(states, t0, t1, last)
     return mouth
 
 
