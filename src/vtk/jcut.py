@@ -26,7 +26,10 @@ Craft rules (true for any author; why in .claude/skills/edit-video/SKILL.md):
 
   - at most one J-cut every MIN_SPACING s of final video: more and the device shows (candidates keep that spacing,
     J-cuts asked for closer together get a warning);
-  - one transition per join: a J-cut join takes no zoom punch-in (warned here) and no whoosh (sfx.py check);
+  - one transition per join (the check lives in transitions.py): a J-cut on a join that already has one (a zoom
+    change) is skipped, and the join is no candidate. The zoom wins because it was placed first (edit.json "zoom"
+    or --zoom) and frames the whole piece, while the J-cut touches only the join: the author who wants the J-cut
+    drops the zoom change in edit.json. A whoosh on a J-cut join is refused by sfx.py check;
   - at a slide change where the next piece opens pointing at the screen ("olha", "look": pointing_words in
     presets/fillers-<lang>.json), the screen must change with the voice, so only the camera waits ("camera").
 
@@ -35,6 +38,8 @@ plain form, the whole picture waiting. An author who prefers otherwise has it in
 edit-video skill writes that area in each edit.json item. The pointing-at-the-screen craft rule above overrides it.
 """
 import math
+
+from vtk import transitions
 
 AREAS = ("both", "slide", "camera")
 SHORT_V = 0.25      # voice-before-picture (s) at a sentence-end join
@@ -188,6 +193,10 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         if not sentence_end(plan[n]):
             warnings.append(f"jcut at {t:.2f} s skipped: the piece before it does not end a sentence "
                             "(a J-cut reads as a new thought)"); continue
+        other = transitions.at([plan[n], dict(plan[n + 1], j=None)]).get(0)
+        if other:
+            warnings.append(f"jcut at {t:.2f} s skipped: the join already has a {transitions.names(other)} (one "
+                            "transition per join; to keep the J-cut, drop it in edit.json)"); continue
         auto_area, auto_v, why = choose(plan, n, kept, scenes, pointing)
         area = area or auto_area
         vmax, limit = check(plan, n, removed, fps, area, mouth)
@@ -198,10 +207,7 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         if v > vmax + 1e-6:
             warnings.append(f"jcut at {t:.2f} s: voice-before-picture {v:.2f} s shortened to {vmax:.2f} s ({limit})")
             v = vmax
-        A, B = plan[n], plan[n + 1]; pre = onset(B) - B["s"]
-        if A.get("z", 1) != B.get("z", 1):
-            warnings.append(f"jcut at {t:.2f} s: the zoom also changes at this join (one transition per join): "
-                            "drop the zoom or the J-cut")
+        B = plan[n + 1]; pre = onset(B) - B["s"]
         lead = snap_lead(v, pre, vmax, fps)
         B["j"] = [round(lead, 6), area]
         done.append((n, round(lead - pre, 3), area, why + (f"; {note}" if note else "")))
@@ -218,8 +224,9 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=()):
     choose() would pick, capped by the footage, at least MIN_SPACING s (final video) from any J-cut or other candidate."""
     out = []
     taken = [join_time(plan, n) for n in range(len(plan) - 1) if "j" in plan[n + 1]]
+    busy = transitions.at(plan)  # one transition per join: a join that has one takes no J-cut
     for n in range(len(plan) - 1):
-        if "j" in plan[n + 1] or not sentence_end(plan[n]): continue
+        if "j" in plan[n + 1] or n in busy or not sentence_end(plan[n]): continue
         if any(abs(join_time(plan, n) - x) < MIN_SPACING for x in taken): continue
         area, v, why = choose(plan, n, kept, scenes, pointing)
         vmax, limit = check(plan, n, removed, fps, area, mouth)

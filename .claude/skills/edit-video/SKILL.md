@@ -89,8 +89,9 @@ The author runs nothing: you run everything and stop at the **review checkpoints
     `presets/fillers-<lang>.json`.
   - **Not too often:** at most one J-cut every ~10 s of final video, or the device shows. Candidates keep that
     spacing; J-cuts asked for closer together get a warning.
-  - One transition per join: a J-cut takes no whoosh or zoom punch-in on the same join (`cuts.py` warns about the
-    zoom, `sfx.py check --plan` refuses the whoosh). A join that doesn't end a sentence is skipped.
+  - One transition per join: a J-cut takes no whoosh or zoom punch-in on the same join (one check,
+    `src/vtk/transitions.py`: `cuts.py` skips a J-cut where the zoom changes, reason in `edit-plan.md`; `sfx.py
+    check --plan` refuses the whoosh). A join that doesn't end a sentence is skipped.
   - Approve J-cuts on the preview, never from `edit-plan.md`: nobody can judge one from a table.
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets
   code:** `variants.py` renders one join N ways (hard cut, punch-in, J/L-cut lengths) and checks they have the same

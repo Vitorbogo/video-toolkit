@@ -45,8 +45,8 @@ Ask: "is this rule checkable from the data we have?" If yes, it must refuse, eve
 stdout.
 
 *Example (PR #9):* a J-cut at a join that does not end a sentence only warned and was still applied; it is now
-skipped. Two J-cuts closer than the spacing rule, and a J-cut on a join where the zoom also changes, still only
-warn: #34.
+skipped. A J-cut on a join where the zoom also changes is skipped too (#12); two J-cuts closer than the spacing
+rule still only warn: #34.
 
 ## 3. A new `edit.json` key is documented in two places
 
