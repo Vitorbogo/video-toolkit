@@ -5,6 +5,7 @@ Local tools (ffmpeg + Python) for short vertical videos, spoken in Portuguese or
 - **Edit a video** (new recording, cuts, captions, preview, audio, cover, resuming an edit): skill `edit-video`. It has the order, the review checkpoints and the gotchas.
 - **Publishing metadata** (title, description, hashtags, cover): skill `publish-video`.
 - **Sound effects** (whoosh, pops, click): skill `sound-effects`. **Animated illustrations** in place of the slide (HyperFrames): skill `illustrations`, when the video lacks visual content or when asked. **The author's brand** (colors, fonts, which illustration styles they like): skill `branding`.
+- **Reviewing a change** (a PR, a diff, a code review): judge it against `CODING_STANDARDS.md`.
 - Commands and tool status: `README.md`. Terms (preference, craft rule, author profile): `GLOSSARY.md`.
 - **Author profile** (this author's preferences, setup and where their files live): `profile/`, outside git. Each skill names the file it reads. No `profile/` yet: create it with `profile.example/README.md` before the first video.
 
