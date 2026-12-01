@@ -19,7 +19,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "cut":  [[a, b, "note"]]  removes the whole words inside the range (warning if it catches none)
   "keep": [[a, b]]          keeps the words in the range (wins over the automatic cuts)
   "replace": {"chat GPT": "ChatGPT"}  applied to each caption's text (keys may have more than one word or end in
-                            punctuation; matched whole, never split across captions: src/vtk/caption_text.py)
+                            punctuation; matched whole, never split across captions; all keys in one pass,
+                            longest first, so a key never matches another key's output: src/vtk/caption_text.py)
   "trim": [[a, b, "note"]]  removes the raw range, with or without words (warning if it cuts part of a kept word)
   "zoom": [[t, z]]          "z" on the piece that contains time t (max 1.2; z <= 1 removes the zoom)
   "blur": [[t0, t1, x, y, w, h, "note"]]  blur box; x/y/w/h in pixels of the original recording

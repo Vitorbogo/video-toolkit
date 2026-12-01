@@ -47,6 +47,8 @@ class Fix(unittest.TestCase):
 
 def check(tc, ws, evs, d, max_chars, rep):
     """The invariants every events() result keeps (issue #23)."""
+    for t0, t1, t, starts in evs:  # over the limit only when one word or one fixed key is longer
+        tc.assertTrue(len(t) <= max_chars or len(starts) == 1 or t in rep.values(), (t, max_chars))
     tc.assertEqual(" ".join(texts(evs)), ct.fix(" ".join(w[2] for w in ws), rep))       # joins to the fixed text
     tc.assertEqual(sum(len(e[3]) for e in evs), len(ws))                                # one start per word
     tc.assertEqual([s for e in evs for s in e[3]], [w[0] for w in ws])
@@ -116,6 +118,10 @@ class Events(unittest.TestCase):
                     caps = texts(self.events(phrase(sentence), 5.0, max_chars=n, rep={key: fixed}))
                     self.assertTrue(any(fixed in c for c in caps), caps)
                     self.assertFalse(any(re.search(r"(?i)\bchat\b|(?<!Chat)GPT", c) for c in caps), caps)
+
+    def test_key_across_a_sentence_end_stays_in_one_caption(self):
+        evs = self.events(phrase("Explicando o quê? Ou o porquê.", gap=0.6), 6.0, rep={"quê? Ou": "QUE-OU"})
+        self.assertIn("QUE-OU", " ".join(texts(evs)))
 
     def test_overlapping_keys_glue_only_what_is_replaced(self):
         # "chat GPT" wins: "GPT agora" is not glued, so the line may break after "ChatGPT"
