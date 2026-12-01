@@ -237,7 +237,8 @@ def frame(video, t, R):
         px = ff.grab(video, t, "scale=1080:1920:flags=lanczos,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]),
                      (R["w"], R["h"]))
     except ff.FFmpegError as e:
-        sys.exit("could not extract the frame at t=%gs from %s (time past the end of the video?): %s" % (t, video, e))
+        sys.exit("could not extract the frame at t=%gs from %s: %s%s" % (
+            t, video, e, " (time past the end of the video?)" if "no " in str(e)[:3] else ""))
     return Image.frombytes("RGB", (R["w"], R["h"]), px)
 
 

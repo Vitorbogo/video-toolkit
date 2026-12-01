@@ -139,8 +139,8 @@ class Compare(unittest.TestCase):
 
 
 def frame(path, i):
-    """Frame i, 45x80 gray (as RGB bytes)."""
-    return ff.grab(path, i / 30, "scale=45:80,format=gray", (45, 80))
+    """Frame i (counted, not sought), 45x80 gray (as RGB bytes)."""
+    return ff.grab(path, 0, f"select=eq(n\\,{i}),scale=45:80,format=gray", (45, 80))
 
 
 def mean_diff(a, b):

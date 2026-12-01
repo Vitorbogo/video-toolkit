@@ -114,7 +114,7 @@ def ffmpeg_ln(args):
     as a result with its stderr, for the caller's own message; ffmpeg missing exits."""
     try: r = ff.run(args, loglevel="info")
     except ff.FFmpegError as e:
-        if not e.stderr: sys.exit(str(e))
+        if e.missing: sys.exit(str(e))
         r = subprocess.CompletedProcess(args, 1, "", e.stderr)
     return r, parse_loudnorm(r.stderr)
 

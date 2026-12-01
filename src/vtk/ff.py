@@ -1,5 +1,5 @@
-"""The one place that runs ffmpeg and ffprobe: how they are called, how they fail, and the few reads every tool
-shares. Filter graphs stay in their modules; this only runs them. Named ff, not ffmpeg: the scripts run as
+"""Runs ffmpeg and ffprobe: how they are called, how they fail, and the few reads every tool shares. Two calls
+stay outside for now: face.frames (a stream read frame by frame) and clock.audio_offset (stream start times). Filter graphs stay in their modules; this only runs them. Named ff, not ffmpeg: the scripts run as
 `python3 src/vtk/x.py`, so a vtk/ffmpeg.py would shadow a top-level `ffmpeg` package.
 
     run(args, cwd=None, binary=False, loglevel="error") -> CompletedProcess  ("ffmpeg" and its quiet flags prepended)
@@ -10,7 +10,8 @@ shares. Filter graphs stay in their modules; this only runs them. Named ff, not 
     pcm(path, sr, ch=1, af=None) -> bytes       the 1st audio stream as signed 16-bit PCM
 
 Every failure, the binary missing included, raises FFmpegError (message: what failed and stderr's tail; .stderr:
-all of it). Callers turn it into their own error (SystemExit for a CLI).
+all of it; .missing: the binary itself is not installed). Callers turn it into their own error (SystemExit for a
+CLI).
 """
 import json, subprocess
 from collections import namedtuple
@@ -22,16 +23,16 @@ TAIL = 400  # characters of stderr kept in the message
 
 
 class FFmpegError(Exception):
-    def __init__(self, msg, stderr=""):
+    def __init__(self, msg, stderr="", missing=False):
         super().__init__(msg + (f": {stderr.strip()[-TAIL:]}" if stderr.strip() else ""))
-        self.stderr = stderr
+        self.stderr, self.missing = stderr, missing
 
 
 def _call(argv, cwd=None):
     try:
         r = subprocess.run(argv, cwd=cwd, capture_output=True)
     except FileNotFoundError:
-        raise FFmpegError(f"{argv[0]} not found in PATH ({INSTALL})")
+        raise FFmpegError(f"{argv[0]} not found in PATH ({INSTALL})", missing=True)
     return r, r.stderr.decode("utf-8", "replace")
 
 

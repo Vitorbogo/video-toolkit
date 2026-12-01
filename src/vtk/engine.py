@@ -79,7 +79,7 @@ def audio_energy(src):
     try:
         raw = ff.pcm(src, SR, af=clock.ALIGN)
     except ff.FFmpegError:
-        return [], -60.0
+        raw = b""
     if not raw:
         return [], -60.0
     a = array.array("h")

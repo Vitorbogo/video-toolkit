@@ -278,7 +278,8 @@ def grab(video, t, w, h):
 
 def video_size(video):
     try:
-        return ff.probe(video)[:2]
+        p = ff.probe(video)
+        return p.w, p.h
     except ff.FFmpegError as e:
         raise SystemExit(f"check: could not read the size of {video}: {e}")
 

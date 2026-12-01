@@ -304,7 +304,7 @@ def main(argv=None):
         plan = json.load(f)
     info = check_plan(plan, P["canvas"]["fps"])
     try:
-        size = ff.probe(a.video)[:2]
+        p = ff.probe(a.video); size = (p.w, p.h)
     except ff.FFmpegError as e:
         raise SystemExit(f"render: {e}")
     errs = check_source(P["source"], size, plan)

@@ -469,6 +469,8 @@ class RealRender(unittest.TestCase):
         self.assertIn("3 / 3 clips ready", log); self.assertIn("1 J-cuts", log)
         final = os.path.join(self.out, "final.mov")
         self.assertEqual(ff.measure(final), (42, 42 * 1600))  # 21 + 21 frames; sound = picture
+        fr = ff.frames(final)
+        self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
         cam, sl = (90, 50), (90, 180)
         self.assertEqual((self.pixel(0.9, *cam), self.pixel(0.9, *sl)), ("blue", "red"))
         self.assertEqual((self.pixel(1.2, *cam), self.pixel(1.2, *sl)), ("blue", "blue"))
@@ -483,6 +485,8 @@ class RealRender(unittest.TestCase):
         self.assertIn("3 / 3 clips ready", log); self.assertIn("1 L-cuts", log)
         final = os.path.join(self.out, "final.mov")
         self.assertEqual(ff.measure(final), (42, 42 * 1600))  # 21 + 21 frames; sound = picture
+        fr = ff.frames(final)
+        self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
         cam, sl = (90, 50), (90, 180)
         self.assertEqual((self.pixel(0.15, *cam), self.pixel(0.15, *sl)), ("red", "red"))
         self.assertEqual((self.pixel(0.5, *cam), self.pixel(0.5, *sl)), ("blue", "red"))

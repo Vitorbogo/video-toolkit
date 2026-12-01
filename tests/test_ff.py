@@ -81,6 +81,7 @@ class Missing(unittest.TestCase):
             with self.assertRaises(ff.FFmpegError) as e:
                 ff.run(["-version"])
             self.assertIn("ffmpeg not found", str(e.exception))
+            self.assertTrue(e.exception.missing)
             with self.assertRaises(ff.FFmpegError) as e:
                 ff.probe("x.mov")
             self.assertIn("ffprobe not found", str(e.exception))
