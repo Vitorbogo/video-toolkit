@@ -227,9 +227,10 @@ def gap_refused(removed, A, B):
 
 
 def last_word_end(plan, n, kept):
-    """End (recording time) of the last kept word inside piece n; kept = [(start, end)] of the kept words."""
+    """End (recording time) of the last kept word inside piece n; kept = [(start, end)] of the kept words (end: where
+    its voice fades, engine.voice_ends; a voice the piece's end cuts ends there)."""
     A = plan[n]
-    ends = [e for st, e in kept if A["s"] - 0.02 <= st and e <= A["e"] + 0.02]
+    ends = [min(e, A["e"]) for st, e in kept if A["s"] - 0.02 <= st < A["e"]]
     return max(ends) if ends else A["e"]
 
 

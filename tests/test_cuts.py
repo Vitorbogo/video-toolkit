@@ -304,6 +304,44 @@ class Decide(unittest.TestCase):
         self.assertLess(high[0]["e"], with_db[0]["e"])
 
 
+    @staticmethod
+    def room(voice, n=600):
+        """10 ms levels of a real recording: [(a, b, dB or None)] of sound (None: speech, -30 dB), room tone at -65 dB
+        elsewhere. Digital silence between takes makes the noise floor -120 dB (teste, teste2): "floor + 6 dB" never
+        finds where a voice ends."""
+        lvl = lambda t: next(((-30.0 if l is None else l) for a, b, l in voice if a <= t < b), -65.0)
+        return [lvl(k * 0.01) for k in range(n)]
+
+    def test_a_drawn_vowel_past_the_word_end_is_not_chopped(self):
+        # "frase." is drawn: its voice (-40 dB, speech level) goes on 0.45 s past Parakeet's end (1.2 s)
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = self.room([(0.3, 1.2, None), (1.2, 1.65, -40.0), (4.0, 5.0, None)])
+        plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
+        self.assertGreaterEqual(plan[0]["e"], 1.65)
+        self.assertLess(plan[0]["e"], 1.65 + 0.45)  # then the style's beat, not the whole pause
+        # the last piece too: its end pads after the voice, not after the word
+        db = self.room([(0.3, 1.2, None), (1.2, 1.65, -40.0), (4.0, 5.0, None), (5.0, 5.4, -42.0)])
+        plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
+        self.assertGreaterEqual(plan[-1]["e"], 5.4 + 0.3)
+
+    def test_the_voice_tail_has_a_cap(self):
+        # sound at speech level that never fades (a hum, a long "ééé" glued to the word): the end stops at the cap
+        from vtk import engine
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = self.room([(0.3, 1.2, None), (1.2, 3.5, -40.0), (4.0, 5.0, None)])
+        plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
+        self.assertLessEqual(plan[0]["e"], 1.2 + engine.FADE_CAP + 0.45 * 0.6 + 1 / 30)
+        self.assertGreaterEqual(plan[0]["e"], 1.2 + engine.FADE_CAP - 1e-6)
+
+    def test_the_l_cut_measures_from_the_voice_end(self):
+        # V (voice over the next picture) counts from where the voice fades, not from Parakeet's early word end
+        ws = words(phrase("Primeira frase bem longa aqui hoje sim.", 0.0) + phrase("Segunda frase longa aqui.", 5.0))
+        db = self.room([(0.0, 2.7, None), (2.7, 3.05, -40.0), (5.0, 6.5, None)], n=700)
+        plan, _, _ = decide(self, ws, {"lcut": [[3.8, 0.25]]}, total=7.0, db=db, floor=-120.0,
+                            mouth=lambda t0, t1, last=False: None)
+        lead = -plan[1]["j"][0]
+        self.assertLessEqual(lead, 0.25 + (plan[0]["e"] - 3.05) + 1 / 30 + 1e-6)
+
 class English(unittest.TestCase):
     def test_um_is_a_filler_in_english_and_an_article_in_portuguese(self):
         en = words([("I", 0.0, 0.2), ("have", 0.3, 0.6), ("a", 0.7, 0.8), ("contract.", 0.9, 1.4),

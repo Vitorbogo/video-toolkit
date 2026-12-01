@@ -358,7 +358,9 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if c is None: warnings.append(f"zoom at {t} s: outside the kept pieces"); continue
         c.pop("z", None)
         if z > 1: c["z"] = round(min(MAX_ZOOM, z), 3)
-    ctx = {"kept": [(w["start"], w["end"]) for w, r in zip(words, reason) if r is None], "scenes": list(scenes),
+    # the split edits measure V to the voice's end (engine.voice_ends), not to the transcriber's early word end
+    ends = ev.voice_ends(words, marked, list(db), floor, total) if db else [w["end"] for w in words]
+    ctx = {"kept": [(w["start"], x) for w, x, r in zip(words, ends, reason) if r is None], "scenes": list(scenes),
            "pointing": lang_preset["pointing_words"]}
     # a join asked for both a J-cut and an L-cut takes neither (one transition per join, no craft rule picks one)
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)

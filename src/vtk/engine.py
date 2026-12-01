@@ -58,6 +58,14 @@ VERTICAL = (1080, 1920)
 EYE_LINE = 0.38
 SR = 8000              # analysis sample rate (enough to find speech edges, and fast)
 WIN = 0.01             # 10 ms analysis windows
+FADE_DB = 18.0         # a word's voice lasts while the sound stays within this of the speech level (voice_ends()).
+#                        teste/teste2: speech median -39.6/-38.0 dB (10 ms windows inside kept words); drawn vowels
+#                        past Parakeet's end at -35..-50 dB; breaths and room in a pause at -58 dB and below
+QUIET_RUN = 0.15       # s: the voice has ended when the mean level of this long is under the line. A stop consonant
+#                        inside a word is up to ~0.07 s of silence ("interes|sante", teste 72.4) and must not end it
+FADE_CAP = 0.6         # s: the voice runs on past the transcriber's end at most this. The longest drawn vowels on
+#                        the test videos were 0.48 s ("que(eee)", teste) and 0.58 s ("não", teste2); further, a
+#                        sound that never fades (a hum, an untranscribed "ééé" glued to the word) is not the word
 WARNINGS = []
 
 
@@ -148,10 +156,10 @@ def loud(db, t):
     return db[i] if 0 <= i < len(db) else -120.0
 
 
-def quiet_after(db, floor, t, limit, stop):
-    """First time at or after t where 30 ms stay under the noise floor + 6 dB, plus 30 ms.
+def quiet_after(db, floor, t, limit, stop, th=None):
+    """First time at or after t where 30 ms stay under th (default: the noise floor + 6 dB), plus 30 ms.
     None if there's no such spot within limit (or before stop)."""
-    th, k, run_q = floor + 6, t, 0.0
+    th, k, run_q = floor + 6 if th is None else th, t, 0.0
     while k < min(t + limit, stop):
         run_q = run_q + WIN if loud(db, k) < th else 0.0
         if run_q >= 0.03:
@@ -168,6 +176,39 @@ def quiet_before(db, floor, t, limit, stop):
             return max(k - 0.03, stop)
         k -= WIN
     return None
+
+
+def speech_level(db, words, reason):
+    """Median level (dB) of the 10 ms windows inside the kept words: the video's own speech level, or None."""
+    lv = sorted(db[k] for w, r in zip(words, reason) if r is None
+                for k in range(int(round(w["start"] / WIN)), int(round(w["end"] / WIN))) if 0 <= k < len(db))
+    return lv[len(lv) // 2] if lv else None
+
+
+def voice_ends(words, reason, db, floor, total):
+    """Where each word's voice ends: the transcriber's end pushed out to the first QUIET_RUN whose mean level is under
+    the speech level - FADE_DB (or the noise floor + 6 dB, whichever is higher), up to FADE_CAP; never closer than
+    PRE_ROLL to the next kept word's start, nor into a removed word. Without audio, the end + 30 ms.
+    Craft rule: a piece ends after the voice fades, not at the transcriber's word end. Parakeet's word end is early
+    on a drawn or final vowel: cut there (plus the style's beat) the vowel is chopped (teste: "é que(eee) | a base",
+    the voice 0.48 s past the word end; the last "organizado."; teste2 "Polônia.", 0.3 s)."""
+    speech = speech_level(db, words, reason) if db else None
+    th = floor + 6 if speech is None else max(floor + 6, speech - FADE_DB)
+    run = int(round(QUIET_RUN / WIN))
+    out = []
+    for i, w in enumerate(words):
+        e = w["end"]
+        if not db: out.append(e + 0.03); continue
+        stop = total if i + 1 == len(words) else words[i + 1]["start"] - (PRE_ROLL if reason[i + 1] is None else 0.0)
+        stop = min(stop, e + FADE_CAP)
+        k, end = int(round(e / WIN)), None
+        while k * WIN < stop:
+            win = [db[j] for j in range(k, min(k + run, int(round(stop / WIN)) + 1, len(db)))]
+            if not win or 10 * math.log10(sum(10 ** (x / 10) for x in win) / len(win)) < th:
+                end = k * WIN; break
+            k += 1
+        out.append(max(e, end if end is not None else stop) if stop > e else e + 0.03)
+    return out
 
 
 # ---------- deciding what to cut ----------
@@ -347,10 +388,10 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
     def card_in(a, b):
         return any(bs < b and be > a for bs, be in blacks) or any(a < t < b for t in scenes)
 
-    def word_end(i):  # the transcriber's end, pushed out to where the sound actually stops
-        e = words[i]["end"]
-        q = quiet_after(db, floor, e, 0.25, words[i + 1]["start"] if i + 1 < len(words) else total) if db else None
-        return q if q is not None else e + 0.03
+    ends = voice_ends(words, reason, db, floor, total)
+
+    def word_end(i):  # the transcriber's end, pushed out to where the voice fades
+        return ends[i]
 
     def word_start(i):
         s = words[i]["start"]
