@@ -159,14 +159,14 @@ def finish(words, reason, spans, fps, total, warnings):
     return final
 
 
-def removals(words, reason, spans, total, trims=()):
+def removals(words, reason, spans, total, trims=(), fps=30.0):
     """Removals from the final pieces (opening, gaps, end): (start, end, reasons, words).
     Reasons = those of the removed words inside, "trim" if an edit.json trim covers the gap, and "silence" when most
-    of it has no word."""
+    of it has no word. A gap under one frame (the recording's end past the last whole frame) removes nothing."""
     b = [0.0] + [t for s, e in spans for t in (s, e)] + [total]
     out = []
     for x, y in zip(b[::2], b[1::2]):
-        if y - x < 0.01: continue
+        if y - x < 1 / fps - 1e-6: continue
         ins = [(w, r) for w, r in zip(words, reason) if x <= (w["start"] + w["end"]) / 2 < y]
         why = {REASONS.get(r.split(":")[0], r.split(":")[0]) for _, r in ins if r}
         if any(min(y, float(t[1])) - max(x, float(t[0])) > 0.01 for t in trims): why.add("trim")
@@ -269,7 +269,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         t = min(fr(float(spec["outro"]), fps), fr(total, fps, math.floor))
         if t > spans[-1][1]: spans[-1] = (spans[-1][0], round(t, 6))
         else: warnings.append(f"outro {t:.2f} s is not after the last piece ({spans[-1][1]:.2f} s): ignored")
-    removed = removals(words, reason, spans, total, spec.get("trim", []))
+    removed = removals(words, reason, spans, total, spec.get("trim", []), fps)
     first = {w["start"]: i for i, w in reversed(list(enumerate(words)))}
     maybe = [m for m in maybe if not all(reason[first[m[0]]:first[m[0]] + len(m[1].split())])]
     # captions in the time of the cut video (a sentence may cross a cut), then split across the pieces;
