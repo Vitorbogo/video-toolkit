@@ -62,6 +62,10 @@ class RetakesPT(unittest.TestCase):
         text, _ = kept("Hoje eu vou mostrar e. Pera aí, hoje eu vou mostrar uma ferramenta.", PT)
         self.assertEqual(text, "hoje eu vou mostrar uma ferramenta.")
 
+    def test_hesitations_do_not_hide_the_restart(self):
+        text, _ = kept("Ééé, hoje eu vou mostrar e. Pera aí. Hum, hoje eu vou mostrar uma ferramenta.", PT)
+        self.assertEqual(text, "hoje eu vou mostrar uma ferramenta.")
+
     def test_long_cue_glued_to_the_restart(self):
         text, _ = kept("Hoje eu vou mostrar. Deixa eu começar de novo, hoje eu vou mostrar uma coisa.", PT)
         self.assertEqual(text, "hoje eu vou mostrar uma coisa.")
@@ -74,11 +78,18 @@ class RetakesPT(unittest.TestCase):
                   "Mas pera aí, isso não faz sentido. Isso não faz falta.",
                   "Aí você ajusta e vamos de novo, pede outro resumo.",
                   "Se der erro, vou começar de novo do zero. Isso resolve.",
-                  "Agora deixa eu começar de novo o servidor. Pronto.",
-                  "A culpa é do cache. Já falei isso. De novo: a culpa é do cache."):  # a colon introduces, for emphasis
+                  "Agora deixa eu começar de novo o servidor. Pronto."):
             text, maybe = kept(s, PT)
             self.assertEqual(text, s)
             self.assertEqual(maybe, kept(s, dict(PT, soft_retake_cues=[]))[1], s)  # the cues add nothing
+
+    def test_said_again_on_purpose_is_listed_not_cut(self):
+        # the sentence before the cue is finished: the repeat is emphasis, not a restart of an abandoned take
+        for s, listed in (("A culpa é do cache. Já falei isso. De novo: a culpa é do cache.", "Já falei isso. De novo:"),
+                          ("A culpa é do cache. Já falei isso. De novo, a culpa é do cache.", "Já falei isso. De novo,")):
+            text, maybe = kept(s, PT)  # the comma one is how Parakeet wrote it
+            self.assertEqual(text, s)
+            self.assertEqual([m[1] for m in maybe], [listed])
 
     def test_cue_with_no_restart_is_listed_not_cut(self):
         # "Pera aí." can be rhetorical: without a restart nothing is cut, a person decides
@@ -150,6 +161,81 @@ class ThroughCuts(unittest.TestCase):
     def test_english_cues_come_from_the_preset(self):
         text, _, _ = self.decide("So the plan is. Let me start over. So the plan is simple.", lang="en")
         self.assertEqual(text, "So the plan is simple.")
+
+
+class RealTranscripts(unittest.TestCase):
+    """Parakeet's own punctuation and timing, which the hand-written words above only imitate.
+    tests/fixtures/retakes_pt.json: the "spoken" text (pauses in ms) said by a local synthetic voice
+    (macOS `say -v Luciana`) and transcribed by src/vtk/transcribe_words.py. Synthetic speech, no recording.
+    What Parakeet changed: "e" before a pause became "e..." or "e."; "De novo:" became "De novo,"; "Ééé" became
+    "E é," and "Hum" became "Lulu" (the voice can't hesitate)."""
+    with open(os.path.join(ROOT, "tests/fixtures/retakes_pt.json"), encoding="utf-8") as f:
+        FIX = json.load(f)
+
+    def run_cuts(self, name):
+        fx = self.FIX[name]
+        plan, removed, maybe = cuts.decide(fx["words"], {}, total=fx["duration"], lang="pt")
+        return " ".join(cuts.caption_texts(plan)), maybe
+
+    def test_retakes_are_cut(self):
+        for name, good in (("s1_deixa_frase", "Hoje eu vou mostrar uma ferramenta que organiza seus prontes."),
+                           ("s2_deixa_nua", "O segredo está no contexto que você dá para a IA."),
+                           ("s3_meio_frase", "Primeiro pense nisso. O que você quer é clareza no pedido."),
+                           ("s4_varias_frases", "Comece pelo problema. Primeiro você abre o arquivo. "
+                                                "Depois copia o texto. E cola no chat."),
+                           ("s5_seguidas", "Gostou? Então é isso, até a próxima."),
+                           ("s7_pausa_curta", "Hoje eu vou mostrar uma ferramenta nova.")):
+            self.assertEqual(self.run_cuts(name)[0], good, name)
+
+    def test_ordinary_speech_stays(self):
+        for name in ("c1_fala_normal", "c2_enfase", "c3_tutorial"):
+            text, _ = self.run_cuts(name)
+            self.assertEqual(text, " ".join(w["w"] for w in self.FIX[name]["words"]), name)
+
+    def test_restart_hidden_by_a_misheard_word_is_listed(self):
+        # "Hum" heard as "Lulu": the restart doesn't open like the take, so a person decides
+        text, maybe = self.run_cuts("s6_hesitacao")
+        self.assertEqual(text, " ".join(w["w"] for w in self.FIX["s6_hesitacao"]["words"]))
+        self.assertEqual([m[1] for m in maybe], ["E é, hoje eu vou mostrar e. Pera aí,"])
+
+
+class Generated(unittest.TestCase):
+    """Every way of throwing a take away, before every sentence of a clean paragraph, gives the clean paragraph."""
+    CLEAN = ["Hoje eu vou mostrar uma ferramenta nova.", "Ela organiza os seus prompts por assunto.",
+             "Primeiro você cria uma pasta para cada cliente.", "Depois salva o prompt que funcionou melhor.",
+             "Assim você nunca começa do zero."]
+    CUES = ["Pera aí, vamos de novo.", "Vamos de novo.", "Peraí.", "De novo.", "Deixa eu falar de novo.",
+            "Espera aí, deixa eu começar de novo."]
+
+    def check(self, sentences, spec=PT):
+        text, _ = kept(" ".join(sentences), spec)
+        return text
+
+    def test_abandoned_take_then_cue_before_any_sentence(self):
+        for i, s in enumerate(self.CLEAN):
+            w = s.split()
+            for bad in (" ".join(w[:3]) + " e.", " ".join(w[:4]) + "...", " ".join(w[:5]) + " no."):
+                for cue in self.CUES:
+                    with self.subTest(sentence=i, bad=bad, cue=cue):
+                        self.assertEqual(self.check(self.CLEAN[:i] + [bad, cue] + self.CLEAN[i:]), " ".join(self.CLEAN))
+
+    def test_bad_take_of_two_sentences(self):
+        for i in range(len(self.CLEAN) - 1):
+            w = self.CLEAN[i + 1].split()
+            for cue in self.CUES:
+                for cut_off in (" ".join(w[:3]) + " a.", " ".join(w[:4]) + "..."):  # "Depois salva o prompt..."
+                    with self.subTest(sentence=i, cue=cue, cut_off=cut_off):
+                        bad = [self.CLEAN[i], cut_off]
+                        self.assertEqual(self.check(self.CLEAN[:i] + bad + [cue] + self.CLEAN[i:]), " ".join(self.CLEAN))
+
+    def test_cue_words_in_ordinary_sentences_change_nothing(self):
+        ordinary = ["Depois você lê de novo.", "Se der erro, roda de novo o comando.", "Mas pera aí, por que isso?",
+                    "Aí a gente vai de novo no menu.", "Vou começar de novo pelo básico."]
+        for i in range(len(self.CLEAN) + 1):
+            for o in ordinary:
+                with self.subTest(at=i, sentence=o):
+                    s = self.CLEAN[:i] + [o] + self.CLEAN[i:]
+                    self.assertEqual(self.check(s), " ".join(s))
 
 
 class RetakesEN(unittest.TestCase):

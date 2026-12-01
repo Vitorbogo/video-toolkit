@@ -194,20 +194,21 @@ def find_cues(cw, cues):
 
 def cue_retakes(words, cw, reason, sents, spec):
     """Mark retakes announced by a spoken cue; returns the cues left for a person, in mark()'s "maybe" format.
-    A cue counts only where one is said: opening its sentence or right after a comma ("lê de novo" is speech), and
-    not before a colon ("De novo: a culpa é do cache" says it again on purpose).
+    A cue counts only where one is said: opening its sentence or right after a comma ("lê de novo" is speech).
     The words after it restart an earlier take, which goes from its start through the cue: the sentence right
     before the cue (or the cue's own, up to the cue) when it opens with the same RESTART_WORDS words; a sentence
-    further back (within RESTART_WINDOW) only when the restart repeats it whole.
+    further back (within RESTART_WINDOW) only when the restart repeats it whole AND the words right before the cue
+    were left unfinished ("E aí cola no.", "mostrar e..."): "A culpa é do cache. Já falei isso. De novo, a culpa
+    é do cache." says it again on purpose.
     "retake_cues" only ever mean "start over": with no restart found, the cue's own sentence still goes.
     "soft_retake_cues" ("pera aí", "de novo") are also ordinary speech: with no restart found, nothing is cut, and
     the cue is listed when it opens or closes its sentence."""
     found = ([(a, b, True) for a, b in find_cues(cw, spec.get("retake_cues", RETAKE_CUES))]
              + [(a, b, False) for a, b in find_cues(cw, spec.get("soft_retake_cues", []))])
-    # "de novo" inside "vamos de novo" is the same cue: the longer one decides
-    cues = sorted({c for c in found if not any(o[0] <= c[0] and c[1] <= o[1] and o[:2] != c[:2] for o in found)},
-                  key=lambda c: (c[0], not c[2]))
+    cues = sorted(set(found), key=lambda c: (c[0], not c[2]))  # "de novo" in "vamos de novo" decides the same:
+    # the cue words before it are not speech, so it opens the sentence (or isn't after a comma) just as the long one
     not_take = {k for a, b, _ in cues for k in range(a, b + 1)} | {k for k, r in enumerate(reason) if r}
+    short = {clean(w) for w in spec.get("short_words", FUNCTION_WORDS)}
     sent_of = {k: (a, b) for a, b in sents for k in range(a, b + 1)}
 
     def said(i, stop):  # the words of a take: no cues, fillers or stutters
@@ -217,8 +218,10 @@ def cue_retakes(words, cw, reason, sents, spec):
     for ci, ce, strong in cues:
         si, se = sent_of.get(ci, (ci, ci))
         opens = not said(si, ci)
-        if words[ce]["w"][-1:] == ":" or not (strong or opens or (ci and words[ci - 1]["w"][-1:] in ",;:")):
-            continue  # "lê de novo", "De novo: a culpa é do cache" (said again on purpose)
+        if not (strong or opens or (ci and words[ci - 1]["w"][-1:] in ",;:")):
+            continue  # "lê de novo"
+        last = next((words[k]["w"] for k in range(ci - 1, -1, -1) if k not in not_take), "")
+        unfinished = last[-1:] not in ".?!" or last.endswith(("...", "…")) or clean(last) in short
         nxt = ce + 1  # the restart begins after the other cues and fillers that follow this one
         while nxt < len(cw) and nxt in not_take:
             nxt += 1
@@ -229,7 +232,10 @@ def cue_retakes(words, cw, reason, sents, spec):
             if words[ci]["start"] - words[a]["start"] > RESTART_WINDOW:
                 break
             take = said(a, stop)
-            need = take if said(stop, ci) else take[:RESTART_WORDS]  # further back: the whole sentence again
+            further = bool(said(stop, ci))
+            if further and not unfinished:
+                break
+            need = take if further else take[:RESTART_WORDS]  # further back: the whole sentence again
             if len(need) >= RESTART_WORDS and restart[:len(need)] == need:
                 start = a
                 break

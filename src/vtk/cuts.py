@@ -235,7 +235,8 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
-                       for k in ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")}}
+                       for k in ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")},
+            "short_words": lang_preset["short_words"]}
     for it in spec.get("cut", []):
         if not any(inside(w, float(it[0]), float(it[1])) for w in words):
             warnings.append(f"cut {it[0]}-{it[1]} catches no whole word (range without words: use \"trim\")")

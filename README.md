@@ -155,10 +155,11 @@ Limits:
 - Mixed speech (both languages in one video) is not detected as either: set `"lang"` to the main one.
 - Retake cues come from the language preset (`retake_cues`, `soft_retake_cues`). A cue cuts the take that the words
   after it restart: the sentence right before it when the restart opens with its first 3 words, or one further back
-  (within 20 s) that the restart repeats whole. A soft cue ("pera aí", "vamos de novo") with no restart found is not
-  cut but listed under "Possible retakes" in `edit-plan.md`. Missed: a restart worded differently (2 opening words in
-  common) and a take abandoned with no cue. Cut by mistake: a step really done again after a cue ("Deu erro. Vamos de
-  novo. Rode o comando..." repeating the sentence whole). Both show in `edit-plan.md`.
+  (within 20 s) that the restart repeats whole, when the words right before the cue were left unfinished ("E aí cola
+  no.", "mostrar e..."). A soft cue ("pera aí", "vamos de novo") with no restart found is not cut but listed under
+  "Possible retakes" in `edit-plan.md`. Missed: a restart worded differently (2 opening words in common), a misheard
+  word at its start, a take abandoned with no cue. Cut by mistake: a step really done again right after a cue ("Rode
+  o comando. Vamos de novo. Rode o comando com sudo."). Both show in `edit-plan.md`.
 
 Adding a language: create `presets/fillers-<code>.json` (two-letter code) with `fillers`, `extra_fillers`,
 `retake_cues`, `soft_retake_cues`, `short_words`, `break_before` and `function_words` (see the `_note` in
