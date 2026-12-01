@@ -40,7 +40,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
                             end to word start, on the frame) instead of the style's beat. Length optional: the natural
                             pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
-                            words were removed inside it, or kept whole over black frames or a shot change. Listed
+                            words were removed inside it or it has a sound at speech level (a word the transcript
+                            missed), or kept whole over black frames or a shot change. Listed
                             under "Pauses kept" in edit-plan.md. See src/vtk/pauses.py
   "lcut": [[t, 0.25, "both", "note"]]  L-cut at the join nearest t, the J-cut's mirror: the next piece's picture
                             comes in under the last 0.25 s of the previous piece's voice (V measured to its last word),
@@ -51,8 +52,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             (a join asked for both a J-cut and an L-cut takes neither: keep one). Candidates in
                             edit-plan.md as for "jcut".
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
-(craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md. A "trim" over it
-wins.
+(craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
+at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins.
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.

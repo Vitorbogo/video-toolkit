@@ -63,6 +63,10 @@ FADE_DB = 18.0         # a word's voice lasts while the sound stays within this 
 #                        past Parakeet's end at -35..-50 dB; breaths and room in a pause at -58 dB and below
 QUIET_RUN = 0.15       # s: the voice has ended when the mean level of this long is under the line. A stop consonant
 #                        inside a word is up to ~0.07 s of silence ("interes|sante", teste 72.4) and must not end it
+NEAR_SPEECH = 10.0     # dB: sound within this of the speech level, VOICE_RUN long, in a pause is a word the transcript
+VOICE_RUN = 0.10       # missed (spoken()). teste 45.25 "d-" at -26 dB and teste2 25.5 at -33..-36 dB (voiced, ~130 Hz,
+#                        the author's pitch) vs the pauses kept whole: at most -47 dB for 0.02 s; an unvoiced inhale at
+#                        -44..-49 dB (teste 62.7) stays under the line at 10 dB (it crossed it at 12)
 FADE_CAP = 0.6         # s: the voice runs on past the transcriber's end at most this. The longest drawn vowels on
 #                        the test videos were 0.48 s ("que(eee)", teste) and 0.58 s ("não", teste2); further, a
 #                        sound that never fades (a hum, an untranscribed "ééé" glued to the word) is not the word
@@ -183,6 +187,21 @@ def speech_level(db, words, reason):
     lv = sorted(db[k] for w, r in zip(words, reason) if r is None
                 for k in range(int(round(w["start"] / WIN)), int(round(w["end"] / WIN))) if 0 <= k < len(db))
     return lv[len(lv) // 2] if lv else None
+
+
+def spoken(db, speech, a, b):
+    """(start, end) of the sound at speech level between a and b (a word the transcript missed: a stutter, an "ééé",
+    a cough): from the first to the last run of VOICE_RUN or more whose 20 ms level is within NEAR_SPEECH of the
+    speech level. None when there is none (a breath, the room) or no speech level."""
+    if speech is None: return None
+    k0, k1 = max(0, int(round(a / WIN))), min(len(db), int(round(b / WIN)))
+    lv = [10 * math.log10((10 ** (db[k] / 10) + 10 ** (db[k + 1] / 10)) / 2) for k in range(k0, k1 - 1)]
+    need, runs, n = int(round(VOICE_RUN / WIN)), [], 0
+    for j, x in enumerate(lv + [-200.0]):
+        if x > speech - NEAR_SPEECH: n += 1; continue
+        if n >= need: runs.append((k0 + j - n, k0 + j + 1))
+        n = 0
+    return (runs[0][0] * WIN, min(k1, runs[-1][1]) * WIN) if runs else None
 
 
 def voice_ends(words, reason, db, floor, total):
@@ -369,8 +388,9 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
     """Source-time spans to keep, and a log of every removal with its reason.
     holds = {index of the kept word before a pause: seconds of that pause to keep, heard from word end to word start
     (math.inf: all of it)}: a pause the style would shrink keeps that much instead (a hesitation inside a sentence,
-    a pause the author holds). A hold over removed words is refused (they would be heard); the pause's own sound (a
-    breath, the room) stays, as in the take. hold_log (list) gets (index, seconds kept) or (index, why refused) for each
+    a pause the author holds). A hold over removed words, or over a sound at speech level (spoken(): a word the
+    transcript missed), is refused (they would be heard); the pause's own sound (a breath, the room) stays, as in the
+    take. hold_log (list) gets (index, seconds kept) or (index, why refused) for each
     hold the style would cut."""
     holds = holds or {}
     hold_log = [] if hold_log is None else hold_log
@@ -389,6 +409,7 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
         return any(bs < b and be > a for bs, be in blacks) or any(a < t < b for t in scenes)
 
     ends = voice_ends(words, reason, db, floor, total)
+    speech = speech_level(db, words, reason) if db else None
 
     def word_end(i):  # the transcriber's end, pushed out to where the voice fades
         return ends[i]
@@ -436,6 +457,9 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
         if prev in holds:
             if between:
                 hold_log.append((prev, "words in the pause (" + " ".join(words[k]["w"] for k in between) + ")"))
+            elif sound := spoken(db, speech, out_e, in_s):  # a word the transcript missed: it would be heard
+                hold_log.append((prev, f"a sound at speech level in the pause, at {sound[0]:.2f} s (a word the "
+                                       "transcript missed: a stutter, an \"ééé\"?)"))
             elif holds[prev] >= gap - 1e-6 and card_in(words[prev]["end"], words[i]["start"]):
                 # kept whole it would skip the title-card and shot-change edges below: the style's cut handles them
                 hold_log.append((prev, "a title card, black frames or a shot change in the pause"))

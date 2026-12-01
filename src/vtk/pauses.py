@@ -6,8 +6,9 @@ edit.json "pause": [[t, secs, "note"]] (the author's silence as content: a beat 
 pause between the two kept words nearest t (recording time, within JOIN_WITHIN) is heard for secs, word end to word
 start, snapped to the frame. secs and note are optional; secs left out = the natural pause, up to MAX_HOLD. Never
 longer than the real silence (asked for more, it is kept whole, with a warning); refused, with a warning, when the
-pause has words in it (a removed filler or retake would be heard) and, kept whole, when black frames, a title card or
-a shot change are in it (the engine's cut handles those edges). Whether to hold pauses at all, and where, is the
+pause has words in it (a removed filler or retake would be heard), when it has a sound at speech level in it (a word
+the transcript missed, engine.spoken()) and, kept whole, when black frames, a title card or a shot change are in it
+(the engine's cut handles those edges). Whether to hold pauses at all, and where, is the
 author's (profile/brand.md, "Cuts"): the code holds one only when edit.json asks. A held pause is not a transition
 (a J/L-cut on its join is fine). A "trim" over it wins.
 
@@ -20,6 +21,9 @@ picture shows it's not"):
     found). The voice runs on across a hesitation, so the cut is only seen, as a jump in the face, and a ~1 s piece
     between two cuts reads as a stutter of the edit ("E" | "eu fui pra Auschwitz."). A longer pause still shrinks:
     kept whole it is dead air (keeping every such pause, uncapped, kept 4.6 s of it on teste).
+  - Not over a sound at speech level (engine.spoken(): 0.1 s within 10 dB of the video's speech level, measured
+    from where the last word's voice fades): the transcript missed a word there (teste 45.25 "diferente, d-...
+    delas", a stutter), which a held pause would let be heard. A breath or the room is the pause's own sound.
   - Not over black frames, a title card or a shot change in the pause (the engine's cut handles those edges): the
     pause is then cut, with the reason in edit-plan.md's warnings.
   - Checked until nothing changes (merging two pieces changes their neighbours' length). The author's decisions

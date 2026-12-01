@@ -9,7 +9,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vtk import cuts, pauses
-from test_cuts import words, phrase, invariants
+from test_cuts import room, words, phrase, invariants
 
 CLOSED = lambda t0, t1, last=False: None
 STILL = lambda ta, tb: (0.05, "face")  # the face barely moves across the join
@@ -119,6 +119,24 @@ class Hesitation(unittest.TestCase):
         self.assertFalse([c for c in plan if c["s"] < 2.2 and c["e"] > 1.8], plan)
         self.assertTrue(any("pause at 2.00 s refused" in x and "black frames" in x for x in w), w)
 
+    def test_a_sound_at_speech_level_in_the_pause_is_no_hesitation_to_keep(self):
+        # "E" | d- | "eu fui...": a stutter the transcript missed (teste 45.25: "diferente, d-... delas"), at speech
+        # level: the pause is not kept whole (the stutter would be heard); the style's cut stays, the reason is shown
+        ws = hesitant()
+        speech = [(w["start"], w["end"], None) for w in ws]
+        held, w = [], []
+        db = room(speech + [(4.6, 4.8, -32.0)], n=1200)
+        plan, _, _ = decide(self, ws, total=12.0, held=held, warnings=w, db=db, floor=-120.0)
+        self.assertEqual(held, [])
+        self.assertFalse([c for c in plan if c["s"] < 4.8 and c["e"] > 4.6], plan)
+        self.assertTrue(any("4.20" in x and "speech level" in x for x in w), w)
+        # a breath or the room (20 dB and more under the speech) is the pause's own sound: kept whole
+        held = []
+        db = room(speech + [(4.4, 4.9, -52.0)], n=1200)
+        plan, _, _ = decide(self, ws, total=12.0, held=held, db=db, floor=-120.0)
+        self.assertEqual(len(held), 1)
+        self.assertAlmostEqual(heard(plan, 4.2, 5.2), 1.0, delta=1e-6)
+
     def test_merging_runs_until_stable(self):
         # "E" | "eu" | "fui pra...": both hesitations leave short pieces
         ws = words(phrase("Bom dia.", 0.0) + [("E", 4.0, 4.2), ("eu", 5.2, 5.4)]
@@ -186,6 +204,15 @@ class HeldByTheAuthor(unittest.TestCase):
         decide(self, words(phrase("Uma frase só, sem pausa nenhuma aqui.", 0.0)), {"pause": [[9.0]]}, total=12.0,
                warnings=w)
         self.assertTrue(any("pause at 9.00 s" in x and "no pause" in x for x in w), w)
+
+    def test_refused_over_a_sound_at_speech_level(self):
+        ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 3.0))  # 1.5 s
+        db = room([(x["start"], x["end"], None) for x in ws] + [(2.2, 2.5, -33.0)])
+        held, w = [], []
+        plan, _, _ = decide(self, ws, {"pause": [[2.0]]}, total=6.0, held=held, warnings=w, db=db, floor=-120.0)
+        self.assertEqual(held, [])
+        self.assertTrue(any("pause at 2.00 s refused" in x and "speech level" in x for x in w), w)
+        self.assertLess(heard(plan, 1.5, 3.0), 0.6)  # the style's beat, not the pause
 
     def test_trim_over_it_wins_and_a_split_edit_on_it_is_fine(self):
         ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 4.0))
