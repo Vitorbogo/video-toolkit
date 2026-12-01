@@ -350,23 +350,33 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
     return out
 
 
-def mouth_meter(video, crop, warnings=None):
-    """-> mouth(t0, t1, last=False): (recording time, why) the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN)
-    in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
-    frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
-    (not measurable) without MediaPipe or the model."""
-    import os, subprocess
+def face_tools(warnings, who, consequence):
+    """MediaPipe's modules for a face meter -> (numpy, mediapipe, tasks.python, vision, vtk.face), or None (with
+    "<who>: ... missing, <consequence>" in warnings) without MediaPipe or the face model."""
+    import os
     try:
         import numpy as np, mediapipe as mp
         from mediapipe.tasks import python as mpt
         from mediapipe.tasks.python import vision
         from vtk import face
     except ImportError:
-        if warnings is not None: warnings.append("J/L-cut: MediaPipe missing, the mouth can't be checked (camera J/L-cuts refused)")
+        if warnings is not None: warnings.append(f"{who}: MediaPipe missing, {consequence}")
         return None
     if not os.path.isfile(face.MODEL):
-        if warnings is not None: warnings.append(f"J/L-cut: face model missing ({face.MODEL}), camera J/L-cuts refused")
+        if warnings is not None: warnings.append(f"{who}: face model missing ({face.MODEL}), {consequence}")
         return None
+    return np, mp, mpt, vision, face
+
+
+def mouth_meter(video, crop, warnings=None):
+    """-> mouth(t0, t1, last=False): (recording time, why) the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN)
+    in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
+    frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
+    (not measurable) without MediaPipe or the model."""
+    import subprocess
+    tools = face_tools(warnings, "J/L-cut", "the mouth can't be checked (camera J/L-cuts refused)")
+    if tools is None: return None
+    np, mp, mpt, vision, face = tools
     cw, ch, cx, cy = crop
     W = 480; H = int(ch * W / cw) // 2 * 2
     opts = vision.FaceLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=face.MODEL),

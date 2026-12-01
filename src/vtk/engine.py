@@ -324,8 +324,14 @@ def mark(words, spec):
     return reason, maybe
 
 
-def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
-    """Source-time spans to keep, and a log of every removal with its reason."""
+def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, held=None):
+    """Source-time spans to keep, and a log of every removal with its reason.
+    holds = {index of the kept word before a pause: seconds of that pause to keep, heard from word end to word start
+    (math.inf: all of it)}: a pause the style would shrink keeps that much instead (a hesitation inside a sentence,
+    a pause the author holds). A hold over removed words is refused (they would be heard); the pause's own sound (a
+    breath, the room) stays, as in the take. held (list) gets (index, seconds kept) or (index, why refused) for each hold the style would cut."""
+    holds = holds or {}
+    held = [] if held is None else held
     st = PRESETS.get(spec.get("style", "youtube"), PRESETS["youtube"])
     max_gap = float(spec.get("pauses", {}).get("max", st["max"]))
     use_voice = spec.get("voiced_gaps", True) and db
@@ -385,6 +391,16 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
         # keep part of the pause as a beat: 60% after the last word, 40% before the next
         free = max(0.0, in_s - out_e)
         keep_beat = min(target, free)
+        if prev in holds:
+            if between:
+                held.append((prev, "words in the pause (" + " ".join(words[k]["w"] for k in between) + ")"))
+            elif holds[prev] >= gap - 1e-6:
+                held.append((prev, gap))
+                cur[1] = word_end(i)
+                continue
+            else:  # the beat is what is left of the pause once the word tails (to out_e, from in_s) are counted
+                keep_beat = max(0.0, min(free, holds[prev] - (gap - free)))
+                held.append((prev, holds[prev]))
         cut_s = out_e + keep_beat * 0.6
         cut_e = in_s - keep_beat * 0.4
         for bs, be in blacks:  # remove a whole title card or black gap, not most of it
@@ -401,8 +417,8 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
             cur[1] = word_end(i)
             continue
         # a "keep" range inside the gap (a title card, a silent demo) stays, split out as its own piece
-        holds = sorted((max(cut_s, ks), min(cut_e, ke)) for ks, ke in keeps(spec) if ks < cut_e and ke > cut_s)
-        for ks, ke in holds:
+        inner = sorted((max(cut_s, ks), min(cut_e, ke)) for ks, ke in keeps(spec) if ks < cut_e and ke > cut_s)
+        for ks, ke in inner:
             if ks - cut_s >= 0.12:
                 cur[1] = snap(cut_s)
                 spans.append(tuple(cur))
