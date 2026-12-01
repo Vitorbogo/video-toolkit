@@ -24,12 +24,19 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 3. **Transcribe** (`transcribe_words.py --video ... --name <name>`) and read the whole `transcript.txt`. Note wrong terms (Parakeet turns "IA" into "Ya", tool names). Check the detected language (printed as `language: ...` and in `"lang"` of `transcript.json`): if it is wrong or missing (`null`: short text, mixed speech), set `"lang"` in `edit.json`. **Done when** you read everything, the language is right, and you have the list of fixes and of words you didn't understand.
 
-4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `jcut`, `lcut`, `soft_retake_cues` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
+4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `jcut`, `lcut`, `pause`, `soft_retake_cues` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
    - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
    - Zoom stays off; only if the author finds the jump cuts abrupt.
    - 👀 **Review 1:** show `edit-plan.md` (what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
+   - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/brand.md` ("Cuts")
+     wants them: in the same review, propose a few pauses to hold, each with its sentence and why: after a question
+     put to the audience, after a strong statement, before a reveal. Judge from the transcript and from frames of
+     the pause (a held look at the camera reads as intent; looking away or getting ready to speak does not). Only
+     the ones the author approves go in `"pause"` in `edit.json` (`[t]` keeps the natural pause up to 1.5 s,
+     `[t, secs]` sets it), then run again with `--force` and check "Pauses kept" in `edit-plan.md`. Judge them on the
+     preview.
    - In the same review, propose the **sound effects** (skill `sound-effects`, `videos/<name>/sfx.json`) and, if the video lacks visual content or when asked, the **illustrations** (skill `illustrations`). Each item with the sentence where it goes.
    - Right after approval, write `meta.json` (skill `publish-video`).
    - **J-cuts and L-cuts:** read `jcut.md` before picking joins.

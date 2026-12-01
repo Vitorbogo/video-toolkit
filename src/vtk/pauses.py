@@ -1,6 +1,14 @@
-"""Pauses inside the talking: which ones cuts.py keeps whole instead of shrinking. Each becomes a hold for
-engine.plan_spans (the plan is built again with it, so captions, "wt", zoom, blur and split edits follow the
-merged pieces).
+"""Pauses inside the talking: which ones cuts.py keeps whole, or longer, instead of shrinking them to the style's
+beat. Each becomes a hold for engine.plan_spans (the plan is built again with it, so captions, "wt", zoom, blur and
+split edits follow the merged pieces).
+
+edit.json "pause": [[t, secs, "note"]] (the author's silence as content: a beat to let the audience think): the
+pause between the two kept words nearest t (recording time, within JOIN_WITHIN) is heard for secs, word end to word
+start, snapped to the frame. secs and note are optional; secs left out = the natural pause, up to MAX_HOLD. Never
+longer than the real silence (asked for more, it is kept whole, with a warning); refused, with a warning, when the
+pause has words in it (a removed filler or retake would be heard). Whether to hold pauses at all, and where, is the
+author's (profile/brand.md, "Cuts"): the code holds one only when edit.json asks. A held pause is not a transition
+(a J/L-cut on its join is fine). A "trim" over it wins.
 
 Craft rule (true for any author; seen on teste and teste2, where the author heard "my voice sounds linear but the
 picture shows it's not"):
@@ -26,6 +34,58 @@ FACE_JUMP = 0.30      # jump_between() face score: centre move / face height + |
 #                       0.30 and up was clearly visible, judged by eye on the test videos' join frames
 PIXEL_JUMP = 0.06     # without a face on both frames: mean abs difference of the 64x36 grey camera crop (0..1)
 ROUNDS = 10           # passes of the rule (each merge can make a neighbour short); stops earlier when stable
+MAX_HOLD = 1.5        # s: a "pause" with no length keeps the natural pause up to this. A held beat reads as intent
+#                       up to about the hesitation limit (HESITATION_GAP); longer it reads as a lost thread
+JOIN_WITHIN = 2.0     # an edit.json "pause" time must be this close to a pause (as jcut.JOIN_WITHIN)
+
+
+def parse(item):
+    """edit.json "pause" item -> (t, secs or None, note). [t], [t, secs], [t, "note"], [t, secs, "note"]."""
+    t, secs, note = float(item[0]), None, ""
+    for x in item[1:]:
+        if isinstance(x, (int, float)) and not isinstance(x, bool): secs = float(x)
+        else: note = str(x)
+    return t, secs, note
+
+
+def requested(words, reason, items, fps, trims=(), warnings=None):
+    """edit.json "pause" items -> {p: (secs to hold, t, note)}, p = index of the kept word before the pause (secs
+    math.inf: all of it). Refusals and caps go in warnings."""
+    warnings = [] if warnings is None else warnings
+    kept = [i for i, r in enumerate(reason) if r is None]
+    out = {}
+    for it in items:
+        t, secs, note = parse(it)
+        best = None
+        for p, q in zip(kept, kept[1:]):
+            a, b = words[p]["end"], words[q]["start"]
+            d = 0.0 if a <= t <= b else min(abs(t - a), abs(t - b))
+            if best is None or d < best[0]: best = (d, p, q)
+        if best is None or best[0] > JOIN_WITHIN:
+            warnings.append(f"pause at {t:.2f} s: no pause between kept words within {JOIN_WITHIN:g} s: ignored"); continue
+        _, p, q = best
+        if q != p + 1:
+            warnings.append(f"pause at {t:.2f} s refused: the pause has words in it, removed (\""
+                            + " ".join(words[k]["w"] for k in range(p + 1, q)) + "\"); they would be heard"); continue
+        a, b = words[p]["end"], words[q]["start"]
+        gap = b - a
+        want = round((min(gap, MAX_HOLD) if secs is None else secs) * fps) / fps
+        if want > gap + 1e-6:
+            warnings.append(f"pause at {t:.2f} s: only {gap:.2f} s of silence there, kept whole")
+            want = math.inf
+        for x in trims:
+            if min(b, float(x[1])) - max(a, float(x[0])) > 0:
+                warnings.append(f"pause at {t:.2f} s: the trim {float(x[0]):.2f}-{float(x[1]):.2f} over it wins")
+        out[p] = (want, t, note)
+    return out
+
+
+def heard(spans, a, b):
+    """Silence heard in the cut video between recording times a (a word's end) and b (the next word's start)."""
+    pa = next((n for n, (s, e) in enumerate(spans) if s - 1e-6 <= a <= e + 1e-6), None)
+    pb = next((n for n, (s, e) in enumerate(spans) if s - 1e-6 <= b <= e + 1e-6), None)
+    if pa is None or pb is None: return sum(max(0.0, min(b, e) - max(a, s)) for s, e in spans)
+    return b - a if pa == pb else (spans[pa][1] - a) + (b - spans[pb][0])
 
 
 def visible(m):

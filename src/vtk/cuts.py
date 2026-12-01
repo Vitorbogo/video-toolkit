@@ -37,6 +37,11 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             against its craft rules (silent gap, mouth closed, enough footage, one transition per
                             join: skipped where the zoom changes, src/vtk/transitions.py): shortened or skipped, the
                             reason in edit-plan.md. Joins that could take one are listed there with that choice.
+  "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
+                            end to word start, on the frame) instead of the style's beat. Length optional: the natural
+                            pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
+                            words were removed inside it. Listed under "Pauses kept" in edit-plan.md. See
+                            src/vtk/pauses.py
   "lcut": [[t, 0.25, "both", "note"]]  L-cut at the join nearest t, the J-cut's mirror: the next piece's picture
                             comes in under the last 0.25 s of the previous piece's voice (V measured to its last word),
                             showing raw footage from before the next piece. Same form, defaults (area "both") and length
@@ -272,7 +277,9 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     for it in spec.get("trim", []):
         for i, w in enumerate(words):
             if inside(w, float(it[0]), float(it[1])): reason[i] = reason[i] or "trim: " + (it[2] if len(it) > 2 else "by hand")
-    marked, holds = list(reason), {}
+    marked = list(reason)
+    asked = pauses.requested(words, reason, spec.get("pause", []), fps, spec.get("trim", []), warnings)
+    holds = {p: v[0] for p, v in asked.items()}
 
     def build():  # the pieces for the current holds, from the marked words (exclude and finish change reason)
         reason[:] = marked
@@ -295,6 +302,10 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     warnings += built_w
     if not spans: sys.exit("cuts: no piece left; check 'cut' and 'trim' in edit.json")
     held = [] if held is None else held
+    for p, (_, t, note) in asked.items():
+        if isinstance(log.get(p), str): warnings.append(f"pause at {t:.2f} s refused: {log[p]}"); continue
+        held.append((words[p]["end"], round(pauses.heard(spans, words[p]["end"], words[p + 1]["start"]), 3),
+                     "held by the author" + (f": {note}" if note else "")))
     for p, why in rule.items():
         held.append((words[p]["end"], round(words[p + 1]["start"] - words[p]["end"], 3), why))
     if "intro" in spec:

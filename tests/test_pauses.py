@@ -119,5 +119,49 @@ class Jump(unittest.TestCase):
         self.assertTrue(pauses.visible((0.06, "pixels"))); self.assertFalse(pauses.visible((0.05, "pixels")))
 
 
+class HeldByTheAuthor(unittest.TestCase):
+    def test_default_is_the_natural_pause_capped(self):
+        ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 4.0))  # 2.5 s of silence
+        plan, _, _ = decide(self, ws, total=7.0)
+        self.assertLess(heard(plan, 1.5, 4.0), 0.6)
+        held = []
+        plan, _, _ = decide(self, ws, {"pause": [[2.5, "let them think"]]}, total=7.0, held=held)
+        self.assertAlmostEqual(heard(plan, 1.5, 4.0), pauses.MAX_HOLD, delta=1 / 30 + 1e-6)
+        (t, secs, why), = held
+        self.assertAlmostEqual(t, 1.5); self.assertIn("held by the author", why); self.assertIn("let them think", why)
+        plan, _, _ = decide(self, ws, {"pause": [[3.9, 0.8]]}, total=7.0)
+        self.assertAlmostEqual(heard(plan, 1.5, 4.0), 0.8, delta=1 / 30 + 1e-6)
+
+    def test_never_past_the_real_silence(self):
+        ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 2.5))  # 1 s
+        w = []
+        plan, _, _ = decide(self, ws, {"pause": [[2.0, 3.0]]}, total=6.0, warnings=w)
+        self.assertAlmostEqual(heard(plan, 1.5, 2.5), 1.0, delta=1e-6)
+        self.assertTrue(any("only 1.00 s of silence" in x for x in w), w)
+
+    def test_refused_over_words_or_far_from_any_pause(self):
+        ws = words(phrase("O que você faria?", 0.0) + [("ééé", 2.2, 2.8)] + phrase("Pensa um pouco nisso.", 4.0))
+        w = []
+        plan, _, _ = decide(self, ws, {"pause": [[2.5]]}, total=7.0, warnings=w)
+        self.assertTrue(any("pause at 2.50 s refused" in x and "ééé" in x for x in w), w)
+        self.assertNotIn("ééé", " ".join(cuts.caption_texts(plan)))
+        w = []
+        decide(self, words(phrase("Uma frase só, sem pausa nenhuma aqui.", 0.0)), {"pause": [[9.0]]}, total=12.0,
+               warnings=w)
+        self.assertTrue(any("pause at 9.00 s" in x and "no pause" in x for x in w), w)
+
+    def test_trim_over_it_wins_and_a_split_edit_on_it_is_fine(self):
+        ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 4.0))
+        w = []
+        plan, _, _ = decide(self, ws, {"pause": [[2.5]], "trim": [[1.7, 3.8]]}, total=7.0, warnings=w)
+        self.assertAlmostEqual(heard(plan, 1.5, 4.0), 0.4, delta=1 / 30)  # what the trim leaves
+        self.assertTrue(any("pause at 2.50 s" in x and "trim" in x for x in w), w)
+        ws = words(phrase("Primeira frase longa aqui.", 0.0) + phrase("O que você faria?", 3.0)
+                   + phrase("Pensa um pouco nisso agora.", 7.0))
+        plan, _, _ = decide(self, ws, {"pause": [[5.5]], "jcut": [[5.5]]}, total=10.0, mouth=CLOSED)
+        self.assertIn("j", plan[-1])
+        self.assertAlmostEqual(heard(plan, 4.5, 7.0), pauses.MAX_HOLD, delta=1 / 30 + 1e-6)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -17,7 +17,8 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 
 <!-- How joins between pieces are made: hard cuts only (the default), or J-cuts too (the next piece's voice before
      its picture) and/or L-cuts (the next piece's picture under the last words of the one before), and on
-     screen+camera videos whether the camera, the slide or both move. -->
+     screen+camera videos whether the camera, the slide or both move. Whether to hold pauses on purpose (silence as
+     content: a beat after a question or before a reveal, edit.json "pause"), and how often; left out = none. -->
 
 ## Sound effects
 
