@@ -324,14 +324,24 @@ class Decide(unittest.TestCase):
         plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
         self.assertGreaterEqual(plan[-1]["e"], 5.4 + 0.3)
 
-    def test_the_voice_tail_has_a_cap(self):
-        # sound at speech level that never fades (a hum, a long "ééé" glued to the word): the end stops at the cap
+    def test_a_sound_that_never_fades_is_not_the_word(self):
+        # sound at speech level that doesn't fade within FADE_CAP (a hum, an "ééé" glued to the word): the word ends
+        # at Parakeet's end + 30 ms, not at the cap, so the piece doesn't keep 0.6 s of it
         from vtk import engine
         ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
         db = room([(0.3, 1.2, None), (1.2, 3.5, -40.0), (4.0, 5.0, None)])
+        self.assertAlmostEqual(engine.voice_ends(ws, [None] * 4, db, -120.0, 6.0)[1], 1.23)
         plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
-        self.assertLessEqual(plan[0]["e"], 1.2 + engine.FADE_CAP + 0.45 * 0.6 + 1 / 30)
-        self.assertGreaterEqual(plan[0]["e"], 1.2 + engine.FADE_CAP - 1e-6)
+        self.assertLessEqual(plan[0]["e"], 1.23 + 0.45 * 0.6 + 1 / 30)
+
+    def test_a_glued_hum_past_the_cap_refuses_the_hold(self):
+        # the hum (1.2-1.85) outlasts the cap: from the cap (1.8) only 0.05 s of it was left for spoken() to see and
+        # the hold went through, the hum heard; measured from the word end + 30 ms it is found and the hold refused
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.85, -30.0), (4.0, 5.0, None)])
+        w = []
+        decide(self, ws, {"pause": [[2.0, 1.0]]}, total=6.0, db=db, floor=-120.0, warnings=w)
+        self.assertTrue(any(x.startswith("pause at") and "refused" in x for x in w), w)
 
     def test_the_l_cut_measures_from_the_voice_end(self):
         # V (voice over the next picture) counts from where the voice fades, not from Parakeet's early word end

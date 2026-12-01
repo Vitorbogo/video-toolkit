@@ -71,8 +71,9 @@ VOICE_RUN = 0.10       # missed (spoken()). teste 45.25 "d-" at -26 dB and teste
 #                        the author's pitch) vs the pauses kept whole: at most -47 dB for 0.02 s; an unvoiced inhale at
 #                        -44..-49 dB (teste 62.7) stays under the line at 10 dB (it crossed it at 12)
 FADE_CAP = 0.6         # s: the voice runs on past the transcriber's end at most this. The longest drawn vowels on
-#                        the test videos were 0.48 s ("que(eee)", teste) and 0.58 s ("não", teste2); further, a
-#                        sound that never fades (a hum, an untranscribed "ééé" glued to the word) is not the word
+#                        the test videos were 0.48 s ("que(eee)", teste) and 0.58 s ("não", teste2); a sound that
+#                        doesn't fade within it (a hum, an untranscribed "ééé" glued to the word) is not the word:
+#                        the word then ends at Parakeet's end + 30 ms
 WARNINGS = []
 
 
@@ -210,7 +211,8 @@ def spoken(db, speech, a, b):
 def voice_ends(words, reason, db, floor, total):
     """Where each word's voice ends: the transcriber's end pushed out to the first QUIET_RUN whose mean level is under
     the speech level - FADE_DB (or the noise floor + 6 dB, whichever is higher), up to FADE_CAP; never closer than
-    PRE_ROLL to the next kept word's start, nor into a removed word. Without audio, the end + 30 ms.
+    PRE_ROLL to the next kept word's start, nor into a removed word. Without audio, or when the voice doesn't fade
+    within FADE_CAP (a hum or an "ééé" glued to the word, which spoken() must then see in the pause), the end + 30 ms.
     Craft rule: a piece ends after the voice fades, not at the transcriber's word end. Parakeet's word end is early
     on a drawn or final vowel: cut there (plus the style's beat) the vowel is chopped (teste: "é que(eee) | a base",
     the voice 0.48 s past the word end; the last "organizado."; teste2 "Polônia.", 0.3 s)."""
@@ -229,7 +231,8 @@ def voice_ends(words, reason, db, floor, total):
             if not win or 10 * math.log10(sum(10 ** (x / 10) for x in win) / len(win)) < th:
                 end = k * WIN; break
             k += 1
-        out.append(max(e, end if end is not None else stop) if stop > e else e + 0.03)
+        # no fade inside the cap: a sound that never fades (a hum, an "ééé" glued to the word) is not the word's voice
+        out.append(max(e, end) if stop > e and end is not None else e + 0.03)
     return out
 
 
