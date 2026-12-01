@@ -1,4 +1,5 @@
 """Captions drawn with Pillow (the Mac's ffmpeg has no libass): the whole sentence, with the spoken word highlighted.
+How a caption looks, at render time; what it says and where a sentence breaks is caption_text.py, at cut time.
 
 Each plan.json segment has "ev": [[x0, x1, text], ...] (times relative to the segment start) and, when it came from
 cuts.py, "wt": [[start of each word], ...], parallel to "ev". If the text was edited in review and the number of

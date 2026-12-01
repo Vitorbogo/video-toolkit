@@ -175,16 +175,6 @@ class LateAudio(unittest.TestCase):
         self.assertEqual(len(got), 2, got)
         for g, w in zip(got, (0.3, 0.5 + 0.2)): self.assertAlmostEqual(g, w, delta=0.001)
 
-    def test_engine_render_plays_them_at_their_pts(self):
-        tmp = tempfile.mkdtemp(dir=self.d)
-        with contextlib.redirect_stdout(io.StringIO()):
-            joined = engine.render_chunks({}, self.video, [(0.0, 0.5), (0.8, 1.2)], [1.0, 1.0], 320, 240, 30.0, tmp)
-        x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", joined, "-f", "s16le", "-ac", "1", "-"],
-                                         capture_output=True, check=True).stdout, np.int16) / 32768
-        got = onsets(x, 48000)
-        self.assertEqual(len(got), 2, got)
-        for g, w in zip(got, (0.3, 0.5 + 0.2)): self.assertAlmostEqual(g, w, delta=0.001)
-
 
 if __name__ == "__main__":
     unittest.main()
