@@ -3,11 +3,11 @@
     python3 -m unittest discover tests
 """
 import contextlib, io, json, math, os, shutil, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import face, thumb, publish, video
-from unittest import mock
 
 WEIGHTS = face.DEFAULTS["weights"]
 

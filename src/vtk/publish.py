@@ -253,10 +253,10 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     v = workspace.fill(ap, a, {"video": "final.mp4"})
-    vdir, name = v.dir, v.name
-    out = os.path.abspath(a.out) if a.out else os.path.join(vdir, "publish.md")
-    covers = a.covers or os.path.join(vdir, "covers")
-    mp, tp = os.path.join(vdir, "meta.json"), os.path.join(vdir, "thumb.json")
+    name = v.name
+    out = os.path.abspath(a.out) if a.out else v.path("publish.md")
+    covers = a.covers or v.path("covers")
+    mp, tp = v.path("meta.json"), v.path("thumb.json")
     errors, warnings = [], []
 
     P = read_json(a.preset if os.path.isabs(a.preset) else os.path.join(ROOT, a.preset), "preset", errors)
@@ -272,7 +272,7 @@ def main(argv=None):
     except ValueError as e: errors.append(str(e))
     spoken = None
     for f in ("edit.json", "transcript.json"):  # same order as cuts.py
-        fp = os.path.join(vdir, f)
+        fp = v.path(f)
         if not spoken and os.path.exists(fp):
             spoken = (read_json(fp, f, errors) or {}).get("lang")
     if M is not None and P is not None:

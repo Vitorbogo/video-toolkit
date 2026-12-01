@@ -3,10 +3,10 @@
     python3 -m unittest discover tests
 """
 import contextlib, copy, hashlib, io, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import preset, thumb, video
-from unittest import mock
 
 P = preset.load("presets/thumbnail.json")
 F_T = os.path.join(thumb.ROOT, P["fonts"]["title"])
