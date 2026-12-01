@@ -26,12 +26,12 @@ picture lead, frames, audio samples). The sound is the same in every variant; ev
 count and audio length, or this exits with an error. Loudness (postaudio.py) is not applied: same for all,
 irrelevant to the comparison.
 """
-import argparse, copy, json, os, re, shutil, subprocess, sys
+import argparse, copy, json, os, re, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import jcut, preset, render
+from vtk import ff, jcut, preset, render
 
 CTX = 3.0  # seconds of each piece around a join
 DEFAULT = [{"name": "hard", "j": None, "z": None}, {"name": "punch-in", "j": None, "z": 1.1},
@@ -160,22 +160,6 @@ def silent_footage(A, B):
     return jcut.onset(B) - jcut.SPEECH_MARGIN - A["e"]
 
 
-def frame_crc(path):
-    """Per-frame CRC of the video stream (ffmpeg framecrc): compares pictures without ffprobe."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v", "-f", "framecrc", "-"],
-                       capture_output=True, text=True)
-    if r.returncode: raise SystemExit(f"variants: could not read {path}: {r.stderr[-300:]}")
-    return [l.split(",")[-1].strip() for l in r.stdout.splitlines() if l and not l.startswith("#")]
-
-
-def measure(path):
-    """(video frames, audio samples at 48 kHz) of an output, by decoding it."""
-    a = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a", "-f", "s16le", "-ac", "1",
-                        "-ar", str(render.AR), "-"], capture_output=True)
-    if a.returncode: raise SystemExit(f"variants: could not read the audio of {path}")
-    return len(frame_crc(path)), len(a.stdout) // 2
-
-
 def mismatches(measured):
     """{name: (frames, samples)} -> one error per variant whose length differs from the first one's."""
     items = list(measured.items())
@@ -245,11 +229,12 @@ def main(argv=None):
         render.main(["--preset", a.preset, "--video", a.video, "--plan", pf, "--out", work,
                      "--scale", a.scale, "--crf", a.crf])
         name = f"{tag}_{n}-{v['name']}.mkv"  # not .mov: the guard treats every .mov as an original recording
-        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(work, "final.mov"), "-c", "copy",
-                            os.path.join(out, name)], capture_output=True, text=True)
-        if r.returncode: raise SystemExit(f"variants: could not write {name}: {r.stderr[-300:]}")
+        try:
+            ff.run(["-y", "-i", os.path.join(work, "final.mov"), "-c", "copy", os.path.join(out, name)])
+            info["frames"], info["samples"] = measured[v["name"]] = ff.measure(os.path.join(out, name), render.AR)
+        except ff.FFmpegError as e:
+            raise SystemExit(f"variants: {name}: {e}")
         info["file"] = name
-        info["frames"], info["samples"] = measured[v["name"]] = measure(os.path.join(out, name))
     with open(os.path.join(out, f"{tag}_report.json"), "w", encoding="utf-8") as f:
         json.dump(report, f, ensure_ascii=False, indent=1)
     shutil.rmtree(os.path.join(out, "work"), ignore_errors=True)  # render.py's .mov clips: the guard keeps .mov

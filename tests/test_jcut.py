@@ -3,14 +3,15 @@ refuse a join, cuts.py's "jcut" and "lcut" keys, and a real render (if ffmpeg is
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtk import cuts, jcut, render, sfx
+from vtk import cuts, ff, jcut, render, sfx
 from test_cuts import words, phrase, invariants
-from test_render import dump, frames_and_samples
+import media
+from media import dump
 
 CLOSED = lambda t0, t1, last=False: None  # mouth stays closed
 OPENS_AT = lambda d: (lambda t0, t1: t0 + d)  # mouth opens d s after the cut
@@ -428,28 +429,26 @@ class Marks(unittest.TestCase):
         self.assertIn("J-cut: picture changes at 3.50s", "\n".join(sfx.marks(lplan([0.5, "both"]))))
 
 
-@unittest.skipIf(shutil.which("ffmpeg") is None, "no ffmpeg")
+@media.skip_without_ffmpeg
 class RealRender(unittest.TestCase):
     """2 pieces with a J-cut: frames and samples exact, the picture edit point where the plan puts it."""
 
+    @classmethod
+    def setUpClass(cls):
+        cls.rec = tempfile.mkdtemp()
+        # red for 1.5 s, then blue: the picture shows which moment of the recording it comes from
+        cls.video = media.recording(os.path.join(cls.rec, "g.mov"),
+                                    video="color=c=red:s=320x240:r=30:d=1.5[a];color=c=blue:s=320x240:r=30:d=1.5[b];"
+                                          "[a][b]concat=n=2:v=1:a=0")
+        cls.preset = media.tiny_preset(os.path.join(cls.rec, "preset.json"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.rec)
+
     def setUp(self):
         self.d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.d)
-        self.video = os.path.join(self.d, "g.mov")
-        # red for 1.5 s, then blue: the picture shows which moment of the recording it comes from
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x240:r=30:d=1.5",
-                        "-f", "lavfi", "-i", "color=c=blue:s=320x240:r=30:d=1.5",
-                        "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000:d=3",
-                        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a",
-                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", self.video],
-                       check=True)
-        self.preset = os.path.join(self.d, "preset.json")
-        dump({"base": os.path.join(ROOT, "presets/tiktok-vertical.json"), "canvas": {"w": 180, "h": 320},
-              "source": {"w": 320, "h": 240, "camera_crop": [160, 120, 160, 0], "slide_crop": [160, 240, 0, 0]},
-              "layout": {"camera": {"y": 10, "h": 90}, "slide": {"x": 10, "y": 110, "w": 160, "h": 150}}}, self.preset)
         self.out = os.path.join(self.d, "out")
-        probe = render.probe
-        render.probe = lambda v: (320, 240)
-        self.addCleanup(setattr, render, "probe", probe)
 
     def render(self, plan):
         p = os.path.join(self.d, "plan.json"); dump(plan, p)
@@ -458,9 +457,7 @@ class RealRender(unittest.TestCase):
         return buf.getvalue()
 
     def pixel(self, t, x, y):
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t}", "-i", os.path.join(self.out, "final.mov"),
-                            "-frames:v", "1", "-vf", f"crop=2:2:{x}:{y}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                           capture_output=True, check=True).stdout
+        r = ff.grab(os.path.join(self.out, "final.mov"), t, f"crop=2:2:{x}:{y}", (2, 2))
         return "red" if r[0] > r[2] else "blue"
 
     def test_slide_only_jcut(self):
@@ -470,8 +467,8 @@ class RealRender(unittest.TestCase):
                 {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]], "j": [0.4, "slide"]}]
         log = self.render(plan)
         self.assertIn("3 / 3 clips ready", log); self.assertIn("1 J-cuts", log)
-        q, a, steps = frames_and_samples(os.path.join(self.out, "final.mov"))
-        self.assertEqual((q, a, len(steps)), (42, 42 * 1600, 1))  # 21 + 21 frames; sound = picture
+        final = os.path.join(self.out, "final.mov")
+        self.assertEqual(ff.measure(final), (42, 42 * 1600))  # 21 + 21 frames; sound = picture
         cam, sl = (90, 50), (90, 180)
         self.assertEqual((self.pixel(0.9, *cam), self.pixel(0.9, *sl)), ("blue", "red"))
         self.assertEqual((self.pixel(1.2, *cam), self.pixel(1.2, *sl)), ("blue", "blue"))
@@ -484,8 +481,8 @@ class RealRender(unittest.TestCase):
                 {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]], "j": [-0.4, "camera"]}]
         log = self.render(plan)
         self.assertIn("3 / 3 clips ready", log); self.assertIn("1 L-cuts", log)
-        q, a, steps = frames_and_samples(os.path.join(self.out, "final.mov"))
-        self.assertEqual((q, a, len(steps)), (42, 42 * 1600, 1))  # 21 + 21 frames; sound = picture
+        final = os.path.join(self.out, "final.mov")
+        self.assertEqual(ff.measure(final), (42, 42 * 1600))  # 21 + 21 frames; sound = picture
         cam, sl = (90, 50), (90, 180)
         self.assertEqual((self.pixel(0.15, *cam), self.pixel(0.15, *sl)), ("red", "red"))
         self.assertEqual((self.pixel(0.5, *cam), self.pixel(0.5, *sl)), ("blue", "red"))

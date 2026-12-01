@@ -31,19 +31,19 @@ Blur (optional): "blur": [[t0, t1, x, y, w, h], ...] in the segment blurs the x/
 recording) between t0 and t1 (seconds from the segment start, may go past its end or before 0: footage a J-cut or an L-cut borrows), before
 cropping camera and slide.
 
-Before rendering, checks the recording (ffprobe): resolution equal to the preset's source.w/h (when present) and
+Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
 crops/boxes inside the frame.
 
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file.
 """
-import argparse, hashlib, json, math, os, re, subprocess, sys, time
+import argparse, hashlib, json, math, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset
-from vtk import captions, jcut, transitions
+from vtk import captions, ff, jcut, transitions
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
@@ -106,17 +106,12 @@ def check_source(S, size, plan):
     return errs
 
 
-def probe(video):
-    """(width, height) of the 1st video stream, via ffprobe."""
-    try:
-        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                            "-of", "csv=p=0:s=x", video], capture_output=True, text=True)
-    except FileNotFoundError:
-        raise SystemExit("render: ffprobe not found (it comes with ffmpeg).")
-    m = re.match(r"(\d+)x(\d+)", r.stdout.strip())
-    if r.returncode or not m:
-        raise SystemExit(f"render: could not read the resolution of {video}: {r.stderr.strip()[-300:]}")
-    return int(m.group(1)), int(m.group(2))
+def even_box(x, y, w, h, W, H):
+    """A box of the W x H recording -> (x, y, w, h) on even pixels (yuv420), only growing outwards (it covers at
+    least what was asked) and clipped to the frame."""
+    x0, y0 = int(x) // 2 * 2, int(y) // 2 * 2
+    x1, y1 = min(W, math.ceil((x + w) / 2) * 2), min(H, math.ceil((y + h) / 2) * 2)
+    return x0, y0, x1 - x0, y1 - y0
 
 
 def blur_graph(boxes, size, src="v0", tag=""):
@@ -124,10 +119,7 @@ def blur_graph(boxes, size, src="v0", tag=""):
     Returns (filter_complex fragment ending in ';', output label). tag keeps two chains' labels apart."""
     W, H = size; g = []; cur = src
     for i, (t0, t1, x, y, w, h) in enumerate(boxes):
-        # even box (yuv420), only growing outwards: covers at least what was asked
-        x0, y0 = int(x) // 2 * 2, int(y) // 2 * 2
-        x1, y1 = min(W, math.ceil((x + w) / 2) * 2), min(H, math.ceil((y + h) / 2) * 2)
-        bw, bh = x1 - x0, y1 - y0
+        x0, y0, bw, bh = even_box(x, y, w, h, W, H)
         sigma = min(100, max(10, min(bw, bh) // 3))
         en = f"enable='between(t,{t0:g},{t1:g})'"
         nxt = f"bl{tag}{i + 1}"
@@ -153,7 +145,7 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None):
 
 
 def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None):
-    """Picture-only clip of nq frames. c = {"s": camera source start, "ev", "wt", "blur"} plus, when the slide comes
+    """ff.run arguments of the picture-only clip of nq frames. c = {"s": camera source start, "ev", "wt", "blur"} plus, when the slide comes
     from another moment of the recording (J-cut on one area only), "ss" (slide source start) and "bs" (its blur).
     caption = (concat list with the caption PNGs, strip height), from captions.overlay.
     panel = (illustration video, start of this clip in the final video) or None: in place of the cropped slide."""
@@ -185,14 +177,14 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
           f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]")
     extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
              ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
-    return ["ffmpeg", "-v", "error", "-y", "-ss", f"{c['s']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video,
+    return ["-y", "-ss", f"{c['s']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video,
             "-f", "concat", "-safe", "0", "-i", caption[0], *extra,
             "-filter_complex", fg, "-map", "[v]", "-an", "-frames:v", str(nq),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(fps), "-f", "mov", out]
 
 
 def sound_cmd(plan, nframes, P, video, out):
-    """The whole sound track: each segment's audio, exactly nq/fps long, faded in/out, joined (PCM 48 kHz).
+    """ff.run arguments of the whole sound track: each segment's audio, exactly nq/fps long, faded in/out, joined (PCM 48 kHz).
     first_pts=0 keeps each piece on the picture's clock: one that starts before the audio stream does (the audio
     starts later than the picture, src/vtk/clock.py) gets silence there, not its audio pulled early."""
     fps, cut = P["canvas"]["fps"], P["cut"]
@@ -204,7 +196,7 @@ def sound_cmd(plan, nframes, P, video, out):
         fg.append(f"[{n}:a:0]aresample={AR}:first_pts=0,atrim=end_sample={ns},apad=whole_len={ns},"
                   f"afade=t=in:d={fi},afade=t=out:st={max(0, D - fo):.4f}:d={fo}[a{n}]")
     fg.append("".join(f"[a{n}]" for n in range(len(plan))) + f"concat=n={len(plan)}:v=0:a=1[a]")
-    return ["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(fg), "-map", "[a]",
+    return ["-y", *ins, "-filter_complex", ";".join(fg), "-map", "[a]",
             "-c:a", "pcm_s16le", "-ar", str(AR), "-f", "wav", out]
 
 
@@ -263,11 +255,11 @@ def concat(outdir, total):
     with open(lst, "w", encoding="utf-8") as f:
         f.writelines(f"file 'c{n:02d}.mov'\n" for n in range(total))
     tmp = os.path.join(outdir, "final.mov.part")
-    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-i", "sound.wav",
-                        "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-f", "mov", tmp],
-                       cwd=outdir, capture_output=True, text=True)
-    if r.returncode:
-        print("ERROR joining", r.stderr[-400:]); sys.exit(1)
+    try:
+        ff.run(["-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-i", "sound.wav",
+                "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-f", "mov", tmp], cwd=outdir)
+    except ff.FFmpegError as e:
+        raise SystemExit(f"render: joining the clips: {e}")
     os.replace(tmp, os.path.join(outdir, "final.mov"))
 
 
@@ -284,9 +276,10 @@ def sound(outdir, plan, info, P, video):
             if os.path.exists(wav) and json.load(f).get("hash") == h: return
     except (OSError, ValueError):
         pass
-    r = subprocess.run(sound_cmd(plan, nframes, P, video, wav + ".part"), capture_output=True, text=True)
-    if r.returncode:
-        print("ERROR sound", r.stderr[-400:]); sys.exit(1)
+    try:
+        ff.run(sound_cmd(plan, nframes, P, video, wav + ".part"))
+    except ff.FFmpegError as e:
+        raise SystemExit(f"render: the sound track: {e}")
     os.replace(wav + ".part", wav)
     with open(meta, "w", encoding="utf-8") as f: json.dump({"hash": h}, f)
 
@@ -310,7 +303,10 @@ def main(argv=None):
     with open(a.plan, encoding="utf-8") as f:
         plan = json.load(f)
     info = check_plan(plan, P["canvas"]["fps"])
-    size = probe(a.video)
+    try:
+        size = ff.probe(a.video)[:2]
+    except ff.FFmpegError as e:
+        raise SystemExit(f"render: {e}")
     errs = check_source(P["source"], size, plan)
     if errs:
         raise SystemExit("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
@@ -336,10 +332,11 @@ def main(argv=None):
         even = lambda x: int(round(x * a.scale / 2)) * 2
         caption = captions.overlay(c, a.out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), a.scale)
         cmd = clip_cmd(c, nq, z, P, size, cam_extra, a.scale, a.crf, a.video, caption, base + ".mov.part", pn)
-        r = subprocess.run(cmd, cwd=a.out, capture_output=True, text=True)
-        if r.returncode:
+        try:
+            ff.run(cmd, cwd=a.out)
+        except ff.FFmpegError as e:
             if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
-            print("ERROR", n, r.stderr[-400:]); sys.exit(1)
+            raise SystemExit(f"render: clip {n}: {e}")
         os.replace(base + ".mov.part", base + ".mov")
         with open(base + ".json", "w", encoding="utf-8") as f:
             json.dump({"hash": h, "frames": nq, "z": z}, f)

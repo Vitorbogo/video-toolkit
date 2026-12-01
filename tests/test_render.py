@@ -2,18 +2,16 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
+import array, contextlib, io, json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import preset, render
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import media
+from media import dump
+from vtk import ff, preset, render
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
-def dump(obj, path):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f)
-
-
 def read(path):
     with open(path, encoding="utf-8") as f:
         return f.read()
@@ -44,34 +42,6 @@ class Frames(unittest.TestCase):
         with self.assertRaises(SystemExit):
             render.check_plan([dict(SEG, blur=[[0, 1, 0, 0, 10]])], 30)
 
-    def test_clip_is_picture_only_with_exact_frames(self):
-        cmd = render.clip_cmd(SEG, 45, 1.0, P, (2518, 1726), "", 0.5, "30", "/v.mov", ("/o/c00-cap.txt", 100), "/o/c00.mov.part")
-        self.assertLess(cmd.index("-ss"), cmd.index("-i"))
-        self.assertEqual(cmd[cmd.index("-frames:v") + 1], "45")
-        self.assertIn("-an", cmd)
-        fg = cmd[cmd.index("-filter_complex") + 1]
-        self.assertNotIn("[0:a", fg)
-        self.assertIn("scale=540:", fg)  # --scale 0.5
-        self.assertEqual(cmd.count("-i"), 2)  # recording + captions
-
-    def test_slide_from_another_moment_is_a_second_input(self):
-        c = dict(SEG, ss=3.25, bs=[[0, 0.5, 0, 0, 10, 10]], blur=[[0, 0.5, 20, 20, 10, 10]])
-        cmd = render.clip_cmd(c, 45, 1.0, P, (2518, 1726), "", 1.0, "30", "/v.mov", ("/o/c00-cap.txt", 100), "/o/c00.mov.part")
-        self.assertEqual(cmd.count("-i"), 3)
-        self.assertEqual(cmd[cmd.index("-i", cmd.index("-i", cmd.index("-i") + 1) + 1) - 3], "3.2500")
-        fg = cmd[cmd.index("-filter_complex") + 1]
-        self.assertIn("[2:v]", fg)
-        self.assertIn("[bls1]crop=", fg)  # the slide's own blur, labels apart from the camera's
-        self.assertIn("[bl1]crop=", fg)
-
-    def test_sound_track_has_exact_samples_and_fades(self):
-        cmd = render.sound_cmd([SEG, dict(SEG, s=4.0, e=5.0)], [45, 30], P, "/v.mov", "/o/sound.wav")
-        self.assertEqual(cmd.count("-i"), 2)
-        fg = cmd[cmd.index("-filter_complex") + 1]
-        self.assertIn("atrim=end_sample=72000,apad=whole_len=72000", fg)  # 45/30 s at 48 kHz
-        self.assertIn("afade=t=out:st=1.4700:d=0.03", fg)
-        self.assertIn("[a0][a1]concat=n=2:v=0:a=1[a]", fg)
-
 
 class Crops(unittest.TestCase):
     S = {"w": 320, "h": 240, "camera_crop": [160, 120, 160, 0], "slide_crop": [160, 240, 0, 0]}
@@ -99,24 +69,13 @@ class Crops(unittest.TestCase):
         self.assertEqual(render.check_source(P["source"], (2518, 1726), [SEG]), [])
 
 
-class Blur(unittest.TestCase):
-    def test_no_boxes(self):
-        self.assertEqual(render.blur_graph([], (320, 240)), ("", "v0"))
+class EvenBox(unittest.TestCase):
+    def test_odd_box_grows_outwards_to_even_pixels(self):
+        self.assertEqual(render.even_box(11, 21, 30, 30, 320, 240), (10, 20, 32, 32))
+        self.assertEqual(render.even_box(20, 40, 120, 80, 320, 240), (20, 40, 120, 80))  # already even
 
-    def test_chained_boxes(self):
-        g, out = render.blur_graph([[0.3, 0.7, 20, 40, 120, 80], [1, 2, 11, 21, 30, 30]], (320, 240))
-        self.assertEqual(out, "bl2")
-        self.assertIn("[v0]split=2[bm0][bc0];[bc0]crop=120:80:20:40,gblur=sigma=26", g)
-        self.assertIn("[bm0][bk0]overlay=20:40:enable='between(t,0.3,0.7)'[bl1];", g)
-        self.assertIn("crop=32:32:10:20", g)  # odd -> even, always outwards
-        self.assertIn("[bl1]split=2", g)
-        self.assertTrue(g.endswith(";"))
-
-    def test_blur_comes_before_the_crops(self):
-        c = dict(SEG, blur=[[0, 1, 20, 40, 120, 80]])
-        fg = render.clip_cmd(c, 45, 1.0, P, (2518, 1726), "", 1, "20", "/v", ("/l.txt", 100), "/o")
-        fg = fg[fg.index("-filter_complex") + 1]
-        self.assertLess(fg.index("gblur"), fg.index("[bl1]split=2[a][b]"))
+    def test_clipped_to_the_frame(self):
+        self.assertEqual(render.even_box(301, 0, 40, 9, 320, 240), (300, 0, 20, 10))
 
 
 class Resume(unittest.TestCase):
@@ -176,80 +135,155 @@ class Font(unittest.TestCase):
         self.assertIn("font_file", str(e.exception))
 
 
-def frames_and_samples(path):
-    """(video frames, audio samples at 48 kHz, pts steps), decoding with ffmpeg (no ffprobe)."""
-    r = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:v", "-f", "framecrc", "-"],
-                       capture_output=True, text=True, check=True)
-    pts = [int(l.split(",")[2]) for l in r.stdout.splitlines() if l and not l.startswith("#")]
-    a = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", "0:a", "-f", "s16le", "-ac", "1", "-ar", "48000", "-"],
-                       capture_output=True, check=True).stdout
-    return len(pts), len(a) // 2, {b - a for a, b in zip(pts, pts[1:])}
 
 
-@unittest.skipIf(shutil.which("ffmpeg") is None, "no ffmpeg")
-class RealRender(unittest.TestCase):
-    PLAN = [{"s": 0.5, "e": 0.913, "ev": [[0, 0.4, "Um {dois}"]]},
-             {"s": 1.2, "e": 1.61, "ev": [[0, 0.4, "três"]], "blur": [[0, 0.2, 10, 10, 60, 40]]},
-             {"s": 2.05, "e": 2.62, "z": 1.1, "ev": [[0, 0.5, "quatro"]]}]
+def detail(path, t, box):
+    """Mean gray difference between horizontal neighbours inside box = (x, y, w, h) of the frame at t: a blurred
+    area is under 1, testsrc2's sharp picture over 2 (measured at 320x240 scaled into the tiny preset)."""
+    x, y, w, h = box
+    px = ff.grab(path, t, f"crop={w}:{h}:{x}:{y},format=gray", (w, h))[::3]
+    return sum(abs(px[i] - px[i + 1]) for i in range(len(px) - 1) if (i + 1) % w) / len(px)
 
-    def setUp(self):
-        self.d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.d)
-        self.video = os.path.join(self.d, "g.mov")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=3",
-                        "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000:d=3", "-c:v", "libx264", "-preset", "ultrafast",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", self.video], check=True)
-        self.preset = os.path.join(self.d, "preset.json")
-        dump({"base": os.path.join(ROOT, "presets/tiktok-vertical.json"), "canvas": {"w": 180, "h": 320},
-                   "source": {"w": 320, "h": 240, "camera_crop": [160, 120, 160, 0], "slide_crop": [160, 240, 0, 0]},
-                   "layout": {"camera": {"y": 10, "h": 90}, "slide": {"x": 10, "y": 110, "w": 160, "h": 150}}},
-             self.preset)
-        self.plan = os.path.join(self.d, "plan.json")
-        dump(self.PLAN, self.plan)
-        self.out = os.path.join(self.d, "out")
-        probe = render.probe
-        render.probe = lambda v: (320, 240)  # no ffprobe in the tests
-        self.addCleanup(setattr, render, "probe", probe)
 
-    def run_render(self):
+BLURRED, SHARP = 1.2, 1.8
+CAMERA, SLIDE = (10, 15, 160, 80), (20, 115, 140, 100)  # inside the tiny preset's camera and slide areas
+FADE = 0.03  # the base preset's audio_fade_in_s / audio_fade_out_s
+
+
+REC = {}  # the module's one recording and preset: setUpModule
+
+
+def setUpModule():
+    if shutil.which("ffmpeg") is None: return
+    REC["d"] = d = tempfile.mkdtemp()
+    REC["video"] = media.recording(os.path.join(d, "g.mov"))
+    REC["preset"] = media.tiny_preset(os.path.join(d, "preset.json"))
+
+
+def tearDownModule():
+    if REC: shutil.rmtree(REC["d"])
+
+
+class Rendered(unittest.TestCase):
+    """One render of PLAN (of the module's recording) into a temp dir, shared by the class."""
+    PLAN = None
+    ARGS = ()
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        cls.video, cls.preset = REC["video"], REC["preset"]
+        cls.plan = os.path.join(cls.d, "plan.json")
+        cls.out = os.path.join(cls.d, "out")
+        cls.log = cls.render(cls.PLAN, *cls.ARGS)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d)
+
+    @classmethod
+    def render(cls, plan, *args):
+        dump(plan, cls.plan)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            render.main(["--preset", self.preset, "--video", self.video, "--plan", self.plan, "--out", self.out])
+            render.main(["--preset", cls.preset, "--video", cls.video, "--plan", cls.plan, "--out", cls.out, *args])
         return buf.getvalue()
 
-    def test_final_on_the_grid_and_resume(self):
-        log = self.run_render()
-        n = [render.frames(c, 30) for c in self.PLAN]
-        self.assertEqual(n, [12, 12, 17])
-        q, a, steps = frames_and_samples(os.path.join(self.out, "final.mov"))
-        self.assertEqual(q, sum(n))
-        self.assertEqual(a, sum(n) * 48000 // 30)  # audio = video, no leftover at the joins
-        self.assertEqual(len(steps), 1)  # constant frame rate
-        self.assertEqual(read(os.path.join(self.out, "list.txt")), "file 'c00.mov'\nfile 'c01.mov'\nfile 'c02.mov'\n")
-        self.assertIn("3 / 3 clips ready", log)
-        # again: nothing is redone; changing one segment redoes only it; segments that left are deleted
-        self.assertNotIn("ok ", self.run_render())
-        dump([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]])], self.plan)
-        log = self.run_render()
-        self.assertEqual([l.split()[1] for l in log.splitlines() if l.startswith("ok ")], ["1"])
-        self.assertIn("2 / 2 clips ready", log)
-        self.assertFalse(any(f.startswith("c02") for f in os.listdir(self.out)))
-        self.assertEqual(frames_and_samples(os.path.join(self.out, "final.mov"))[:2], (24, 24 * 1600))
+    def path(self, f):
+        return os.path.join(self.out, f)
 
-    def test_panel_in_place_of_the_slide(self):
-        panel = os.path.join(self.d, "panel.mp4")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=160x150:r=30:d=2",
-                        "-pix_fmt", "yuv420p", panel], check=True)
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            render.main(["--preset", self.preset, "--video", self.video, "--plan", self.plan, "--out", self.out,
-                         "--panel", panel])
-        self.assertIn("3 / 3 clips ready", buf.getvalue())
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", "0.5", "-i", os.path.join(self.out, "final.mov"), "-frames:v", "1",
-                            "-vf", "crop=4:4:88:183", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True)
-        px = r.stdout[:3]
-        self.assertGreater(px[0], 200); self.assertLess(px[1], 60)  # panel red in the middle of the slide area
+
+@media.skip_without_ffmpeg
+class RealRender(Rendered):
+    # piece 1 blurs the camera between 0.1 and 0.3 s of its own time: 0.5-0.7 s of the final video
+    PLAN = [{"s": 0.5, "e": 0.913, "ev": [[0, 0.4, "Um {dois}"]]},
+            {"s": 1.2, "e": 1.61, "ev": [[0, 0.4, "três"]], "blur": [[0.1, 0.3, 160, 0, 160, 120]]},
+            {"s": 2.05, "e": 2.62, "z": 1.1, "ev": [[0, 0.5, "quatro"]]}]
+    N = [12, 12, 17]
+
+    def test_frames_on_the_grid(self):
+        self.assertEqual([render.frames(c, 30) for c in self.PLAN], self.N)
+        fr = ff.frames(self.path("final.mov"))
+        self.assertEqual(len(fr), sum(self.N))
+        self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
+        self.assertEqual(ff.measure(self.path("final.mov")), (41, 41 * 1600))  # audio = video, nothing at the joins
+        self.assertEqual(read(self.path("list.txt")), "file 'c00.mov'\nfile 'c01.mov'\nfile 'c02.mov'\n")
+
+    def test_clips_are_picture_only_with_exact_frames(self):
+        self.assertEqual([len(ff.frames(self.path(f"c{n:02d}.mov"))) for n in range(3)], self.N)
+        with self.assertRaises(ff.FFmpegError):  # no audio stream: the sound is sound.wav
+            ff.pcm(self.path("c00.mov"), 8000)
+
+    def test_sound_track_pieces_fade_at_their_edges(self):
+        x = array.array("h", ff.pcm(self.path("sound.wav"), render.AR))
+        self.assertEqual(len(x), sum(self.N) * 1600)
+        edge = round(FADE * render.AR) // 6  # the first/last sixth of a fade
+        start = 0
+        for q in self.N:
+            end = start + q * 1600
+            self.assertLess(max(map(abs, x[start:start + edge])), 1500)
+            self.assertLess(max(map(abs, x[end - edge:end])), 1500)
+            self.assertGreater(max(map(abs, x[(start + end) // 2:(start + end) // 2 + 480])), 3000)
+            start = end
+
+    def test_blur_only_inside_its_time(self):
+        final = self.path("final.mov")
+        self.assertLess(detail(final, 0.6, CAMERA), BLURRED)
+        self.assertGreater(detail(final, 0.45, CAMERA), SHARP)
+        self.assertGreater(detail(final, 0.75, CAMERA), SHARP)
 
     def test_caption_drawn_in_the_frame(self):
-        self.run_render()
         self.assertTrue(any(f.startswith("c00-cap-") and f.endswith(".png") for f in os.listdir(self.out)))
+
+
+@media.skip_without_ffmpeg
+class SlideFromAnotherMoment(Rendered):
+    # slide-only J-cut: from 0.7 to 1.1 s of the final video the camera is B, the slide still A's footage of
+    # 1.0-1.4 s, which A's blur covers (its box is the slide crop): blurred slide, sharp camera
+    PLAN = [{"s": 0.3, "e": 1.0, "ev": [], "blur": [[0, 1.5, 0, 0, 160, 240]]},
+            {"s": 2.0, "e": 2.7, "ev": [], "j": [0.4, "slide"]}]
+
+    def test_borrowed_slide_keeps_its_own_blur(self):
+        final = self.path("final.mov")
+        self.assertLess(detail(final, 0.9, SLIDE), BLURRED)
+        self.assertGreater(detail(final, 0.9, CAMERA), SHARP)
+        self.assertGreater(detail(final, 1.2, SLIDE), SHARP)  # B's own slide, no blur
+
+
+@media.skip_without_ffmpeg
+class ResumeAndPreview(Rendered):
+    PLAN = RealRender.PLAN
+
+    def test_only_what_changed_is_redone(self):
+        self.assertIn("3 / 3 clips ready", self.log)
+        self.assertNotIn("ok ", self.render(self.PLAN))
+        log = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]])])
+        self.assertEqual([l.split()[1] for l in log.splitlines() if l.startswith("ok ")], ["1"])
+        self.assertIn("2 / 2 clips ready", log)
+        self.assertFalse(any(f.startswith("c02") for f in os.listdir(self.out)))  # segments that left are deleted
+        self.assertEqual(ff.measure(self.path("final.mov")), (24, 24 * 1600))
+        # a preview (--scale 0.5) redoes every clip, at half the size
+        log = self.render(self.PLAN[:2], "--scale", "0.5", "--crf", "30")
+        self.assertEqual([l.split()[1] for l in log.splitlines() if l.startswith("ok ")], ["0", "1"])
+        p = ff.probe(self.path("final.mov"))
+        self.assertEqual((p.w, p.h), (90, 160))
+
+
+@media.skip_without_ffmpeg
+class Panel(Rendered):
+    PLAN = RealRender.PLAN[:1]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.panel = os.path.join(tempfile.mkdtemp(), "panel.mp4")
+        ff.run(["-y", "-f", "lavfi", "-i", "color=c=red:s=160x150:r=30:d=2", "-pix_fmt", "yuv420p", cls.panel])
+        cls.ARGS = ("--panel", cls.panel)
+        super().setUpClass()
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass(); shutil.rmtree(os.path.dirname(cls.panel))
+
+    def test_panel_in_place_of_the_slide(self):
+        px = ff.grab(self.path("final.mov"), 0.2, "crop=4:4:88:183", (4, 4))
+        self.assertGreater(px[0], 200); self.assertLess(px[1], 60)  # panel red in the middle of the slide area

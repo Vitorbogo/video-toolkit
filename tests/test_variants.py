@@ -2,12 +2,14 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtk import render, variants
+import media
+from media import dump
+from vtk import ff, variants
 
 PLAN = [{"s": 0.0, "e": 5.0, "ev": [[0.5, 2.0, "Primeira."], [3.0, 4.8, "Segunda ideia."]],
          "wt": [[0.5, 1.0], [3.0, 3.6]], "blur": [[1.0, 4.5, 0, 0, 10, 10]]},
@@ -137,39 +139,36 @@ class Compare(unittest.TestCase):
 
 
 def frame(path, i):
-    """Frame i, 45x80 gray bytes."""
-    return subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", f"select=eq(n\\,{i}),scale=45:80,format=gray",
-                           "-frames:v", "1", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    """Frame i, 45x80 gray (as RGB bytes)."""
+    return ff.grab(path, i / 30, "scale=45:80,format=gray", (45, 80))
 
 
 def mean_diff(a, b):
     return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
 
 
-@unittest.skipIf(shutil.which("ffmpeg") is None, "no ffmpeg")
+@media.skip_without_ffmpeg
 class RealRender(unittest.TestCase):
     PLAN = [{"s": 0.2, "e": 1.0, "ev": [[0.1, 0.7, "Um."]], "wt": [[0.1]]},
             {"s": 1.6, "e": 2.6, "ev": [[0.3, 0.9, "Dois três."]], "wt": [[0.3, 0.6]]}]
 
+    @classmethod
+    def setUpClass(cls):
+        cls.rec = tempfile.mkdtemp()
+        cls.video = media.recording(os.path.join(cls.rec, "g.mkv"))
+        cls.preset = media.tiny_preset(os.path.join(cls.rec, "preset.json"))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.rec)
+
     def setUp(self):
-        from test_render import dump
         self.d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.d)
-        self.video = os.path.join(self.d, "g.mkv")
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=3",
-                        "-f", "lavfi", "-i", "sine=f=440:sample_rate=48000:d=3", "-c:v", "libx264", "-preset", "ultrafast",
-                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", self.video], check=True)
-        self.preset = os.path.join(self.d, "preset.json")
-        dump({"base": os.path.join(ROOT, "presets/tiktok-vertical.json"), "canvas": {"w": 180, "h": 320},
-              "source": {"w": 320, "h": 240, "camera_crop": [160, 120, 160, 0], "slide_crop": [160, 240, 0, 0]},
-              "layout": {"camera": {"y": 10, "h": 90}, "slide": {"x": 10, "y": 110, "w": 160, "h": 150}}}, self.preset)
         self.plan = os.path.join(self.d, "plan.json"); dump(self.PLAN, self.plan)
         self.vs = os.path.join(self.d, "v.json")
         dump([{"name": "hard"}, {"name": "punch-in", "z": 1.1}, {"name": "J0.2", "V": 0.2},
               {"name": "J1", "V": 1.0}], self.vs)
         self.out = os.path.join(self.d, "out")
-        probe = render.probe
-        render.probe = lambda v: (320, 240)  # no ffprobe in the tests
-        self.addCleanup(setattr, render, "probe", probe)
 
     def test_every_variant_same_length_and_a_report(self):
         buf = io.StringIO()
