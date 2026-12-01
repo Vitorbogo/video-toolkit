@@ -459,21 +459,11 @@ def srt_time(t):
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def key_pattern(key):
-    """A replace key as a whole-word, case-insensitive regex. Not \\b: it fails on keys that start or end in
-    punctuation ("o quê?", "chat GPT,")."""
-    return re.compile(r"(?<!\w)" + re.escape(key) + r"(?!\w)", re.I)
-
-
-def apply_replace(text, rep):
-    for a, b in rep.items():
-        text = key_pattern(a).sub(b, text)
-    return text
-
-
 def caption_events(words, reason, spans, rep, max_chars=42, lines=2, fps=30.0):
     """Captions in output time: at most `lines` lines of `max_chars`, 1 to 7 s, breaking at
-    sentence ends and pauses; gaps under 0.3 s closed, 2 frames left between captions."""
+    sentence ends and pauses; gaps under 0.3 s closed, 2 frames left between captions.
+    Unused (cuts.py captions with caption_text.events); #22 deletes it."""
+    from vtk import caption_text
     kept, prev_w = [], None
     for i, r in enumerate(reason):
         if r is not None:
@@ -492,7 +482,7 @@ def caption_events(words, reason, spans, rep, max_chars=42, lines=2, fps=30.0):
         too_long = nxt is not None and len(text) + 1 + len(nxt[2]) > limit
         if (nxt is None or w[-1:] in ".?!" or too_long or nxt[0] - e > 0.6 or e - cur[0][0] > 6.0
                 or (w[-1:] in ",;:" and len(text) > limit * 0.6)):
-            events.append([cur[0][0], cur[-1][1], apply_replace(text, rep)])
+            events.append([cur[0][0], cur[-1][1], caption_text.fix(text, rep)])
             cur = []
     two = 2 / fps
     for k, ev in enumerate(events):
