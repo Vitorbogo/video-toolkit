@@ -139,6 +139,15 @@ class HeldByTheAuthor(unittest.TestCase):
         self.assertAlmostEqual(heard(plan, 1.5, 2.5), 1.0, delta=1e-6)
         self.assertTrue(any("only 1.00 s of silence" in x for x in w), w)
 
+    def test_no_false_warning_when_the_frame_rounds_past_the_silence(self):
+        # 0.99 s of silence rounds to 1.0 s on the 30 fps grid: the natural pause is kept whole, without a warning
+        ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 2.49))
+        for item in ([2.0], [2.0, 0.99]):
+            w = []
+            plan, _, _ = decide(self, ws, {"pause": [item]}, total=6.0, warnings=w)
+            self.assertAlmostEqual(heard(plan, 1.5, 2.49), 0.99, delta=1e-6)
+            self.assertFalse(any("silence" in x for x in w), (item, w))
+
     def test_refused_over_words_or_far_from_any_pause(self):
         ws = words(phrase("O que você faria?", 0.0) + [("ééé", 2.2, 2.8)] + phrase("Pensa um pouco nisso.", 4.0))
         w = []

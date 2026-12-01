@@ -69,10 +69,13 @@ def requested(words, reason, items, fps, trims=(), warnings=None):
                             + " ".join(words[k]["w"] for k in range(p + 1, q)) + "\"); they would be heard"); continue
         a, b = words[p]["end"], words[q]["start"]
         gap = b - a
-        want = round((min(gap, MAX_HOLD) if secs is None else secs) * fps) / fps
-        if want > gap + 1e-6:
-            warnings.append(f"pause at {t:.2f} s: only {gap:.2f} s of silence there, kept whole")
-            want = math.inf
+        if secs is None:  # the natural pause: whole, or MAX_HOLD on the frame (never rounded past the silence)
+            want = math.inf if gap <= MAX_HOLD + 1e-6 else math.floor(MAX_HOLD * fps + 1e-6) / fps
+        else:
+            want = round(secs * fps) / fps
+            if want > gap + 1e-6:  # past the silence; only a request past it (not the frame's rounding) warns
+                if secs > gap + 1e-6: warnings.append(f"pause at {t:.2f} s: only {gap:.2f} s of silence there, kept whole")
+                want = math.inf
         for x in trims:
             if min(b, float(x[1])) - max(a, float(x[0])) > 0:
                 warnings.append(f"pause at {t:.2f} s: the trim {float(x[0]):.2f}-{float(x[1]):.2f} over it wins")
