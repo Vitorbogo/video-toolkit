@@ -459,9 +459,15 @@ def srt_time(t):
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def key_pattern(key):
+    """A replace key as a whole-word, case-insensitive regex. Not \\b: it fails on keys that start or end in
+    punctuation ("o quê?", "chat GPT,")."""
+    return re.compile(r"(?<!\w)" + re.escape(key) + r"(?!\w)", re.I)
+
+
 def apply_replace(text, rep):
     for a, b in rep.items():
-        text = re.sub(r"(?<!\w)" + re.escape(a) + r"(?!\w)", b, text, flags=re.I)  # \b fails on keys ending in "?"
+        text = key_pattern(a).sub(b, text)
     return text
 
 
