@@ -80,6 +80,7 @@ PRE_ROLL = 0.10   # same as the skill's PRE_ROLL: a piece never opens less than 
 TAIL = 0.03       # slack after a word (the skill's, when there is no audio measurement)
 MIN_GAP = 0.12    # a cut shorter than this is a pointless jump cut (same limit as the skill)
 MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
+MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
 MIN_CAP = 1.0     # a caption stays at least this long on screen, if there is room
 MAX_ZOOM = 1.2
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
@@ -172,11 +173,12 @@ def finish(words, reason, spans, fps, total, warnings):
 def removals(words, reason, spans, total, trims=(), fps=30.0):
     """Removals from the final pieces (opening, gaps, end): (start, end, reasons, words).
     Reasons = those of the removed words inside, "trim" if an edit.json trim covers the gap, and "silence" when most
-    of it has no word. A gap under one frame (the recording's end past the last whole frame) removes nothing."""
+    of it has no word. A gap under MIN_ROW (or one frame) is no row: it shows as "0.0 s" and there is nothing to
+    review (an opening of one frame; a gap between pieces is at least MIN_GAP)."""
     b = [0.0] + [t for s, e in spans for t in (s, e)] + [total]
     out = []
     for x, y in zip(b[::2], b[1::2]):
-        if y - x < 1 / fps - 1e-6: continue
+        if y - x < max(MIN_ROW, 1 / fps) - 1e-6: continue
         ins = [(w, r) for w, r in zip(words, reason) if x <= (w["start"] + w["end"]) / 2 < y]
         why = {REASONS.get(r.split(":")[0], r.split(":")[0]) for _, r in ins if r}
         if any(min(y, float(t[1])) - max(x, float(t[0])) > 0.01 for t in trims): why.add("trim")
