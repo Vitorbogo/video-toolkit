@@ -26,12 +26,13 @@ Craft rules (true for any author; why in .claude/skills/edit-video/SKILL.md):
 
   - at most one J-cut every MIN_SPACING s of final video: more and the device shows (candidates keep that spacing,
     J-cuts asked for closer together get a warning);
-  - one transition per join: a J-cut join takes no zoom punch-in (warned here) and no whoosh (sfx.py check).
+  - one transition per join: a J-cut join takes no zoom punch-in (warned here) and no whoosh (sfx.py check);
+  - at a slide change where the next piece opens pointing at the screen ("olha", "look": pointing_words in
+    presets/fillers-<lang>.json), the screen must change with the voice, so only the camera waits ("camera").
 
-Area, when edit.json gives none: "both" (the craft default; an author who prefers otherwise has it in profile/brand.md
-and the edit-video skill writes that area in each edit.json item), except at a slide change
-where the next piece opens pointing at the screen ("olha", "look": pointing_words in presets/fillers-<lang>.json):
-there the screen must change with the voice, so only the camera waits ("camera").
+Area, when edit.json gives none: "both". No craft rule picks an area, so this is the neutral default: the J-cut's
+plain form, the whole picture waiting. An author who prefers otherwise has it in profile/brand.md, and the
+edit-video skill writes that area in each edit.json item. The pointing-at-the-screen craft rule above overrides it.
 """
 import math
 
