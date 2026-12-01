@@ -39,6 +39,14 @@ class Fix(unittest.TestCase):
         # Parakeet already wrote the comma the fix adds
         self.assertEqual(ct.fix("Apelido, ocupação, mais.", {"ocupação": "ocupação,"}), "Apelido, ocupação, mais.")
 
+    def test_key_starting_in_punctuation(self):
+        self.assertEqual(ct.fix("Bom, né, tudo", {", né": ""}), "Bom, tudo")
+
+    def test_empty_value_deletes_without_leaving_spaces(self):
+        self.assertEqual(ct.fix("Abra né o chat", {"né": ""}), "Abra o chat")
+        self.assertEqual(ct.fix("Bom dia né. Tudo bem.", {"né": ""}), "Bom dia. Tudo bem.")
+        self.assertEqual(ct.fix("Isso, né, muda.", {"né": ""}), "Isso, muda.")
+
     def test_longest_key_first_and_no_chaining(self):
         rep = {"chat": "conversa", "chat GPT": "ChatGPT", "ChatGPT": "o ChatGPT"}
         # "chat GPT" wins over "chat"; its output is never fed to the "ChatGPT" key
@@ -133,6 +141,21 @@ class Events(unittest.TestCase):
     def test_word_longer_than_the_limit_gets_its_own_caption(self):
         evs = self.events(phrase("Veja otorrinolaringologista agora."), 3.0, max_chars=10)
         self.assertIn("otorrinolaringologista", texts(evs))
+
+
+    def test_fixed_key_longer_than_the_limit_gets_its_own_caption(self):
+        evs = self.events(phrase("Abra o chat GPT agora e peça."), 6.0, max_chars=8, rep={"chat GPT": "ChatGPT-4o"})
+        self.assertIn("ChatGPT-4o", texts(evs))
+        self.assertTrue(all(len(t) <= 8 for t in texts(evs) if t != "ChatGPT-4o"), evs)
+
+    def test_empty_word_is_not_a_sentence_end(self):
+        ws = [(0.0, 0.3, "Hoje"), (0.4, 0.5, ""), (0.6, 0.9, "eu"), (1.0, 1.5, "testei."), (3.0, 3.5, "Ok.")]
+        self.assertEqual(texts(ct.events(ws, 4.0, 60, {}, PT))[0], "Hoje eu testei.")
+
+    def test_caption_emptied_by_a_fix_joins_a_neighbour(self):
+        ws = phrase("Bom dia.", dur=0.6) + phrase("Né.", 3.0, dur=0.4) + phrase("Tudo bem?", 5.0, dur=0.6)
+        evs = self.events(ws, 7.0, rep={"né.": ""})
+        self.assertTrue(all(t for t in texts(evs)), evs)
 
 
 if __name__ == "__main__":
