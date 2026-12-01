@@ -100,7 +100,8 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   on that footage. Use it where the next picture should land before its voice (a new slide the closing words
   lead into); it is not yet watched by an author on a real video, so judge the first ones carefully on the preview. The mouth usually opens right before the next word, just where the
   borrowed footage must end, so `cuts.py` often refuses an L-cut or keeps it short: that is correct, don't force it.
-  A join takes a J-cut or an L-cut, not both (the J-cut stays).
+  A join takes a J-cut or an L-cut, not both: asked for both, `cuts.py` applies neither (reason in `edit-plan.md`);
+  ask the author which one stays and keep only that one in `edit.json`.
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets
   code:** `variants.py` renders one join N ways (hard cut, punch-in, J/L-cut lengths) and checks they have the same
   length. A join is judged on its ~6 s excerpt; a voice treatment still needs full previews (above).

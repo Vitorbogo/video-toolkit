@@ -96,6 +96,11 @@ class Rules(unittest.TestCase):
     def test_next_piece_keeps_its_own_picture(self):
         plan = two(); plan[1]["e"] = 4.7  # 1.7 s long: only 0.2 s of lead, less than B's 0.3 s pre
         self.assertIsNone(jcut.check(plan, 0, SILENT, 30, "both", CLOSED)[0])
+        # B's own L-cut into the piece after it ends B's picture 1.2 s early: 1.8 s left, 0.3 s of lead
+        plan = two() + [{"s": 7.0, "e": 9.0, "ev": [], "j": [-1.2, "both"]}]
+        self.assertIsNone(jcut.check(plan, 0, SILENT, 30, "both", CLOSED)[0])
+        plan[2]["j"] = None
+        self.assertIsNotNone(jcut.check(plan, 0, SILENT, 30, "both", CLOSED)[0])
 
     def test_length_short_at_sentence_end_long_at_topic_change(self):
         self.assertEqual(jcut.choose(two(), 0, [(0.1, 0.5), (0.6, 1.8), (3.3, 3.7)])[:2], ("both", jcut.SHORT_V))
@@ -284,12 +289,12 @@ class LCutApply(unittest.TestCase):
         jcut.apply(plan, [[3.5, 2.0, "slide"]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)
         self.assertEqual(plan[1]["j"], [-1.0, "slide"]); self.assertIn("shortened", w[0])
 
-    def test_join_with_a_jcut_or_zoom_or_no_sentence_end_is_refused(self):
+    def test_join_with_a_split_edit_or_zoom_or_no_sentence_end_is_refused(self):
         plan, w = lplan(), []
-        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT)  # the J-cut was placed first: it stays
-        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)
-        self.assertGreater(plan[1]["j"][0], 0)
-        self.assertTrue(any("lcut" in x and "J-cut" in x and "one transition per join" in x for x in w), w)
+        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)  # a split edit already there
+        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT)
+        self.assertLess(plan[1]["j"][0], 0)
+        self.assertTrue(any("jcut" in x and "already has an L-cut" in x and "one transition per join" in x for x in w), w)
         plan, w = lplan(), []; plan[1]["z"] = 1.15
         self.assertEqual(jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT), [])
         self.assertNotIn("j", plan[1]); self.assertIn("zoom", w[0])
@@ -310,6 +315,14 @@ class LCutApply(unittest.TestCase):
         jcut.apply(plan, [[4.5]], removed, 30, CLOSED, w)
         jcut.apply(plan, [[9.5]], removed, 30, CLOSED, w, kind=jcut.LCUT)
         self.assertTrue(any("apart" in x and "L-cut" in x for x in w), w)
+
+    def test_jcut_and_lcut_asked_for_one_join_are_both_dropped(self):
+        plan, w = lplan(), []
+        j, l = jcut.same_join(plan, [[3.5, "first"], [20.0]], [[3.2]], w)
+        self.assertEqual((j, l), ([[20.0]], []))
+        self.assertTrue(any("jcut at 3.50 s and lcut at 3.20 s skipped" in x and "keep one" in x for x in w), w)
+        w = []
+        self.assertEqual(jcut.same_join(plan, [[3.5]], [], w), ([[3.5]], [])); self.assertEqual(w, [])
 
     def test_candidates(self):
         plan = lplan()
@@ -335,12 +348,13 @@ class LCutDecide(unittest.TestCase):
         self.assertEqual([c[0] for c in jc["l_candidates"]], [0])
         self.assertIn("## L-cut candidates", cuts.report(plan, [], [], 6.5, jcuts=jc))
 
-    def test_jcut_and_lcut_on_the_same_join_keep_the_jcut(self):
+    def test_jcut_and_lcut_on_the_same_join_take_neither(self):
         jc, w = {}, []
         plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "lcut": [[2.5]]}, 6.5, lang="pt", warnings=w,
                                  mouth=self.MOUTH, jcuts=jc)
-        self.assertGreater(plan[1]["j"][0], 0); self.assertEqual(jc["l_applied"], [])
-        self.assertIn("one transition per join", cuts.report(plan, [], [], 6.5, w, jcuts=jc).split("## Warnings")[1])
+        self.assertNotIn("j", plan[1]); self.assertEqual((jc["applied"], jc["l_applied"]), ([], []))
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc).split("## Warnings")[1]
+        self.assertIn("one transition per join", md); self.assertIn("keep one of them in edit.json", md)
 
     def test_blur_reaches_the_footage_before_the_next_piece(self):
         plan, _, _ = cuts.decide(self.WS, {"lcut": [[2.5]], "blur": [[2.0, 6.0, 0, 0, 10, 10]]}, 6.5, lang="pt",

@@ -31,9 +31,10 @@ Craft rules (true for any author; why in .claude/skills/edit-video/SKILL.md):
   - at most one J/L-cut every MIN_SPACING s of final video: more and the device shows (candidates keep that
     spacing, split edits asked for closer together get a warning);
   - one transition per join (the check lives in transitions.py): a J/L-cut on a join that already has one (a zoom
-    change, a J-cut asked for the same join) is skipped, and the join is no candidate. What was placed first wins:
-    the zoom (edit.json "zoom" or --zoom) frames the whole piece, and J-cuts are placed before L-cuts. The author who
-    wants the other one drops the first in edit.json. A whoosh on a J/L-cut join is refused by sfx.py check;
+    change) is skipped, and the join is no candidate. The zoom wins: it (edit.json "zoom" or --zoom) frames the
+    whole piece and is placed first; the author who wants the J/L-cut drops the zoom in edit.json. A join asked for
+    both a J-cut and an L-cut takes neither (same_join): no craft rule picks one, so the author keeps one in
+    edit.json. A whoosh on a J/L-cut join is refused by sfx.py check;
   - J-cut only: at a slide change where the next piece opens pointing at the screen ("olha", "look":
     pointing_words in presets/fillers-<lang>.json), the screen must change with the voice, so only the camera waits
     ("camera"). An L-cut changes the screen before the voice, never after it, so the rule does not apply.
@@ -154,7 +155,9 @@ def check(plan, n, removed, fps, area="both", mouth=None):
         if mouth is None: return None, NO_MOUTH
         m = mouth(A["e"], end)
         if m is not None and m < end: end, why = m, "mouth opens"
-    lead = min(floor_frame(end - A["e"], fps), floor_frame(B["e"] - B["s"] - MIN_PICTURE, fps))
+    after = plan[n + 2] if n + 2 < len(plan) else {}
+    own = B["e"] - B["s"] - max(0.0, -transitions.lead(after))  # B's own picture, before its own L-cut if any
+    lead = min(floor_frame(end - A["e"], fps), floor_frame(own - MIN_PICTURE, fps))
     v = round(lead - pre, 3)
     if v < MIN_V - 1e-6:
         return None, f"only {max(0.0, v):.2f} s of voice before picture fits ({why} {end - A['e']:.2f} s after the cut)"
@@ -240,7 +243,7 @@ def split_name(c):
 def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=(), pointing=(), kind=JCUT):
     """edit.json "jcut" (or, kind=LCUT, "lcut") items -> "j": [lead, area] on the piece each join leads into (a
     negative lead for the L-cut). Returns [(n, V, area, why)]. Length and area the item leaves out are chosen by
-    choose(). A join that already has a transition (a J-cut placed before, a zoom change) is skipped."""
+    choose(). A join that already has a transition (a zoom change, a split edit placed before) is skipped."""
     warnings = [] if warnings is None else warnings
     pointing = pointing if kind.pointing else ()
     done = []
@@ -251,10 +254,11 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
             warnings.append(f"{kind.key} at {t:.2f} s: no join within {JOIN_WITHIN:g} s"); continue
         if not sentence_end(plan[n]):
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the piece before it does not end a sentence "
-                            f"(a {kind.name} reads as a new thought)"); continue
+                            f"({transitions.article(kind.name)} reads as a new thought)"); continue
         other = transitions.at(plan[n:n + 2]).get(0)
         if other:
-            warnings.append(f"{kind.key} at {t:.2f} s skipped: the join already has a {transitions.names(other)} (one "
+            warnings.append(f"{kind.key} at {t:.2f} s skipped: the join already has "
+                            f"{transitions.article(transitions.names(other))} (one "
                             f"transition per join; to keep the {kind.name}, drop it in edit.json)"); continue
         auto_area, auto_v, why = choose(plan, n, kept, scenes, pointing)
         area = area or auto_area
@@ -277,6 +281,21 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
             warnings.append(f"{split_name(plan[m + 1])} at {a:.1f} s and {split_name(plan[k + 1])} at {b:.1f} s of the "
                             f"final video: less than {MIN_SPACING:g} s apart (the device starts to show)")
     return done
+
+
+def same_join(plan, jitems, litems, warnings):
+    """edit.json "jcut" and "lcut" items -> (jitems, litems) without the ones that ask for the same join. One
+    transition per join, and no craft rule picks the J-cut or the L-cut: neither is applied, the reason goes in
+    warnings (edit-plan.md) and the author keeps one of them in edit.json."""
+    joins = lambda items: {nearest_join(plan, parse(it)[0]): parse(it)[0] for it in items}
+    j, l = joins(jitems), joins(litems)
+    both = (set(j) & set(l)) - {None}
+    for n in sorted(both):
+        warnings.append(f"jcut at {j[n]:.2f} s and lcut at {l[n]:.2f} s skipped: both on the join "
+                        f"{plan[n]['e']:.2f}|{plan[n + 1]['s']:.2f} (one transition per join; keep one of them in "
+                        f"edit.json)")
+    keep = lambda items: [it for it in items if nearest_join(plan, parse(it)[0]) not in both]
+    return keep(jitems), keep(litems)
 
 
 def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), kind=JCUT):

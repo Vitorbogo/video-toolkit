@@ -62,6 +62,10 @@ class Conflicts(unittest.TestCase):
     def test_names(self):
         self.assertEqual(tr.names([("zoom", None), ("J-cut", None)]), "zoom and J-cut")
 
+    def test_article(self):
+        self.assertEqual([tr.article(x) for x in ("L-cut", "J-cut", "zoom", "whoosh")],
+                         ["an L-cut", "a J-cut", "a zoom", "a whoosh"])
+
 
 if __name__ == "__main__":
     unittest.main()

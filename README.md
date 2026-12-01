@@ -187,8 +187,9 @@ presets by file name. The language must be one Parakeet TDT v3 transcribes.
 - [x] J-cuts (issue #8): sound and picture rendered apart, so a join can bring the next voice in before its picture.
   `cuts.py` refuses joins over a filler/retake, measures the mouth in the borrowed footage, picks length and area per
   join and lists candidates. Tested on 6 real joins (2026-11-19), approved by the author on the preview
-  - L-cuts (`"lcut"`): the mirror, the next picture under the last words before it. Same rules on the footage before
-    the next piece; the mouth often opens there before speaking, so many joins are refused
+- [x] L-cuts (`"lcut"`, issue #8): the mirror, the next picture under the last words before it. Same rules on the
+  footage before the next piece; the mouth often opens there before speaking, so many joins are refused. Covered by
+  tests; not yet watched by an author on a real video
 - [x] Variant render (`variants.py`, issue #10): one join or range rendered N ways to compare before building a
   new cut technique. Reproduces the J-cut test renders of "grilling" (same join measurements, same length; the
   0.25 s J-cut leads one frame more than the throwaway script, rounding up like `cuts.py`)

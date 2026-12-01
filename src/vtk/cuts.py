@@ -43,7 +43,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             choice as "jcut"; same checks, on the footage before the next piece: silent gap, sentence
                             end, mouth closed until the next piece starts (it often opens just before speaking: then the
                             L-cut is refused), the piece before keeps 1.5 s of its own picture, one transition per join
-                            (on a join asked for both, the J-cut stays). Candidates in edit-plan.md as for "jcut".
+                            (a join asked for both a J-cut and an L-cut takes neither: keep one). Candidates in
+                            edit-plan.md as for "jcut".
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -308,9 +309,10 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if z > 1: c["z"] = round(min(MAX_ZOOM, z), 3)
     ctx = {"kept": [(w["start"], w["end"]) for w, r in zip(words, reason) if r is None], "scenes": list(scenes),
            "pointing": lang_preset["pointing_words"]}
-    # J-cuts first: on a join asked for both, the J-cut stays and the L-cut is refused (one transition per join)
-    applied = jcut.apply(plan, spec.get("jcut", []), removed, fps, mouth, warnings, **ctx)
-    l_applied = jcut.apply(plan, spec.get("lcut", []), removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
+    # a join asked for both a J-cut and an L-cut takes neither (one transition per join, no craft rule picks one)
+    jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
+    applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
+    l_applied = jcut.apply(plan, litems, removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
     if jcuts is not None:
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
         jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,

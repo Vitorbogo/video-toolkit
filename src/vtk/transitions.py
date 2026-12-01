@@ -14,6 +14,8 @@ on one cut compete for the same moment and the edit shows.
 A new transition type = one entry in ON_PLAN (read from the two pieces) or ON_CUES (read from an sfx.json cue).
 """
 
+import re
+
 PAD = 0.5  # s around a join's span where a whoosh counts as on it
 
 
@@ -62,6 +64,12 @@ def conflicts(plan, cues=()):
     The same kind twice (two whooshes on one join) is not a second device: sfx.py's MIN_GAP_S check reports it."""
     found = at(plan, cues)
     return [(n, a, b, found[n]) for n, a, b in spans(plan) if len({k for k, _ in found.get(n, ())}) > 1]
+
+
+def article(text):
+    """"L-cut and zoom" -> "an L-cut and zoom": "an" before a vowel sound (a vowel, or a letter read by name with one:
+    F, H, L, M, N, R, S, X before a hyphen)."""
+    return ("an " if re.match(r"[aeiouAEIOU]|[AEFHILMNORSX]-", text) else "a ") + text
 
 
 def names(got):
