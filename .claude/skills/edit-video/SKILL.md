@@ -86,6 +86,13 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 - **Last words missing from the transcript:** Parakeet can drop the final words (on "grilling" it turned "eles ficam
   melhores" into "é que você ficou", ending 0.7 s early) and the last piece then cuts the speech. Measure the RMS
   after the last word; if there is speech, `"outro": t` ends the video there and `replace` fixes the caption.
+- **Every time is the recording's picture time (pts), and the audio can start later than the picture** (the Mac's
+  `.mov`: 0.08-0.10 s, `ffprobe -show_entries stream=codec_type,start_time`). The scripts decode the audio aligned
+  (`src/vtk/clock.py`). When you measure the audio yourself (RMS windows, a stutter's onset, a `trim`'s edges), decode
+  with `-af aresample=first_pts=0` or seek with `-ss`, never plain from sample 0: those times come out early by the
+  offset and the trim eats the next word. A video transcribed before this (`transcript.json` without `"clock"`):
+  `cuts.py` moves its words and `edit.json` on load; to go on editing it, run `src/vtk/clock.py --name <name> --video
+  RECORDING.mov` once, so `edit.json`, `transcript.txt` and `edit-plan.md` read the same times.
 - **Camera-only recording:** the face moves as the author leans in and back. Measure `camera_crop` on frames from
   the whole video, not only the first ones, or the crop cuts the chin.
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets

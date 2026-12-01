@@ -14,6 +14,13 @@ Spoken language (pt, en): "lang" in edit.json > "lang" in transcript.json > dete
 words (src/vtk/lang.py). It picks presets/fillers-<lang>.json: fillers, crutch words, retake cues and caption line
 breaks.
 
+Times: the recording's picture timeline (pts: what a player shows, what render.py seeks), also when its audio
+stream starts later (src/vtk/clock.py). plan.json, edit-plan.md and edit.json are all on it. A transcript.json from
+before that clock (no "clock": "pts") was measured on the audio's own samples, ~0.1 s early: on load its words and
+the times of the edit.json beside it (written against it) move by the recording's audio offset, in memory and once
+(the moved copy has the mark). `src/vtk/clock.py --name <name> --video RECORDING.mov` rewrites both files once, so
+edit-plan.md and edit.json read the same times while the edit goes on.
+
 edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,
 replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "cut":  [[a, b, "note"]]  removes the whole words inside the range (warning if it catches none)
@@ -71,6 +78,7 @@ import argparse, json, math, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import captions as cap
+from vtk import clock
 from vtk import engine as ev
 from vtk import jcut
 from vtk import lang as lng
@@ -502,6 +510,10 @@ def main():
     P = preset.load(a.preset or (pv if os.path.exists(pv) else "presets/tiktok-vertical.json"))
     fps = float(P.get("canvas", {}).get("fps", 30))
     transcript = read_json(a.transcript or os.path.join(vdir, "transcript.json"))
+    transcript, edit, dt = clock.on_video_clock(transcript, edit, a.video)
+    if dt: print(f"transcript.json from before the picture's clock: it and edit.json moved {dt:+.3f} s on load "
+                 f"(the audio starts {dt:.3f} s after the picture; src/vtk/clock.py --name {a.name} rewrites them once)",
+                 flush=True)
     words = transcript["words"]
     lang, why = resolve_lang(edit, transcript)
     print(f"language: {lang} ({why})", flush=True)

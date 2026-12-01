@@ -407,7 +407,8 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
             ws = words(phrase("Primeiro isso.", 0.0) + phrase("Frase abandonada.", 1.5) + phrase("Depois aquilo.", 3.5))
-            for f, data in (("transcript.json", {"words": ws}), ("edit.json", {"cut": [[1.5, 2.6]]}), ("plan.json", ["revisado"])):
+            for f, data in (("transcript.json", {"clock": "pts", "words": ws}), ("edit.json", {"cut": [[1.5, 2.6]]}),
+                            ("plan.json", ["revisado"])):
                 with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
             stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
@@ -432,7 +433,7 @@ class Cli(unittest.TestCase):
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
             ws = words(phrase("Today I want, um, to show you how it works.", 0.0))
             with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh:
-                json.dump({"lang": "en", "words": ws}, fh)
+                json.dump({"clock": "pts", "lang": "en", "words": ws}, fh)
             stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
@@ -449,6 +450,27 @@ class Cli(unittest.TestCase):
                     cuts.main()
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
+
+    def test_transcript_from_before_the_clock_moves_with_its_edit_json(self):
+        # words and edit.json in the audio's own samples; the audio starts 0.2 s after the picture (src/vtk/clock.py)
+        with tempfile.TemporaryDirectory() as d:
+            v = os.path.join(d, "videos", "x"); os.makedirs(v)
+            ws = words(phrase("Primeiro isso.", 0.0) + phrase("Frase abandonada.", 1.5) + phrase("Depois aquilo.", 3.5))
+            for f, data in (("transcript.json", {"words": ws}), ("edit.json", {"cut": [[1.5, 2.2]]})):
+                with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
+            stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
+                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
+            out = io.StringIO()
+            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), \
+                    mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), mock.patch("sys.stdout", new=out), \
+                    mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]):
+                cuts.main()
+            self.assertIn("moved +0.200 s", out.getvalue())
+            with open(os.path.join(v, "plan.json"), encoding="utf-8") as fh: plan = json.load(fh)
+            self.assertEqual(text_of(plan), "Primeiro isso. Depois aquilo.")  # the cut moved with the words
+            self.assertEqual(plan[0]["wt"], [[0.2, 0.6]])  # the words are 0.2 s later on the picture's clock
+            with open(os.path.join(v, "transcript.json"), encoding="utf-8") as fh:
+                self.assertNotIn("clock", json.load(fh))  # in memory: the file is not rewritten
 
 
 if __name__ == "__main__":

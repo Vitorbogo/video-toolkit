@@ -25,7 +25,8 @@ edit.json (the agent writes it; every key except "video" is optional):
   "audio": {"denoise": true, "lufs": -14},
   "chapters": [[0, "Intro"], [95.0, "How the camera works"], [240.0, "What we learned"]]
 }
-Times (cut, keep, chapters) are in the original video; the script maps chapters to the edit.
+Times (cut, keep, chapters) are in the original video, on its picture's timeline (src/vtk/clock.py: a transcript
+from before that clock moves on load, with this file's times); the script maps chapters to the edit.
 
 --plan writes edit-plan.md (every removal with its reason, and possible retakes left for a
 person to decide) without rendering. A render writes edited/edited.mp4, captions.srt,
@@ -35,6 +36,8 @@ Needs ffmpeg (any build) and Pillow (pip install pillow). Standard library other
 import argparse, array, functools, json, math, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from vtk import clock
 FONT_DIR = os.path.join(HERE, "..", "..", "assets", "fonts")
 FONT_FILES = ["Poppins-ExtraBold.ttf", "Poppins-Bold.ttf"]
 FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/"
@@ -125,7 +128,7 @@ def clean(w):
 
 def audio_energy(src):
     """Loudness of every 10 ms of audio, in dB, plus the room's noise floor."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", str(SR),
+    p = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vn", "-af", clock.ALIGN, "-ac", "1", "-ar", str(SR),
                         "-f", "s16le", "-"], capture_output=True)
     if p.returncode != 0 or not p.stdout:
         return [], -60.0
@@ -847,7 +850,9 @@ def main():
     src = spec["video"] if os.path.isabs(spec["video"]) else os.path.join(base, spec["video"])
     if not os.path.exists(src):
         sys.exit(f"Video not found: {src}")
-    words = json.load(open(a.transcript, encoding="utf-8"))["words"]
+    transcript, spec, dt = clock.on_video_clock(json.load(open(a.transcript, encoding="utf-8")), spec, src)
+    if dt: print(f"  transcript from before the picture's clock: it and edit.json moved {dt:+.3f} s (src/vtk/clock.py)")
+    words = transcript["words"]
     src_w, src_h, total, fps = probe(src)
     os.makedirs(a.out, exist_ok=True)
     out_dir = os.path.abspath(a.out)

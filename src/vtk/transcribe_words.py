@@ -8,6 +8,10 @@ Writes the format src/vtk/engine.py reads: transcript.json with "words" ({w, sta
 "sentences" and "lang" (spoken language detected from the words, src/vtk/lang.py; null when it can't tell), plus
 transcript.txt (one line per sentence, with times). 80 ms resolution.
 
+Times are the recording's picture time ("clock": "pts" in transcript.json, src/vtk/clock.py): the audio is decoded
+with clock.ALIGN, so an audio stream that starts after the picture (0.08-0.10 s on the Mac's .mov) doesn't make
+every word early. Refuses to replace an older transcript (no "clock") that an edit.json was written against: run
+clock.py on that video first.
 The audio is decoded by ffmpeg (mono 16 kHz, straight into memory). Silences (below -35 dB for 0.4 s or more) separate
 the speech runs; neighbouring runs become windows of up to 25 s, with 0.2 s extra at edges in silence. Continuous
 speech longer than 25 s is split at the quietest point (~80 ms) between 15 and 25 s, never at a fixed time; a word
@@ -22,6 +26,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+from vtk import clock
 from vtk import lang as lng
 MODEL = os.path.join(ROOT, "models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
 MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
@@ -42,9 +47,9 @@ def decode(path):
             pass
     if not shutil.which("ffmpeg"):
         sys.exit(f"ERROR: {path} needs ffmpeg to become mono 16 kHz (Mac: brew install ffmpeg; Linux: sudo apt install ffmpeg), "
-                 "or pass a 16-bit mono 16 kHz WAV (ffmpeg -i X -vn -ac 1 -ar 16000 audio.wav).")
-    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(SR),
-                        "-f", "s16le", "-"], capture_output=True)
+                 f"or pass a 16-bit mono 16 kHz WAV (ffmpeg -i X -vn -af {clock.ALIGN} -ac 1 -ar 16000 audio.wav).")
+    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn", "-af", clock.ALIGN, "-ac", "1",
+                        "-ar", str(SR), "-f", "s16le", "-"], capture_output=True)
     if p.returncode or not p.stdout:
         sys.exit(f"ERROR: ffmpeg could not read the audio of {path}: {p.stderr.decode('utf-8', 'replace').strip() or 'no audio'}")
     return np.frombuffer(p.stdout, dtype=np.int16).astype(np.float32) / 32768
@@ -175,10 +180,25 @@ def write(out_dir, src, dur, words):
     os.makedirs(out_dir, exist_ok=True); sents = sentences(words); lang = lng.detect(words)
     with open(os.path.join(out_dir, "transcript.json"), "w", encoding="utf-8") as fh:
         json.dump({"source": "sherpa-onnx parakeet-tdt-0.6b-v3 (local)", "audio": os.path.abspath(src), "duration": dur,
-                   "lang": lang, "words": words, "sentences": sents}, fh, ensure_ascii=False)
+                   "clock": clock.CLOCK, "lang": lang, "words": words, "sentences": sents}, fh, ensure_ascii=False)
     with open(os.path.join(out_dir, "transcript.txt"), "w", encoding="utf-8") as fh:
         for s in sents: fh.write("[%s-%s] %s\n" % (stamp(s["start"]), stamp(s["end"]), s["text"]))
     return sents, lang
+
+
+def old_clock(out_dir):
+    """Why out_dir's transcript must not be replaced yet, or None. A transcript.json from before the picture's clock
+    (no "clock") with an edit.json beside it: edit.json's times were read off it, and a new transcript would leave them
+    ~0.1 s early (src/vtk/clock.py)."""
+    tp, ep = os.path.join(out_dir, "transcript.json"), os.path.join(out_dir, "edit.json")
+    if not (os.path.exists(tp) and os.path.exists(ep)): return None
+    try:
+        with open(tp, encoding="utf-8") as fh:
+            if json.load(fh).get("clock") == clock.CLOCK: return None
+    except (OSError, ValueError):
+        return None
+    return (f"{tp} is from before the picture's clock and {ep} was written against it. First bring both onto the clock "
+            "(python3 src/vtk/clock.py --name <name> --video RECORDING.mov), then transcribe again.")
 
 
 # ---------- model ----------
@@ -229,6 +249,8 @@ def main():
     if not os.path.isfile(path): sys.exit(f"ERROR: {path} does not exist.")
     check_model(a.model_dir)
     out = os.path.join(ROOT, "videos", a.name) if a.name else a.out
+    why = old_clock(out)
+    if why: sys.exit("ERROR: " + why)
     t0 = time.time(); x = decode(path); dur = len(x) / SR
     db = frame_db(x); runs = speech_runs(db, dur, noise=a.noise, min_sil=a.min_sil)
     wins = windows(runs, db, win=a.win, lo=min(15.0, a.win * 0.6))
