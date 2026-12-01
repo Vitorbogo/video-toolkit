@@ -54,6 +54,11 @@ class Conflicts(unittest.TestCase):
     def test_lcut_counts_like_any_transition(self):
         self.assertEqual(len(tr.conflicts(plan(j=[-0.5, "both"], z=1.15))), 1)
 
+    def test_two_whooshes_on_one_join_are_left_to_the_spacing_check(self):
+        two = [{"t": 3.8, "sound": "whoosh-short"}, {"t": 4.2, "sound": "whoosh-short"}]
+        self.assertEqual(tr.conflicts(plan(), two), [])
+        self.assertEqual(len(tr.conflicts(plan(z=1.15), two)), 1)
+
     def test_names(self):
         self.assertEqual(tr.names([("zoom", None), ("J-cut", None)]), "zoom and J-cut")
 

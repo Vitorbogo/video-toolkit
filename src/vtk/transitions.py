@@ -57,9 +57,10 @@ def at(plan, cues=()):
 
 
 def conflicts(plan, cues=()):
-    """[(n, a, b, [(name, cue index or None)])]: the joins with more than one transition (empty = ok)."""
+    """[(n, a, b, [(name, cue index or None)])]: the joins with more than one kind of transition (empty = ok).
+    The same kind twice (two whooshes on one join) is not a second device: sfx.py's MIN_GAP_S check reports it."""
     found = at(plan, cues)
-    return [(n, a, b, found[n]) for n, a, b in spans(plan) if len(found.get(n, ())) > 1]
+    return [(n, a, b, found[n]) for n, a, b in spans(plan) if len({k for k, _ in found.get(n, ())}) > 1]
 
 
 def names(got):

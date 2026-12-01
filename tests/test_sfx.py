@@ -35,6 +35,12 @@ class Check(unittest.TestCase):
         self.assertEqual(sfx.check([{"t": 4.2, "sound": "pop-blip"}], 10, plan), [])
         self.assertEqual(sfx.check([{"t": 4.2, "sound": "whoosh-short"}], 10, [dict(c, j=None) for c in plan]), [])
 
+    def test_two_whooshes_on_one_plain_join_are_reported_once(self):
+        plan = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": []}]
+        errors = sfx.check([{"t": 3.8, "sound": "whoosh-short"}, {"t": 4.2, "sound": "whoosh-short"}], 10, plan)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("apart", errors[0])
+
     def test_effects_too_close(self):
         errors = sfx.check([{"t": 1.0, "sound": "click"}, {"t": 3.0, "sound": "pop-blip"}])
         self.assertTrue(any("less than" in e for e in errors))

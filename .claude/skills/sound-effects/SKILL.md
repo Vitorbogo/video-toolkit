@@ -32,7 +32,8 @@ Which sounds the author approved or rejected, and how much they like effects at 
 3. Write `videos/<name>/sfx.json`: `[{"t": 11.05, "sound": "whoosh-short"}, ...]`. `t` is the moment the sound
    hits (for the whoosh, the cut). `vol` is optional; the catalog default already sits under the voice.
    At a J-cut (`marks` prints "J-cut: picture changes at ...") the cut you see is that later time, not the segment
-   start; and a J-cut is already the transition of that join, so it usually takes no whoosh.
+   start. A join takes one transition: `check --plan` refuses a whoosh on a join that already has one (a J-cut,
+   or a zoom change: the punch-in or punch-out between two segments).
 4. `python3 src/vtk/sfx.py check --sfx videos/<name>/sfx.json --plan videos/<name>/plan.json`.
 5. Show the list to the author together with the cuts review, with the sentence for each moment. They approve or
    remove.
