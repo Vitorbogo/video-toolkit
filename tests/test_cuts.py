@@ -54,6 +54,14 @@ def phrase(text, t0=0.0, dur=0.3, gap=0.1):
     return out
 
 
+def room(voice, n=600):
+    """10 ms levels of a real recording: [(a, b, dB or None)] of sound (None: speech, -30 dB), room tone at -65 dB
+    elsewhere. Digital silence between takes makes the noise floor -120 dB (teste, teste2): "floor + 6 dB" never
+    finds where a voice ends."""
+    lvl = lambda t: next(((-30.0 if l is None else l) for a, b, l in voice if a <= t < b), -65.0)
+    return [lvl(k * 0.01) for k in range(n)]
+
+
 class Decide(unittest.TestCase):
     def test_article_stays_and_hesitation_leaves_video_and_captions(self):
         ws = words([("Estou", 0.0, 0.3), ("com", 0.4, 0.6), ("um", 0.7, 0.8), ("contrato.", 0.9, 1.4),
@@ -121,6 +129,15 @@ class Decide(unittest.TestCase):
         ws = words(phrase("Isso muda, né, tudo."))
         plan, _, _ = decide(self, ws, {"keep": [[0.8, 1.1]]}, total=2.5)
         self.assertEqual(text_of(plan), "Isso muda, né, tudo.")
+
+    def test_keep_takes_a_note_like_cut_and_trim(self):
+        ws = words(phrase("Isso muda, né, tudo."))
+        plan, _, _ = decide(self, ws, {"keep": [[0.8, 1.1, "the author's crutch word, on purpose"]]}, total=2.5)
+        self.assertEqual(text_of(plan), "Isso muda, né, tudo.")
+        # a kept range in a gap (a silent demo) with a note too
+        ws = words(phrase("Olha isso.", 0.0) + phrase("Pronto, funcionou.", 6.0))
+        plan, _, _ = decide(self, ws, {"keep": [[2.0, 4.0, "silent demo"]]}, total=8.0)
+        self.assertTrue(any(c["s"] <= 2.0 + 1e-6 and c["e"] >= 4.0 - 1e-6 for c in plan), plan)
 
     def test_manual_cut(self):
         ws = words(phrase("Primeiro isso.", 0.0) + phrase("Frase abandonada que.", 1.5) + phrase("Depois aquilo.", 3.5))
@@ -216,10 +233,19 @@ class Decide(unittest.TestCase):
                    + phrase("Agora outra coisa.", 7.0))
         plan, removed, maybe = decide(self, ws, total=10.0)
         gaps = [(0.0, plan[0]["s"])] + [(p["e"], q["s"]) for p, q in zip(plan, plan[1:])] + [(plan[-1]["e"], 10.0)]
-        self.assertEqual([(a, b) for a, b, _, _ in removed], [(a, b) for a, b in gaps if b - a >= 0.01])
+        self.assertEqual([(a, b) for a, b, _, _ in removed], [(a, b) for a, b in gaps if b - a >= 0.05 - 1e-6])
         self.assertAlmostEqual(sum(b - a for a, b, _, _ in removed) + sum(c["e"] - c["s"] for c in plan), 10.0, places=6)
         md = cuts.report(plan, removed, maybe, 10.0)
         self.assertEqual(md.count("\n| "), len(removed) + 1)
+
+    def test_a_removal_that_shows_as_0_0_s_is_no_row(self):
+        # openings of 0.02 s and of one frame (teste2: the first piece at 0.033): nothing to review; 2 frames show
+        ws = words(phrase("Um dois.", 0.1) + phrase("Três quatro.", 1.2))
+        reason = [None] * len(ws)
+        for s0 in (0.02, 1 / 30):
+            rows = cuts.removals(ws, reason, [(s0, 1.0), (1.0 + 2 / 30, 2.0)], 2.01, fps=30.0)
+            self.assertEqual([(round(a, 3), round(b, 3)) for a, b, _, _ in rows], [(1.0, round(1 + 2 / 30, 3))])
+            self.assertNotIn(" 0.0 s |", cuts.report([{"s": s0, "e": 2.0, "ev": []}], rows, [], 2.01))
 
     def test_audio_energy_extends_the_edges(self):
         # the sound of "frase." lasts until 1.35 s, past Parakeet's end (1.2 s); "Outra" starts sounding 0.12 s earlier
@@ -236,6 +262,80 @@ class Decide(unittest.TestCase):
         high, _, _ = decide(self, ws, total=6.0, db=db, floor=-15.0)
         self.assertLess(high[0]["e"], with_db[0]["e"])
 
+
+    def test_a_drawn_vowel_past_the_word_end_is_not_chopped(self):
+        # "frase." is drawn: its voice (-40 dB, speech level) goes on 0.45 s past Parakeet's end (1.2 s)
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.65, -40.0), (4.0, 5.0, None)])
+        plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
+        self.assertGreaterEqual(plan[0]["e"], 1.65)
+        self.assertLess(plan[0]["e"], 1.65 + 0.45)  # then the style's beat, not the whole pause
+        # the last piece too: its end pads after the voice, not after the word
+        db = room([(0.3, 1.2, None), (1.2, 1.65, -40.0), (4.0, 5.0, None), (5.0, 5.4, -42.0)])
+        plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
+        self.assertGreaterEqual(plan[-1]["e"], 5.4 + 0.3)
+
+    def test_a_sound_that_never_fades_is_not_the_word(self):
+        # sound at speech level that doesn't fade within FADE_CAP (a hum, an "ééé" glued to the word): the word ends
+        # at Parakeet's end + 30 ms, not at the cap, so the piece doesn't keep 0.6 s of it
+        from vtk import engine
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = room([(0.3, 1.2, None), (1.2, 3.5, -40.0), (4.0, 5.0, None)])
+        self.assertAlmostEqual(engine.voice_ends(ws, [None] * 4, db, -120.0, 6.0)[1], 1.23)
+        plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
+        self.assertLessEqual(plan[0]["e"], 1.23 + 0.45 * 0.6 + 1 / 30)
+
+    def test_a_drawn_vowel_then_a_hum_ends_where_the_voice_first_dips(self):
+        # teste2 25.0: "não" drawn to 25.38, a breath-quiet dip, then a closed-lip hum: no quiet run inside the cap
+        # (the hum fills it), but the word's voice did end at the dip; the word end + 30 ms would chop the vowel
+        from vtk import engine
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.5, -40.0), (1.5, 1.55, -70.0), (1.55, 2.2, -30.0), (4.0, 5.0, None)])
+        self.assertAlmostEqual(engine.voice_ends(ws, [None] * 4, db, -120.0, 6.0)[1], 1.5)
+
+    def test_a_voice_that_runs_into_the_next_word_ends_at_it(self):
+        # no quiet before the next word (pre-roll included): the voice runs on into it, as before the cap rule
+        from vtk import engine
+        ws = words([("Uma", 0.3, 0.7), ("frase", 0.8, 1.2), ("longa.", 1.5, 2.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.5, -40.0), (1.5, 2.0, None)])
+        self.assertAlmostEqual(engine.voice_ends(ws, [None] * 3, db, -120.0, 3.0)[1], 1.4)
+
+    def test_a_glued_hum_past_the_cap_refuses_the_hold(self):
+        # the hum (1.2-1.85) outlasts the cap: from the cap (1.8) only 0.05 s of it was left for spoken() to see and
+        # the hold went through, the hum heard; measured from the word end + 30 ms it is found and the hold refused
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.85, -30.0), (4.0, 5.0, None)])
+        w = []
+        decide(self, ws, {"pause": [[2.0, 1.0]]}, total=6.0, db=db, floor=-120.0, warnings=w)
+        self.assertTrue(any(x.startswith("pause at") and "refused" in x for x in w), w)
+
+    def test_speech_level_and_voice_ends_once_on_one_word_set(self):
+        # plan_spans, the J/L-cut context and stray() all read the same speech level and voice ends, measured once
+        # on the words marked to stay (not the set exclude/finish leave after each pass)
+        from vtk import engine
+        ws = words(phrase("Primeira frase bem longa aqui.", 0.0) + phrase("Segunda e.", 2.5)
+                   + phrase("Terceira frase longa aqui hoje.", 4.5))
+        db = room([(0.0, 1.9, None), (2.5, 3.2, None), (3.4, 3.55, -32.0), (4.5, 6.5, None)], n=700)
+        calls = {"speech_level": [], "voice_ends": []}
+        real = {k: getattr(engine, k) for k in calls}
+        def spy(k):
+            return lambda *a, **kw: (calls[k].append(list(a[2] if k == "speech_level" else a[1])), real[k](*a, **kw))[1]
+        with mock.patch.object(engine, "speech_level", spy("speech_level")), \
+                mock.patch.object(engine, "voice_ends", spy("voice_ends")):
+            decide(self, ws, {"cut": [[2.5, 3.2]]}, total=7.0, db=db, floor=-120.0, sounds=[], held=[],
+                   jcuts={}, warnings=[])
+        self.assertEqual(len(calls["speech_level"]), 1, calls["speech_level"])
+        self.assertEqual(len(calls["voice_ends"]), 1)
+        self.assertEqual(calls["speech_level"][0], calls["voice_ends"][0])
+
+    def test_the_l_cut_measures_from_the_voice_end(self):
+        # V (voice over the next picture) counts from where the voice fades, not from Parakeet's early word end
+        ws = words(phrase("Primeira frase bem longa aqui hoje sim.", 0.0) + phrase("Segunda frase longa aqui.", 5.0))
+        db = room([(0.0, 2.7, None), (2.7, 3.05, -40.0), (5.0, 6.5, None)], n=700)
+        plan, _, _ = decide(self, ws, {"lcut": [[3.8, 0.25]]}, total=7.0, db=db, floor=-120.0,
+                            mouth=lambda t0, t1, last=False: None)
+        lead = -plan[1]["j"][0]
+        self.assertLessEqual(lead, 0.25 + (plan[0]["e"] - 3.05) + 1 / 30 + 1e-6)
 
 class English(unittest.TestCase):
     def test_um_is_a_filler_in_english_and_an_article_in_portuguese(self):
@@ -294,7 +394,8 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
             ws = words(phrase("Primeiro isso.", 0.0) + phrase("Frase abandonada.", 1.5) + phrase("Depois aquilo.", 3.5))
-            for f, data in (("transcript.json", {"words": ws}), ("edit.json", {"cut": [[1.5, 2.6]]}), ("plan.json", ["revisado"])):
+            for f, data in (("transcript.json", {"clock": "pts", "words": ws}), ("edit.json", {"cut": [[1.5, 2.6]]}),
+                            ("plan.json", ["revisado"])):
                 with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
             stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
@@ -319,7 +420,7 @@ class Cli(unittest.TestCase):
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
             ws = words(phrase("Today I want, um, to show you how it works.", 0.0))
             with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh:
-                json.dump({"lang": "en", "words": ws}, fh)
+                json.dump({"clock": "pts", "lang": "en", "words": ws}, fh)
             stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
@@ -337,6 +438,25 @@ class Cli(unittest.TestCase):
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
 
+    def test_transcript_from_before_the_clock_is_refused(self):
+        # words in the audio's own samples, the audio 0.2 s after the picture: an in-memory shift would put
+        # edit-plan.md on another clock than edit.json (a time copied from one to the other moves twice)
+        with tempfile.TemporaryDirectory() as d:
+            v = os.path.join(d, "videos", "x"); os.makedirs(v)
+            ws = words(phrase("Primeiro isso.", 0.0) + phrase("Depois aquilo.", 3.5))
+            with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh: json.dump({"words": ws}, fh)
+            stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
+                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
+            argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
+            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), \
+                    mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
+                with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), self.assertRaises(SystemExit) as e:
+                    cuts.main()
+                self.assertIn("clock.py --name x", str(e.exception))
+                self.assertFalse(os.path.exists(os.path.join(v, "plan.json")))
+                with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.0):
+                    cuts.main()  # audio with the picture: nothing to convert
+            self.assertTrue(os.path.exists(os.path.join(v, "plan.json")))
 
 if __name__ == "__main__":
     unittest.main()

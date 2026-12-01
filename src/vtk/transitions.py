@@ -8,7 +8,7 @@ A join is plan[n] | plan[n+1]. Its transitions, in final-video time:
   - "whoosh": a whoosh in sfx.json on the join's span, PAD s of slack each side.
 The join's span runs from the sound cut to the picture cut (one point without a J/L-cut).
 
-Craft rule (true for any author; why in .claude/skills/edit-video/SKILL.md): one transition per join. Two devices
+Craft rule (true for any author; why in .claude/skills/edit-video/jcut.md): one transition per join. Two devices
 on one cut compete for the same moment and the edit shows.
 
 A new transition type = one entry in ON_PLAN (read from the two pieces) or ON_CUES (read from an sfx.json cue).

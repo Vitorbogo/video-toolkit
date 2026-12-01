@@ -192,14 +192,16 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
 
 
 def sound_cmd(plan, nframes, P, video, out):
-    """The whole sound track: each segment's audio, exactly nq/fps long, faded in/out, joined (PCM 48 kHz)."""
+    """The whole sound track: each segment's audio, exactly nq/fps long, faded in/out, joined (PCM 48 kHz).
+    first_pts=0 keeps each piece on the picture's clock: one that starts before the audio stream does (the audio
+    starts later than the picture, src/vtk/clock.py) gets silence there, not its audio pulled early."""
     fps, cut = P["canvas"]["fps"], P["cut"]
     fi, fo = cut["audio_fade_in_s"], cut["audio_fade_out_s"]
     ins, fg = [], []
     for n, (c, nq) in enumerate(zip(plan, nframes)):
         D = nq / fps; ns = round(D * AR)
         ins += ["-ss", str(c["s"]), "-t", f"{D + 0.5:.3f}", "-i", video]
-        fg.append(f"[{n}:a:0]aresample={AR},asetpts=PTS-STARTPTS,atrim=end_sample={ns},apad=whole_len={ns},"
+        fg.append(f"[{n}:a:0]aresample={AR}:first_pts=0,atrim=end_sample={ns},apad=whole_len={ns},"
                   f"afade=t=in:d={fi},afade=t=out:st={max(0, D - fo):.4f}:d={fo}[a{n}]")
     fg.append("".join(f"[a{n}]" for n in range(len(plan))) + f"concat=n={len(plan)}:v=0:a=1[a]")
     return ["ffmpeg", "-v", "error", "-y", *ins, "-filter_complex", ";".join(fg), "-map", "[a]",
@@ -273,7 +275,7 @@ def sound(outdir, plan, info, P, video):
     """sound.wav, redone only when the segments, fades or recording change (sound.json keeps the hash)."""
     nframes = [q for q, _ in info]
     st = os.stat(video)
-    h = hashlib.sha256(json.dumps({"v": VERSION, "seg": [[c["s"], q] for c, q in zip(plan, nframes)], "cut": P["cut"],
+    h = hashlib.sha256(json.dumps({"v": VERSION, "clock": "pts", "seg": [[c["s"], q] for c, q in zip(plan, nframes)], "cut": P["cut"],
                                    "fps": P["canvas"]["fps"], "video": [video, st.st_size, int(st.st_mtime)]},
                                   sort_keys=True).encode()).hexdigest()
     wav, meta = os.path.join(outdir, "sound.wav"), os.path.join(outdir, "sound.json")

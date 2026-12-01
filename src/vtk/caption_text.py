@@ -2,7 +2,7 @@
 "ev" text and "wt"; how a caption looks (drawn at render time, Pillow) is captions.py.
 
     fix(text, replace)                                    -> text with edit.json's "replace" applied
-    events(words, duration, max_chars, replace, lang_preset) -> [[t0, t1, text, starts]]
+    events(words, duration, max_chars, replace, lang_preset, line_chars=None) -> [[t0, t1, text, starts]]
 
 Craft rules:
 - A replace key matches only as a whole phrase, case-insensitive, even when it starts or ends in punctuation
@@ -10,14 +10,16 @@ Craft rules:
   key produced (no chaining). An empty value deletes the phrase, and the spaces it leaves are tidied.
 - A key's words always land in one caption, even across a sentence end ("quê? Ou"), so a fix applies whole or not
   at all. fix() replaces exactly the spans events() refuses to break inside: both read the same matcher.
-- A caption is at most max_chars after fixes, unless one word or one glued key is longer. A sentence breaks into as
+- A caption fits the screen (_fits): at most max_chars after fixes and, with line_chars, at most captions.LINES lines
+  as captions.py wraps it (a third line would go under the slide panel), unless one word or one glued key is longer. A sentence breaks into as
   few pieces as possible, balanced (no orphan word), avoiding a break after a short word and preferring one after a
   comma or before "and", "but"... (the language preset's "short_words" and "break_before").
 - A caption stays at least 1 s on screen, stretching up to the next one; if even that does not reach 1 s, it joins a
-  neighbour when the two fit in max_chars. A caption a fix leaves empty always joins a neighbour.
+  neighbour when the two still fit. A caption a fix leaves empty always joins a neighbour.
 """
 import functools, re
 
+from vtk import captions as cap
 from vtk import lang as lng
 
 MIN_CAP = 1.0     # a caption stays at least this long on screen, if there is room
@@ -53,7 +55,7 @@ def fix(text, replace):
     return re.sub(r"([,;:])\1+", r"\1", t)
 
 
-def events(words, duration, max_chars, replace, lang_preset):
+def events(words, duration, max_chars, replace, lang_preset, line_chars=None):
     """Kept words [(t0, t1, word)] in the time of the cut video -> [[t0, t1, text, starts]], with starts = start of
     each word of the caption (plan.json's "wt", to highlight the spoken word). Breaks at sentence ends, then into
     balanced pieces (_break_sentence); a caption shorter than MIN_CAP stretches up to the next one, or joins a
@@ -61,8 +63,9 @@ def events(words, duration, max_chars, replace, lang_preset):
     groups, cur, glued = [], [], _glued(words, replace)
     for i, w in enumerate(words):
         cur.append(w)
-        if w[2].endswith((".", "?", "!")) and i not in glued: groups += _break_sentence(cur, max_chars, replace, lang_preset); cur = []
-    if cur: groups += _break_sentence(cur, max_chars, replace, lang_preset)
+        if w[2].endswith((".", "?", "!")) and i not in glued:
+            groups += _break_sentence(cur, max_chars, replace, lang_preset, line_chars); cur = []
+    if cur: groups += _break_sentence(cur, max_chars, replace, lang_preset, line_chars)
 
     def nxt(k): return groups[k + 1][0][0] if k + 1 < len(groups) else duration  # next caption's start
     k = 0
@@ -71,14 +74,19 @@ def events(words, duration, max_chars, replace, lang_preset):
         empty = not _text(g, replace)  # a fix deleted all of it: it joins a neighbour whatever the gap
         if empty or nxt(k) - g[0][0] < MIN_CAP:  # not 1 s even stretched
             if k and (empty or g[0][0] - groups[k - 1][-1][1] < JOIN_GAP
-                      and len(_text(groups[k - 1] + g, replace)) <= max_chars):
+                      and _fits(_text(groups[k - 1] + g, replace), max_chars, line_chars)):
                 groups[k - 1:k + 1] = [groups[k - 1] + g]; k -= 1; continue
             if k + 1 < len(groups) and (empty or nxt(k) - g[-1][1] < JOIN_GAP
-                                        and len(_text(g + groups[k + 1], replace)) <= max_chars):
+                                        and _fits(_text(g + groups[k + 1], replace), max_chars, line_chars)):
                 groups[k:k + 2] = [g + groups[k + 1]]; continue
         k += 1
     return [[g[0][0], max(g[-1][1], min(g[0][0] + MIN_CAP, nxt(k))), _text(g, replace), [w[0] for w in g]]
             for k, g in enumerate(groups)]
+
+
+def _fits(text, max_chars, line_chars=None):
+    """A caption fits the screen: up to max_chars and, with line_chars, at most captions.LINES wrapped lines."""
+    return len(text) <= max_chars and (not line_chars or cap.fits(text, line_chars))
 
 
 def _text(ws, replace):
@@ -97,8 +105,8 @@ def _glued(ws, replace):
     return glued
 
 
-def _break_sentence(ws, max_chars, replace, lang_preset):
-    """Sentence -> pieces of up to max_chars: as few as possible, balanced, never inside a matched replace key."""
+def _break_sentence(ws, max_chars, replace, lang_preset, line_chars=None):
+    """Sentence -> pieces that fit (_fits): as few as possible, balanced, never inside a matched replace key."""
     glued = _glued(ws, replace)
     penalty = max_chars ** 2 / 12
     best = [(0, 0, 0.0, None)] + [None] * len(ws)  # (pieces too long, pieces, cost, start)
@@ -106,14 +114,15 @@ def _break_sentence(ws, max_chars, replace, lang_preset):
         if j < len(ws) and j - 1 in glued: continue
         for i in range(j):
             if best[i] is None: continue
-            n = len(_text(ws[i:j], replace))
+            text = _text(ws[i:j], replace)
+            n = len(text)
             c = n * n
             if j < len(ws):
                 last = ws[j - 1][2]
                 c += (penalty * (lng.clean(last) in lang_preset["short_words"]) - penalty * last.endswith((",", ";", ":"))
                       - penalty / 2 * (lng.clean(ws[j][2]) in lang_preset["break_before"]))
             atomic = all(k in glued for k in range(i, j - 1))  # one word or one glued key: can't break further
-            cand = (best[i][0] + (n > max_chars and not atomic), best[i][1] + 1, best[i][2] + c, i)
+            cand = (best[i][0] + (not _fits(text, max_chars, line_chars) and not atomic), best[i][1] + 1, best[i][2] + c, i)
             if best[j] is None or cand[:3] < best[j][:3]: best[j] = cand
     out, j = [], len(ws)
     while j: out.insert(0, ws[best[j][3]:j]); j = best[j][3]
