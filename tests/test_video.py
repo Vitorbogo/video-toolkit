@@ -29,7 +29,7 @@ class Paths(unittest.TestCase):
         self.assertEqual((v.name, v.dir), ("clip", d))
 
     def test_bad_names_are_rejected(self):
-        for bad in ("", ".", "..", "../x", "a/b", "a\\b"):
+        for bad in ("", ".", "..", "../x", "a/b", "a\\b", "/"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 video.Video(bad)
 

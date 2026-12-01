@@ -252,11 +252,10 @@ def main(argv=None):
     ap.add_argument("--out", help="default: videos/<name>/publish.md")
     a = ap.parse_args(argv)
 
-    v = workspace.fill(ap, a, {"video": "final.mp4"})
-    name = v.name
+    v = workspace.fill(ap, a, {"video": workspace.FINAL})
     out = os.path.abspath(a.out) if a.out else v.path("publish.md")
     covers = a.covers or v.path("covers")
-    mp, tp = v.path("meta.json"), v.path("thumb.json")
+    mp, tp = v.path("meta.json"), v.path(workspace.THUMB)
     errors, warnings = [], []
 
     P = read_json(a.preset if os.path.isabs(a.preset) else os.path.join(ROOT, a.preset), "preset", errors)
@@ -292,7 +291,7 @@ def main(argv=None):
     try:
         with open(os.path.join(covers, "covers.json"), encoding="utf-8") as f: used = json.load(f)
     except (OSError, ValueError): pass
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(name, M, P, dur, thumb, warnings, used))
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(v.name, M, P, dur, thumb, warnings, used))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

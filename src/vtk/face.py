@@ -240,7 +240,7 @@ def main(argv=None):
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--candidates", type=int, default=None, help="how many candidates (default: the preset's)")
     a = ap.parse_args(argv)
-    v = workspace.fill(ap, a, {"video": "final.mp4"})
+    v = workspace.fill(ap, a, {"video": workspace.FINAL})
     if not os.path.isfile(a.video): sys.exit("face: video not found: %s" % a.video)
     P = preset.load(a.preset)
     if a.candidates: P.setdefault("neutral", {})["candidates"] = a.candidates

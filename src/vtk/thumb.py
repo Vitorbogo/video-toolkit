@@ -388,7 +388,7 @@ def main(argv=None):
     ap.add_argument("--face", default=None, help="face.json from face.py (default: the one in the spec folder)")
     ap.add_argument("--sheet", default=None, help="list of times (e.g. 3,20,48,75) for a candidate sheet")
     a = ap.parse_args(argv)
-    workspace.fill(ap, a, {"video": "final.mp4", "spec": "thumb.json"})
+    workspace.fill(ap, a, {"video": workspace.FINAL, "spec": workspace.THUMB})
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
     if a.face_x is not None and not 0 <= a.face_x <= 1: sys.exit("--face-x must be between 0 and 1")
     if not os.path.exists(a.video): sys.exit("video not found: %s" % a.video)
