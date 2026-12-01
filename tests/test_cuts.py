@@ -1,8 +1,9 @@
-"""cuts.decide: Parakeet words -> render.py's plan.json, with engine.py deciding the cuts.
+"""cuts.decide: Parakeet words -> render.py's plan.json, with engine.py deciding the cuts. Caption text and line
+breaks on their own: test_caption_text.py.
 
     python3 -m unittest discover tests
 """
-import io, json, os, re, sys, tempfile, unittest
+import io, json, os, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -75,20 +76,6 @@ class Decide(unittest.TestCase):
         self.assertAlmostEqual(second["s"] + x0, 5.0, delta=0.01)
         self.assertAlmostEqual(second["s"] + x1, 6.0, delta=0.01)
 
-    def test_long_sentence_breaks_at_char_limit(self):
-        text = "Quero um resumo executivo com objeto obrigações principais cláusulas de rescisão e riscos."
-        plan, _, _ = decide(self, words(phrase(text)), total=6.0, max_chars=30)
-        evs = [t for c in plan for _, _, t in c["ev"]]
-        self.assertEqual(" ".join(evs), text)
-        self.assertTrue(all(len(t) <= 30 for t in evs), evs)
-
-    def test_balanced_break_without_orphan_word(self):
-        # 69 characters with a 60 limit: it used to give "... tenho que arrumar" + "o texto." (0.7 s on screen)
-        text = "O chat acha que eu sou homem e toda vez eu tenho que arrumar o texto."
-        plan, _, _ = decide(self, words(phrase(text, dur=0.2, gap=0.05)), total=5.0)
-        evs = plan[0]["ev"]
-        self.assertEqual([t for _, _, t in evs], ["O chat acha que eu sou homem", "e toda vez eu tenho que arrumar o texto."])
-
     def test_sentence_crossing_a_cut_stays_whole_on_both_sides(self):
         # the "ééé" mid-sentence becomes a cut: "Hoje" alone in the 1st piece would be an orphan caption
         ws = words(phrase("Bom dia.", 0.0) + [("Hoje", 1.2, 1.5), ("ééé", 1.8, 2.6)] + phrase("o contrato tem três cláusulas.", 2.9))
@@ -98,13 +85,6 @@ class Decide(unittest.TestCase):
         self.assertEqual(plan[1]["ev"][0][:1] + plan[1]["ev"][0][2:], [0.0, "Hoje o contrato tem três cláusulas."])
         self.assertAlmostEqual(plan[0]["ev"][-1][1], plan[0]["e"] - plan[0]["s"], places=5)
         self.assertEqual(text_of(plan), "Bom dia. Hoje o contrato tem três cláusulas.")
-
-    def test_short_caption_joins_neighbour_and_stays_1_s(self):
-        ws = words([("Sim.", 0.0, 0.3), ("Isso", 0.5, 0.8), ("mesmo.", 0.9, 1.3), ("Ok.", 1.5, 1.8)])
-        plan, _, _ = decide(self, ws, total=2.5)
-        evs = plan[0]["ev"]
-        self.assertEqual([t for _, _, t in evs], ["Sim. Isso mesmo. Ok."])
-        self.assertGreaterEqual(evs[0][1] - evs[0][0], 1.0)
 
     def test_edit_json_crutch_word_adds_to_the_pt_list(self):
         ws = words([("Isso", 0.0, 0.3), ("muda,", 0.4, 0.8), ("né,", 1.0, 1.3), ("sabe,", 1.5, 1.8), ("tudo.", 2.0, 2.4)])
@@ -172,35 +152,6 @@ class Decide(unittest.TestCase):
         plan, removed, maybe = decide(self, ws, {"cut": [[0.0, 1.5]]}, total=4.5)
         self.assertEqual(maybe, [])
         self.assertNotIn("Possible retakes", cuts.report(plan, removed, maybe, 4.5))
-
-    def test_replace_with_more_than_one_word(self):
-        ws = words(phrase("Abra o chat GPT agora e peça um resumo do contrato inteiro."))
-        plan, _, _ = decide(self, ws, {"replace": {"chat GPT": "ChatGPT"}}, total=6.0, max_chars=12)
-        evs = [t for c in plan for _, _, t in c["ev"]]
-        self.assertTrue(any("ChatGPT" in t for t in evs), evs)  # the line break doesn't separate "chat" from "GPT"
-        ws = words(phrase("Apelido, ocupação, mais."))
-        plan, _, _ = decide(self, ws, {"replace": {"ocupação": "ocupação,"}}, total=2.0)
-        self.assertEqual(text_of(plan), "Apelido, ocupação, mais.")
-
-    def test_replace_key_ending_in_punctuation(self):
-        ws = words(phrase("Explicando o quê? Ou o porquê.", gap=0.6))
-        plan, _, _ = decide(self, ws, {"replace": {"o quê?": "o quê", "o porquê.": "o porquê!"}}, total=6.0)
-        self.assertEqual(text_of(plan), "Explicando o quê Ou o porquê!")
-        plan, _, _ = decide(self, words(phrase("Aquele aquecimento.")), {"replace": {"que": "X"}}, total=2.0)
-        self.assertEqual(text_of(plan), "Aquele aquecimento.")  # still whole words only
-
-    def test_replace_key_is_never_split(self):
-        for key, sentence in (("chat GPT", "Hoje eu abri o chat GPT e testei tudo."),
-                              ("chat GPT,", "Hoje eu abri o chat GPT, e testei tudo."),
-                              ("chat GPT?", "Hoje eu abri o chat GPT? Testei tudo.")):
-            fixed = key.replace("chat GPT", "ChatGPT")
-            for n in range(10, 41):
-                with self.subTest(key=key, max_chars=n):
-                    plan, _, _ = decide(self, words(phrase(sentence)), {"replace": {key: fixed}}, total=5.0,
-                                        max_chars=n)
-                    caps = cuts.caption_texts(plan)
-                    self.assertTrue(any(fixed in c for c in caps), caps)
-                    self.assertFalse(any(re.search(r"(?i)\bchat\b|(?<!Chat)GPT", c) for c in caps), caps)
 
     def test_trim_removes_range_without_words_and_warns_on_words(self):
         # 0.45 s pause inside the sentence: the skill keeps it; trim removes it
@@ -305,14 +256,6 @@ class English(unittest.TestCase):
         ws = words(phrase("It is, like, really, basically, done."))
         plan, _, _ = decide(self, ws, {"extra_fillers": ["like"]}, total=3.0, lang="en")
         self.assertEqual(text_of(plan), "It is, really, done.")
-
-    def test_english_line_break_avoids_ending_on_a_short_word(self):
-        text = "We send the report to the client every week of the year."
-        ws = words(phrase(text, dur=0.2, gap=0.05))
-        plan, _, _ = decide(self, ws, total=5.0, max_chars=40, lang="en")
-        self.assertEqual([t for _, _, t in plan[0]["ev"]], ["We send the report to the client", "every week of the year."])
-        plan, _, _ = decide(self, ws, total=5.0, max_chars=40, lang="pt")  # Portuguese short words: "the" is not one
-        self.assertEqual([t for _, _, t in plan[0]["ev"]], ["We send the report to the", "client every week of the year."])
 
 
 class Language(unittest.TestCase):

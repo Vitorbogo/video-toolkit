@@ -18,7 +18,9 @@ edit.json (optional; times in seconds in the original recording). The skill's ke
 replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "cut":  [[a, b, "note"]]  removes the whole words inside the range (warning if it catches none)
   "keep": [[a, b]]          keeps the words in the range (wins over the automatic cuts)
-  "replace": {"chat GPT": "ChatGPT"}  applied to each caption's text (keys may have more than one word)
+  "replace": {"chat GPT": "ChatGPT"}  applied to each caption's text (keys may have more than one word or end in
+                            punctuation; matched whole, never split across captions; all keys in one pass,
+                            longest first, so a key never matches another key's output: src/vtk/caption_text.py)
   "trim": [[a, b, "note"]]  removes the raw range, with or without words (warning if it cuts part of a kept word)
   "zoom": [[t, z]]          "z" on the piece that contains time t (max 1.2; z <= 1 removes the zoom)
   "blur": [[t0, t1, x, y, w, h, "note"]]  blur box; x/y/w/h in pixels of the original recording
@@ -46,10 +48,11 @@ Automatic zoom is optional and OFF: use --zoom only when the jump cuts feel abru
 plan.json: [{"s", "e", "ev": [[x0, x1, "text"]], "wt": [[start of each word]], "z"?, "blur"?: [[t0, t1, x, y, w, h]],
 "j"?: [lead, area]}]; s/e on the frame, ev and blur relative to s. "j" = J-cut into this piece (render.py).
 """
-import argparse, json, math, os, re, shutil, sys
+import argparse, json, math, os, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+from vtk import caption_text
 from vtk import engine as ev
 from vtk import jcut
 from vtk import lang as lng
@@ -59,7 +62,6 @@ PRE_ROLL = 0.10   # same as the skill's PRE_ROLL: a piece never opens less than 
 TAIL = 0.03       # slack after a word (the skill's, when there is no audio measurement)
 MIN_GAP = 0.12    # a cut shorter than this is a pointless jump cut (same limit as the skill)
 MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
-MIN_CAP = 1.0     # a caption stays at least this long on screen, if there is room
 MAX_ZOOM = 1.2
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
 
@@ -165,64 +167,6 @@ def removals(words, reason, spans, total, trims=()):
     return out
 
 
-def caption_text(ws, rep):
-    t = ev.apply_replace(" ".join(w[2] for w in ws), rep)
-    return re.sub(r"([,;:])\1+", r"\1", t)  # "ocupação" -> "ocupação," when Parakeet already added the comma
-
-
-def split_lines(ws, max_chars, rep, lp):
-    """Sentence -> pieces of up to max_chars: as few as possible, balanced (no orphan word). Avoids breaking after a
-    short word (lp["short_words"]), prefers after a comma or before "and", "but"... (lp["break_before"]); never
-    breaks inside a replace key ("chat GPT")."""
-    raw, pos = "", []
-    for w in ws:
-        pos.append(len(raw) + bool(raw)); raw += " " * bool(raw) + w[2]
-    glued = set()
-    for a in rep:
-        for m in ev.key_pattern(a).finditer(raw):
-            glued |= set([k for k, p in enumerate(pos) if p < m.end() and p + len(ws[k][2]) > m.start()][:-1])
-    penalty = max_chars ** 2 / 12
-    best = [(0, 0, 0.0, None)] + [None] * len(ws)  # (pieces too long, pieces, cost, start)
-    for j in range(1, len(ws) + 1):
-        if j < len(ws) and j - 1 in glued: continue
-        for i in range(j):
-            if best[i] is None: continue
-            n = len(caption_text(ws[i:j], rep))
-            c = n * n
-            if j < len(ws):
-                last = ws[j - 1][2]
-                c += (penalty * (ev.clean(last) in lp["short_words"]) - penalty * (last[-1:] in ",;:")
-                      - penalty / 2 * (ev.clean(ws[j][2]) in lp["break_before"]))
-            cand = (best[i][0] + (n > max_chars and j - i > 1), best[i][1] + 1, best[i][2] + c, i)
-            if best[j] is None or cand[:3] < best[j][:3]: best[j] = cand
-    out, j = [], len(ws)
-    while j: out.insert(0, ws[best[j][3]:j]); j = best[j][3]
-    return out
-
-
-def captions(ws, d, max_chars, rep, lp):
-    """Kept words [(t0, t1, word)] in the time of the cut video (d = duration) -> [[t0, t1, text, starts]],
-    with starts = start of each word of the caption (plan.json's "wt", to highlight the spoken word).
-    Breaks at sentences, in balanced pieces; each caption stays at least 1 s on screen, stretching up to the next;
-    if even that doesn't reach 1 s, it joins a neighbour when that fits in max_chars."""
-    groups, cur = [], []
-    for w in ws:
-        cur.append(w)
-        if w[2][-1:] in ".?!": groups += split_lines(cur, max_chars, rep, lp); cur = []
-    if cur: groups += split_lines(cur, max_chars, rep, lp)
-    k = 0
-    while k < len(groups):
-        g = groups[k]
-        if (groups[k + 1][0][0] if k + 1 < len(groups) else d) - g[0][0] < MIN_CAP:  # not 1 s even stretched
-            if k and g[0][0] - groups[k - 1][-1][1] < 1.0 and len(caption_text(groups[k - 1] + g, rep)) <= max_chars:
-                groups[k - 1:k + 1] = [groups[k - 1] + g]; k -= 1; continue
-            if k + 1 < len(groups) and groups[k + 1][0][0] - g[-1][1] < 1.0 and len(caption_text(g + groups[k + 1], rep)) <= max_chars:
-                groups[k:k + 2] = [g + groups[k + 1]]; continue
-        k += 1
-    return [[g[0][0], max(g[-1][1], min(g[0][0] + MIN_CAP, groups[k + 1][0][0] if k + 1 < len(groups) else d)),
-             caption_text(g, rep), [w[0] for w in g]] for k, g in enumerate(groups)]
-
-
 def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(), max_chars=60, zoom=0,
            warnings=None, *, lang, mouth=None, jcuts=None):
     """Returns (plan, removed, possible_retakes). Times of 'removed' and 'possible_retakes' in the original recording.
@@ -277,7 +221,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         s, e = spans[j]
         out.append((off[j] + max(0.0, w["start"] - s), off[j] + min(w["end"], e) - s, t))
     plan = [{"s": s, "e": e, "ev": [], "wt": []} for s, e in spans]
-    for t0, t1, t, starts in captions(out, off[-1], max_chars, rep, lang_preset):
+    for t0, t1, t, starts in caption_text.events(out, off[-1], max_chars, rep, lang_preset):
         for c, o in zip(plan, off):
             d = round(c["e"] - c["s"], 6)
             a, b = round(max(0.0, t0 - o), 3), min(round(t1 - o, 3), d)
@@ -427,7 +371,7 @@ def main():
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")
           + (f", with {os.path.relpath(ep, ROOT)}" if edit else ", without edit.json") + ".")
     print("Review cuts and captions with the author before rendering; then write meta.json (publish-video skill).")
-    for w in warnings + ev.WARNINGS: print("  warning:", w)
+    for w in warnings: print("  warning:", w)
 
 
 if __name__ == "__main__":

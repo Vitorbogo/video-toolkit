@@ -70,10 +70,8 @@ class Detect(unittest.TestCase):
         self.assertEqual(lang.detect("So I have a quick tip for you: when you write a prompt, give the model the context "
                                      "it needs, and it will give you a much better answer."), "en")
 
-    def test_curly_apostrophe_matches_engine(self):
-        from vtk import engine
-        self.assertEqual(engine.clean("Don’t,"), lang.clean("Don’t,"))
-        self.assertEqual(engine.clean("Don’t,"), "don't")
+    def test_clean_reads_curly_apostrophe_as_straight(self):
+        self.assertEqual(lang.clean("Don’t,"), "don't")
 
     def test_english_filler_um_does_not_count_as_portuguese(self):
         self.assertEqual(lang.detect("Um, so, um, the thing is, uh, I think it works and um, that is it."), "en")
