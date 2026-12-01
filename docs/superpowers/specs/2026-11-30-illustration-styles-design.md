@@ -181,9 +181,11 @@ Fluent Emoji for new illustrations stays a per-video download into the project's
 
 ### Generation support
 
-- Lucide: a pinned copy of the static SVG set (or a curated subset, builder's call) under
-  `assets/illustration/lucide/`, both license notices in `THIRD_PARTY_LICENSES.md`. The agent copies the icons a
-  video uses into its project's `assets/`.
+- Lucide: the pinned `lucide-static` package, downloaded with `npm pack` on first use into `.cache/` (gitignored),
+  keeping `icons/*.svg`, `tags.json` and `LICENSE`; both license notices in `THIRD_PARTY_LICENSES.md`.
+  `illustration.py icons find <word>` searches names and Lucide's tags; `icons add --name <name> <icon>...` copies
+  them into the video's `illustration/assets/`. (First built as ~2,360 committed SVGs; moved out of git in review:
+  noisy diffs, and every Lucide upgrade would touch thousands of files.)
 - GSAP: the exact jsDelivr URL above; a test asserts it matches HyperFrames' bundled version. The skill's gotcha
   "without internet, download gsap" goes away.
 - `guard.py`: block `hyperframes snapshot --describe`, with a test.
@@ -238,6 +240,5 @@ Fluent Emoji for new illustrations stays a per-video download into the project's
 ## Left to the builder
 
 - Exact example content of each new style (generic, in English, no made-up data presented as real).
-- Lucide: whole static set or a curated subset.
 - How the opt-in lint check is invoked (pytest marker or an `illustration.py check` subcommand).
 - Whether the existing `videos/grilling/illustration/` gets a `style.json` retroactively (local only, not in git).

@@ -55,12 +55,12 @@ SOFTWARE.
 
 ## Lucide — Lucide Icons and Contributors
 
-- Source: https://lucide.dev, npm package `lucide-static` version 1.73.0 (`npm pack`, only `icons/*.svg` and
-  `LICENSE` copied)
+- Source: https://lucide.dev, npm package `lucide-static` version 1.73.0 (`npm pack`, only `icons/*.svg`,
+  `tags.json` and `LICENSE` kept)
 - License: ISC; the icons derived from Feather (listed in the notice below) are also MIT, Copyright (c) 2013-present
   Cole Bemis
-- Vendored in `assets/illustration/lucide/` (`icons/`, `LICENSE`, `VERSION`); the `flat-icons` example's icons are
-  copies in `presets/illustration/styles/flat-icons/assets/` and inlined in its `example.html`. Illustrations copy the
+- Not in git: `src/vtk/lucide.py` downloads it on first use into `.cache/lucide-static-1.73.0/` (gitignored). The
+  `flat-icons` example's four icons are inlined in its `example.html`. Illustrations copy the
   icons they use into `videos/<name>/illustration/assets/` (not committed). The package's `LICENSE`, verbatim:
 
 ```

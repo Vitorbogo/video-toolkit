@@ -52,13 +52,16 @@ matters is `--accent`, arrows are `--muted`.
 
 ## Assets
 
-- Lucide (ISC; the Feather-derived icons also MIT), the whole static set at a pinned version, in
-  `assets/illustration/lucide/icons/` (`VERSION` and `LICENSE` beside it; notices in `THIRD_PARTY_LICENSES.md`).
-- Pick an icon by name: `ls assets/illustration/lucide/icons | grep <word>` (e.g. `grep clock`, `grep user`).
-  Try a synonym if nothing matches; preview one by reading its `.svg` (it is a few lines of paths).
-- Copy the chosen `.svg` files into the video's `illustration/assets/` (as the example's are in this style's
-  `assets/`), then inline each one's markup in `index.html` so `color` reaches it. A plain `<img>` of the file
-  can't take brand colors.
+- Lucide (ISC; the Feather-derived icons also MIT; notices in `THIRD_PARTY_LICENSES.md`), the whole static set
+  at a pinned version. Not in git: the first `icons` command downloads it once with `npm` (needs internet that
+  once) into `.cache/`; offline after that.
+- Find an icon: `python3 src/vtk/illustration.py icons find <word>...`, which matches icon names and Lucide's own
+  tags (synonyms): `find time` gives `timer`, `clock`, `hourglass`… Exact name first, then names containing the
+  word, then tags. Preview one by reading its `.svg` (a few lines of paths).
+- Add them to the video: `python3 src/vtk/illustration.py icons add --name <name> <icon>...` copies each `.svg`
+  into `videos/<name>/illustration/assets/` (after `init`; an unknown name copies nothing and lists close ones).
+  Then inline each one's markup in `index.html` so `color` reaches it. A plain `<img>` of the file can't take
+  brand colors.
 
 ## Gotchas
 
@@ -70,5 +73,3 @@ matters is `--accent`, arrows are `--muted`.
 - In `tile`, check the contrast of the key tile: the icon is `--ground` on `--accent`. If the author's accent is
   dark, put the icon in `--ink` instead.
 - Arrows stay `--muted`; the accent is for the one key icon or tile only, so it keeps meaning "this one".
-- Use only the brand variables and the `brand-title` / `brand-text` families; derive shades with
-  `color-mix(in srgb, ...)`. Colors go through CSS, never `fill=`/`stroke=` attributes with a color value.

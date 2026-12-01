@@ -2,9 +2,12 @@
 
   python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
   python3 src/vtk/illustration.py previews [--out <repo>/work/previews]
+  python3 src/vtk/illustration.py icons find <word>...
+  python3 src/vtk/illustration.py icons add --name N <icon>...
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
-style x variant in the author's brand, one contact sheet each) renders them for review.
+style x variant in the author's brand, one contact sheet each) renders them for review; `icons` finds
+Lucide icons by name or tag and copies them into a video's illustration/assets/ (flat-icons style).
 """
 import argparse, datetime, json, os, re, shutil, subprocess, sys
 
@@ -12,12 +15,14 @@ import argparse, datetime, json, os, re, shutil, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, preset  # noqa: E402
+from vtk import brand as brand_mod, lucide, preset  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
 BOARDS = {"white": "#FFFFFF", "black": "#161616"}
 INKS = {"light": "#1A1A1A", "dark": "#F5F5F5"}
+ROOT_TAG = re.compile(r'<[^>]*(?<![\w-])id="root"[^>]*>')
+TIMED_TAG = re.compile(r'<[^>]*(?<![\w-])data-duration="[^"]*"[^>]*>')
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
 
 
@@ -80,32 +85,44 @@ def example_duration(style):
     """data-duration of the #root in the style's example.html."""
     with open(os.path.join(ROOT, STYLES_DIR, style, "example.html"), encoding="utf-8") as f:
         html = f.read()
-    m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
-    dm = re.search(r'data-duration="([^"]*)"', m.group(0)) if m else None
-    if not dm:
-        raise SystemExit(f"{style}/example.html: #root has no data-duration")
-    return float(dm.group(1))
+    m = ROOT_TAG.search(html)
+    duration = _num_attr(m.group(0), "data-duration") if m else None
+    if duration is None:
+        raise SystemExit(f"illustration: {style}/example.html: #root has no data-duration")
+    return duration
+
+
+
+def _num_attr(tag, name):
+    """The numeric value of attribute `name` in an HTML tag, or None (missing or not a number)."""
+    m = re.search(rf'(?<![\w-]){name}="([^"]*)"', tag)
+    try:
+        return float(m.group(1)) if m else None
+    except ValueError:
+        return None
 
 
 def _rewrite(html, variant, duration):
-    m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
+    """The example with #root's variant and duration set; full-length clips (start 0, the root's duration) follow."""
+    m = ROOT_TAG.search(html)
     if not m:
-        raise SystemExit("example.html has no #root")
-    tag = m.group(0)
-    dm = re.search(r'data-duration="([^"]*)"', tag)
-    orig = float(dm.group(1)) if dm else None
-    new = f"{duration:g}"
+        raise SystemExit("illustration: example.html has no #root")
+    orig = _num_attr(m.group(0), "data-duration")
+    if orig is None:
+        raise SystemExit("illustration: example.html: #root has no data-duration")
+    new = f'data-duration="{duration:g}"'
 
-    def fix_dur(mm):
-        try:
-            return f'data-duration="{new}"' if float(mm.group(1)) == orig else mm.group(0)
-        except ValueError:
-            return mm.group(0)
+    def fix(tm):
+        tag = tm.group(0)
+        is_root = tm.start() == m.start()
+        full = _num_attr(tag, "data-duration") == orig and (is_root or _num_attr(tag, "data-start") == 0)
+        if full:
+            tag = re.sub(r'(?<![\w-])data-duration="[^"]*"', new, tag)
+        if is_root:
+            tag = re.sub(r'(?<![\w-])data-variant="[^"]*"', f'data-variant="{variant}"', tag)
+        return tag
 
-    html = re.sub(r'data-duration="([^"]*)"', fix_dur, html)
-    m = re.search(r'<[^>]*\bid="root"[^>]*>', html)
-    tag = re.sub(r'data-variant="[^"]*"', f'data-variant="{variant}"', m.group(0))
-    return html[:m.start()] + tag + html[m.end():]
+    return TIMED_TAG.sub(fix, html)
 
 
 def scaffold(project, style, variant, duration, brand, ground, force=False):
@@ -228,7 +245,26 @@ def main(argv=None):
     i.add_argument("--force", action="store_true")
     pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
     pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
+    ic = sub.add_parser("icons", help="Lucide icons for flat-icons: find by name or tag, add to a video")
+    isub = ic.add_subparsers(dest="icons_cmd", required=True)
+    f = isub.add_parser("find", help="icon names matching any word (name or Lucide tag)")
+    f.add_argument("words", nargs="+")
+    ad = isub.add_parser("add", help="copy icons into videos/<name>/illustration/assets/")
+    ad.add_argument("--name", required=True)
+    ad.add_argument("icons", nargs="+")
     a = ap.parse_args(argv)
+    if a.cmd == "icons":
+        if a.icons_cmd == "find":
+            for n in lucide.find(a.words):
+                print(n)
+            return
+        check_name(a.name)
+        project = os.path.join(ROOT, "videos", a.name, "illustration")
+        if not os.path.isdir(project):
+            raise SystemExit(f"illustration: {project} doesn't exist; run `init` first")
+        for p in lucide.add(a.icons, os.path.join(project, "assets")):
+            print(p)
+        return
     if a.cmd == "previews":
         ground = brand_mod.ground_from_preset(preset.load(os.path.join(ROOT, "presets", "tiktok-vertical.json")))
         for p in previews(a.out, brand_mod.load(), ground):

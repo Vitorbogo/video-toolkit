@@ -54,7 +54,8 @@ class Init(unittest.TestCase):
         with open(os.path.join(sd, "example.html"), "w") as f:
             f.write('<div id="root" data-variant="default" data-start="0" data-duration="19.2">'
                     '<div class="clip" data-start="0" data-duration="19.2"></div>'
-                    '<div class="clip" data-start="2" data-duration="3"></div></div>')
+                    '<div class="clip" data-start="2" data-duration="3"></div>'
+                    '<div class="clip" data-duration="19.2" data-start="4"></div></div>')
         old = illustration.ROOT
         illustration.ROOT = root
         self.addCleanup(lambda: setattr(illustration, "ROOT", old))
@@ -62,7 +63,8 @@ class Init(unittest.TestCase):
         html = read(os.path.join(self.project(), "index.html"))
         self.assertEqual(html.count('data-duration="10"'), 2)
         self.assertEqual(html.count('data-duration="3"'), 1)
-        self.assertNotIn("19.2", html)
+        # a clip that starts later is not full-length, even with the root's duration: it keeps its own
+        self.assertIn('data-duration="19.2" data-start="4"', html)
 
     def test_unknown_variant(self):
         with self.assertRaises(SystemExit) as c:
