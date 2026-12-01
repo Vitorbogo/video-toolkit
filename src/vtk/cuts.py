@@ -11,7 +11,8 @@ videos/<name>/edit-plan.md (every removal, rebuilt from the final pieces, with i
 an existing plan.json without --force; with --force the previous one is kept in plan.json.bak.
 
 Spoken language (pt, en): "lang" in edit.json > "lang" in transcript.json > detected from the transcript
-words (src/vtk/lang.py). It picks presets/fillers-<lang>.json: fillers, crutch words and caption line breaks.
+words (src/vtk/lang.py). It picks presets/fillers-<lang>.json: fillers, crutch words, retake cues and caption line
+breaks.
 
 edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,
 replace, extra_fillers...) and ours (trim, zoom, blur, lang):
@@ -22,6 +23,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "zoom": [[t, z]]          "z" on the piece that contains time t (max 1.2; z <= 1 removes the zoom)
   "blur": [[t0, t1, x, y, w, h, "note"]]  blur box; x/y/w/h in pixels of the original recording
   "lang": "en"              spoken language, when detection gets it wrong or can't tell
+  "soft_retake_cues": ["refazendo"]  a retake cue the preset lacks (cuts only when the restart is confirmed;
+                            "retake_cues" cut even without one). See engine.cue_retakes
   "intro": 6.2              the video opens at this time, raw (an opening without speech the engine would drop,
                             e.g. the author sitting down); only moves the first piece's start earlier
   "outro": 65.6             the video ends at this time, raw (speech the transcript missed, a closing beat);
@@ -34,7 +37,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             against its craft rules (silent gap, mouth closed, enough footage): shortened or skipped
                             with a warning. Joins that could take one are listed in edit-plan.md with that choice.
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
-fix goes in "replace"). The language's fillers (presets/fillers-<lang>.json) always apply; edit.json's add to them.
+fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
+edit.json's add to them.
 Automatic zoom is optional and OFF: use --zoom only when the jump cuts feel abrupt. With it, the skill's rule
 (alternate zoom/no zoom at cuts of 1 s or more, or after 4 s on the same framing) sets "z" on the pieces; edit.json's
 "zoom" goes on top.
@@ -223,13 +227,16 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
            warnings=None, *, lang, mouth=None, jcuts=None):
     """Returns (plan, removed, possible_retakes). Times of 'removed' and 'possible_retakes' in the original recording.
     zoom > 1 turns on the skill's zoom suggestion (camera only, in render.py); 0 leaves every piece unzoomed.
-    lang = spoken language (main() resolves it): its preset's 'fillers' and 'extra_fillers' are merged with edit.json's;
+    lang = spoken language (main() resolves it): its preset's 'fillers', 'extra_fillers', 'retake_cues' and
+    'soft_retake_cues' are merged with edit.json's;
     the skill's other keys go straight to it. 'warnings' (list) gets what needs review.
     mouth = jcut.mouth_meter(...) (None: not measured, camera J-cuts refused); 'jcuts' (dict) gets "applied"
     [(join, V, area, note)] and "candidates" [(join, time, max V)] for edit-plan.md."""
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
-    spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]] for k in ("fillers", "extra_fillers")}}
+    spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
+                       for k in ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")},
+            "short_words": lang_preset["short_words"]}
     for it in spec.get("cut", []):
         if not any(inside(w, float(it[0]), float(it[1])) for w in words):
             warnings.append(f"cut {it[0]}-{it[1]} catches no whole word (range without words: use \"trim\")")

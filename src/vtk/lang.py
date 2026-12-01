@@ -3,6 +3,8 @@
 Each supported language has presets/fillers-<lang>.json (two-letter code) with:
   "fillers"         pure hesitations, always cut by src/vtk/engine.py
   "extra_fillers"   crutch words, cut only next to a comma (single words: the engine cuts phrases anywhere)
+  "retake_cues"     phrases that only mean "start over": the engine cuts them and the take they throw away
+  "soft_retake_cues" phrases that are also ordinary speech ("pera aí"): a retake only when a restart follows
   "short_words"     a caption line should not end on these (articles, prepositions...)
   "break_before"    conjunctions: breaking a caption line before them reads naturally
   "function_words"  common words of the language, for detect()
@@ -41,6 +43,7 @@ def load(code):
         p = json.load(f)
     lower = lambda k: [w.lower() for w in p.get(k, [])]
     return {"lang": code, "fillers": lower("fillers"), "extra_fillers": lower("extra_fillers"),
+            "retake_cues": lower("retake_cues"), "soft_retake_cues": lower("soft_retake_cues"),
             "short_words": frozenset(lower("short_words")), "break_before": frozenset(lower("break_before")),
             "function_words": frozenset(lower("function_words")), "pointing_words": frozenset(lower("pointing_words"))}
 
