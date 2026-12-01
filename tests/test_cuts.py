@@ -343,6 +343,25 @@ class Decide(unittest.TestCase):
         decide(self, ws, {"pause": [[2.0, 1.0]]}, total=6.0, db=db, floor=-120.0, warnings=w)
         self.assertTrue(any(x.startswith("pause at") and "refused" in x for x in w), w)
 
+    def test_speech_level_and_voice_ends_once_on_one_word_set(self):
+        # plan_spans, the J/L-cut context and stray() all read the same speech level and voice ends, measured once
+        # on the words marked to stay (not the set exclude/finish leave after each pass)
+        from vtk import engine
+        ws = words(phrase("Primeira frase bem longa aqui.", 0.0) + phrase("Segunda e.", 2.5)
+                   + phrase("Terceira frase longa aqui hoje.", 4.5))
+        db = room([(0.0, 1.9, None), (2.5, 3.2, None), (3.4, 3.55, -32.0), (4.5, 6.5, None)], n=700)
+        calls = {"speech_level": [], "voice_ends": []}
+        real = {k: getattr(engine, k) for k in calls}
+        def spy(k):
+            return lambda *a, **kw: (calls[k].append(list(a[2] if k == "speech_level" else a[1])), real[k](*a, **kw))[1]
+        with mock.patch.object(engine, "speech_level", spy("speech_level")), \
+                mock.patch.object(engine, "voice_ends", spy("voice_ends")):
+            decide(self, ws, {"cut": [[2.5, 3.2]]}, total=7.0, db=db, floor=-120.0, sounds=[], held=[],
+                   jcuts={}, warnings=[])
+        self.assertEqual(len(calls["speech_level"]), 1, calls["speech_level"])
+        self.assertEqual(len(calls["voice_ends"]), 1)
+        self.assertEqual(calls["speech_level"][0], calls["voice_ends"][0])
+
     def test_the_l_cut_measures_from_the_voice_end(self):
         # V (voice over the next picture) counts from where the voice fades, not from Parakeet's early word end
         ws = words(phrase("Primeira frase bem longa aqui hoje sim.", 0.0) + phrase("Segunda frase longa aqui.", 5.0))

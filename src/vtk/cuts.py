@@ -293,6 +293,10 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         for i, w in enumerate(words):
             if inside(w, float(it[0]), float(it[1])): reason[i] = reason[i] or "trim: " + (it[2] if len(it) > 2 else "by hand")
     marked = list(reason)
+    # one speech level and one set of voice ends for the whole decision, on the words marked to stay: plan_spans
+    # (every pass), the J/L-cut context and stray() read the same ones
+    speech = ev.speech_level(db, words, marked) if db else None
+    vends = ev.voice_ends(words, marked, list(db), floor, total, speech)
     asked = pauses.requested(words, reason, spec.get("pause", []), fps, spec.get("trim", []), warnings)
     holds = {p: v[0] for p, v in asked.items()}
 
@@ -300,7 +304,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         reason[:] = marked
         log, w = [], []
         spans, _ = ev.plan_spans(words, reason, spec, total, fps, list(db), floor, list(blacks), list(scenes),
-                                 holds, log)
+                                 holds, log, ends=vends, speech=speech)
         spans = exclude(words, reason, spans, fps)
         spans = trim(words, reason, spans, spec.get("trim", []), fps, w)
         return finish(words, reason, spans, fps, total, w), dict(log), w
@@ -333,7 +337,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         t = min(fr(float(spec["outro"]), fps), fr(total, fps, math.floor))
         if t > spans[-1][1]: spans[-1] = (spans[-1][0], round(t, 6))
         else: warnings.append(f"outro {t:.2f} s is not after the last piece ({spans[-1][1]:.2f} s): ignored")
-    if sounds is not None: sounds += pauses.stray(words, reason, spans, list(db), floor, total)
+    if sounds is not None: sounds += pauses.stray(words, reason, spans, list(db), floor, total, vends, speech)
     removed = removals(words, reason, spans, total, spec.get("trim", []), fps)
     first = {w["start"]: i for i, w in reversed(list(enumerate(words)))}
     maybe = [m for m in maybe if not all(reason[first[m[0]]:first[m[0]] + len(m[1].split())])]
@@ -373,7 +377,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         c.pop("z", None)
         if z > 1: c["z"] = round(min(MAX_ZOOM, z), 3)
     # the split edits measure V to the voice's end (engine.voice_ends), not to the transcriber's early word end
-    ends = ev.voice_ends(words, marked, list(db), floor, total) if db else [w["end"] for w in words]
+    ends = vends if db else [w["end"] for w in words]
     ctx = {"kept": [(w["start"], x) for w, x, r in zip(words, ends, reason) if r is None], "scenes": list(scenes),
            "pointing": lang_preset["pointing_words"]}
     # a join asked for both a J-cut and an L-cut takes neither (one transition per join, no craft rule picks one)

@@ -95,9 +95,9 @@ class Hesitation(unittest.TestCase):
     def test_a_hold_the_engine_refuses_is_not_reported_as_kept(self):
         real = cuts.ev.plan_spans
 
-        def refusing(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None):
+        def refusing(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None, **kw):
             hold_log.extend((p, "refused for the test") for p in holds or {})
-            return real(words, reason, spec, total, fps, db, floor, blacks, scenes, {}, [])
+            return real(words, reason, spec, total, fps, db, floor, blacks, scenes, {}, [], **kw)
         held, w = [], []
         with mock.patch.object(cuts.ev, "plan_spans", refusing):
             plan, _, _ = decide(self, hesitant(), total=12.0, held=held, warnings=w)

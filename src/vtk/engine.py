@@ -208,7 +208,7 @@ def spoken(db, speech, a, b):
     return (runs[0][0] * WIN, min(k1, runs[-1][1]) * WIN) if runs else None
 
 
-def voice_ends(words, reason, db, floor, total):
+def voice_ends(words, reason, db, floor, total, speech=None):
     """Where each word's voice ends: the transcriber's end pushed out to the first QUIET_RUN whose mean level is under
     the speech level - FADE_DB (or the noise floor + 6 dB, whichever is higher), up to FADE_CAP; never closer than
     PRE_ROLL to the next kept word's start, nor into a removed word. Without audio, or when the voice doesn't fade
@@ -216,7 +216,7 @@ def voice_ends(words, reason, db, floor, total):
     Craft rule: a piece ends after the voice fades, not at the transcriber's word end. Parakeet's word end is early
     on a drawn or final vowel: cut there (plus the style's beat) the vowel is chopped (teste: "é que(eee) | a base",
     the voice 0.48 s past the word end; the last "organizado."; teste2 "Polônia.", 0.3 s)."""
-    speech = speech_level(db, words, reason) if db else None
+    if speech is None and db: speech = speech_level(db, words, reason)
     th = floor + 6 if speech is None else max(floor + 6, speech - FADE_DB)
     run = int(round(QUIET_RUN / WIN))
     out = []
@@ -390,14 +390,16 @@ def mark(words, spec):
     return reason, maybe
 
 
-def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None):
+def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None, ends=None,
+               speech=None):
     """Source-time spans to keep, and a log of every removal with its reason.
     holds = {index of the kept word before a pause: seconds of that pause to keep, heard from word end to word start
     (math.inf: all of it)}: a pause the style would shrink keeps that much instead (a hesitation inside a sentence,
     a pause the author holds). A hold over removed words, or over a sound at speech level (spoken(): a word the
     transcript missed), is refused (they would be heard); the pause's own sound (a breath, the room) stays, as in the
     take. hold_log (list) gets (index, seconds kept) or (index, why refused) for each
-    hold the style would cut."""
+    hold the style would cut. ends/speech: voice_ends() and speech_level() already measured (cuts.decide measures them
+    once, on the words marked to stay); left out, measured here on reason."""
     holds = holds or {}
     hold_log = [] if hold_log is None else hold_log
     st = PRESETS.get(spec.get("style", "youtube"), PRESETS["youtube"])
@@ -414,8 +416,8 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
     def card_in(a, b):
         return any(bs < b and be > a for bs, be in blacks) or any(a < t < b for t in scenes)
 
-    ends = voice_ends(words, reason, db, floor, total)
-    speech = speech_level(db, words, reason) if db else None
+    if speech is None and db: speech = speech_level(db, words, reason)
+    if ends is None: ends = voice_ends(words, reason, db, floor, total, speech)
 
     def word_end(i):  # the transcriber's end, pushed out to where the voice fades
         return ends[i]

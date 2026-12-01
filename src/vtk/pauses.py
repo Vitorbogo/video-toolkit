@@ -98,14 +98,15 @@ def requested(words, reason, items, fps, trims=(), warnings=None):
     return out
 
 
-def stray(words, reason, spans, db, floor, total):
+def stray(words, reason, spans, db, floor, total, ends=None, speech=None):
     """Sounds at speech level heard in the kept pauses: [(start, end, peak dB, speech dB, word before, word after)],
     recording time. A pause is the gap between two consecutive kept words of at least STRAY_GAP, from where the first
     word's voice fades (engine.voice_ends: its own drawn tail is no stray sound) to the next word's pre-roll; only
-    its parts inside the pieces count (what the style's cut or a trim removed is not heard)."""
+    its parts inside the pieces count (what the style's cut or a trim removed is not heard). ends/speech: as
+    engine.plan_spans (cuts.decide passes the ones it measured once); left out, measured on reason."""
     if not db: return []
-    speech = ev.speech_level(db, words, reason)
-    ends = ev.voice_ends(words, reason, db, floor, total)
+    if speech is None: speech = ev.speech_level(db, words, reason)
+    if ends is None: ends = ev.voice_ends(words, reason, db, floor, total, speech)
     out = []
     for p in range(len(words) - 1):
         q = p + 1
