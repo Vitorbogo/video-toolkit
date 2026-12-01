@@ -43,9 +43,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset
-from vtk import captions, engine, jcut, transitions
+from vtk import captions, jcut, transitions
 
-EYE_LINE = engine.EYE_LINE  # same eye line as engine.py: zoom grows from it
+EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 4  # changes when the way of rendering changes: forces the clips to be redone
