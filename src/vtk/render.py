@@ -11,9 +11,9 @@ plus sound.wav). Then: vtk/postaudio.py --in <out>/final.mov.
 
 Sound and picture are built apart. The plan's segments are the sound timeline: sound.wav is each segment's audio,
 exactly round((e - s) * fps) frames long, with a short fade at each end, joined. The picture timeline has the same
-total length; it is one clip per segment unless a segment has a J-cut ("j": [lead, area], src/vtk/jcut.py): then
-the camera and/or slide switch to that segment `lead` seconds after its sound starts, and the clips are cut at those
-picture edit points. Captions follow the sound (sliced from the sound timeline into each clip). Frame grid: every
+total length; it is one clip per segment unless a segment has a J-cut or an L-cut ("j": [lead, area],
+src/vtk/jcut.py): then the camera and/or slide switch to that segment `lead` seconds after its sound starts (before
+it, for an L-cut's negative lead), and the clips are cut at those picture edit points. Captions follow the sound (sliced from the sound timeline into each clip). Frame grid: every
 clip and every sound piece is a whole number of frames, so nothing drifts at the joins.
 
 Resumes where it stopped: each clip has a cNN.json with the hash of everything that affects it (segment, preset
@@ -28,7 +28,7 @@ cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.s
 still checked). Panel shorter than the video: freezes on the last frame.
 
 Blur (optional): "blur": [[t0, t1, x, y, w, h], ...] in the segment blurs the x/y/w/h box (pixels of the original
-recording) between t0 and t1 (seconds from the segment start, may go past its end: footage a J-cut borrows), before
+recording) between t0 and t1 (seconds from the segment start, may go past its end or before 0: footage a J-cut or an L-cut borrows), before
 cropping camera and slide.
 
 Before rendering, checks the recording (ffprobe): resolution equal to the preset's source.w/h (when present) and
@@ -43,7 +43,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset
-from vtk import captions, engine, jcut
+from vtk import captions, engine, jcut, transitions
 
 EYE_LINE = engine.EYE_LINE  # same eye line as engine.py: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
@@ -343,8 +343,9 @@ def main(argv=None):
             json.dump({"hash": h, "frames": nq, "z": z}, f)
         done += 1
         print("ok", n, "%.1fs" % (time.time() - t0) + (f" zoom {z:g}x" if z > 1 else ""), flush=True)
-    js = sum(1 for c in plan if c.get("j"))
-    print(done, "/", len(pics), "clips ready;", f"camera_filter={cf_mode}" + (f"; {js} J-cuts" if js else ""))
+    js = sum(1 for c in plan if transitions.lead(c) > 0); ls = sum(1 for c in plan if transitions.lead(c) < 0)
+    print(done, "/", len(pics), "clips ready;", f"camera_filter={cf_mode}" + (f"; {js} J-cuts" if js else "")
+          + (f"; {ls} L-cuts" if ls else ""))
     if done == len(pics):
         concat(a.out, len(pics))
         print("final:", os.path.join(a.out, "final.mov"))
