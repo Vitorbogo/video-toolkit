@@ -40,8 +40,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
                             end to word start, on the frame) instead of the style's beat. Length optional: the natural
                             pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
-                            words were removed inside it. Listed under "Pauses kept" in edit-plan.md. See
-                            src/vtk/pauses.py
+                            words were removed inside it, or kept whole over black frames or a shot change. Listed
+                            under "Pauses kept" in edit-plan.md. See src/vtk/pauses.py
   "lcut": [[t, 0.25, "both", "note"]]  L-cut at the join nearest t, the J-cut's mirror: the next piece's picture
                             comes in under the last 0.25 s of the previous piece's voice (V measured to its last word),
                             showing raw footage from before the next piece. Same form, defaults (area "both") and length

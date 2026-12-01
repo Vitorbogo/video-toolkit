@@ -395,6 +395,9 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
         if prev in holds:
             if between:
                 hold_log.append((prev, "words in the pause (" + " ".join(words[k]["w"] for k in between) + ")"))
+            elif holds[prev] >= gap - 1e-6 and card_in(words[prev]["end"], words[i]["start"]):
+                # kept whole it would skip the title-card and shot-change edges below: the style's cut handles them
+                hold_log.append((prev, "a title card, black frames or a shot change in the pause"))
             elif holds[prev] >= gap - 1e-6:
                 hold_log.append((prev, gap))
                 cur[1] = word_end(i)

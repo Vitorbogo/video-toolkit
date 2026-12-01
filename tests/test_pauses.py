@@ -105,6 +105,20 @@ class Hesitation(unittest.TestCase):
         self.assertEqual(len(plan), 3)
         self.assertTrue(any("4.20" in x and "refused for the test" in x for x in w), w)
 
+    def test_no_whole_pause_over_black_frames(self):
+        # kept whole, the pause would skip the engine's title-card edges: the black stays in the video
+        held, w = [], []
+        plan, _, _ = decide(self, hesitant(), total=12.0, held=held, warnings=w, blacks=[(4.5, 4.9)])
+        self.assertEqual(held, [])
+        self.assertFalse([c for c in plan if c["s"] < 4.9 and c["e"] > 4.5], plan)  # the black is cut, whole
+        self.assertTrue(any("4.20" in x and "black frames" in x for x in w), w)
+        held, w = [], []
+        ws = words(phrase("O que você faria?", 0.0) + phrase("Pensa um pouco nisso.", 2.5))
+        plan, _, _ = decide(self, ws, {"pause": [[2.0]]}, total=6.0, held=held, warnings=w, blacks=[(1.8, 2.2)])
+        self.assertEqual(held, [])
+        self.assertFalse([c for c in plan if c["s"] < 2.2 and c["e"] > 1.8], plan)
+        self.assertTrue(any("pause at 2.00 s refused" in x and "black frames" in x for x in w), w)
+
     def test_merging_runs_until_stable(self):
         # "E" | "eu" | "fui pra...": both hesitations leave short pieces
         ws = words(phrase("Bom dia.", 0.0) + [("E", 4.0, 4.2), ("eu", 5.2, 5.4)]
