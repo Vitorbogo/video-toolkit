@@ -1,5 +1,5 @@
-"""J-cut (src/vtk/jcut.py): picture timeline, captions following the sound, the craft rules that accept or refuse a
-join, cuts.py's "jcut" key, and a real render (if ffmpeg is available).
+"""J-cut and L-cut (src/vtk/jcut.py): picture timeline, captions following the sound, the craft rules that accept or
+refuse a join, cuts.py's "jcut" and "lcut" keys, and a real render (if ffmpeg is available).
 
     python3 -m unittest discover tests
 """
@@ -8,11 +8,11 @@ import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtk import cuts, jcut, render
+from vtk import cuts, jcut, render, sfx
 from test_cuts import words, phrase, invariants
 from test_render import dump, frames_and_samples
 
-CLOSED = lambda t0, t1: None              # mouth stays closed
+CLOSED = lambda t0, t1, last=False: None  # mouth stays closed
 OPENS_AT = lambda d: (lambda t0, t1: t0 + d)  # mouth opens d s after the cut
 
 
@@ -96,6 +96,11 @@ class Rules(unittest.TestCase):
     def test_next_piece_keeps_its_own_picture(self):
         plan = two(); plan[1]["e"] = 4.7  # 1.7 s long: only 0.2 s of lead, less than B's 0.3 s pre
         self.assertIsNone(jcut.check(plan, 0, SILENT, 30, "both", CLOSED)[0])
+        # B's own L-cut into the piece after it ends B's picture 1.2 s early: 1.8 s left, 0.3 s of lead
+        plan = two() + [{"s": 7.0, "e": 9.0, "ev": [], "j": [-1.2, "both"]}]
+        self.assertIsNone(jcut.check(plan, 0, SILENT, 30, "both", CLOSED)[0])
+        plan[2]["j"] = None
+        self.assertIsNotNone(jcut.check(plan, 0, SILENT, 30, "both", CLOSED)[0])
 
     def test_length_short_at_sentence_end_long_at_topic_change(self):
         self.assertEqual(jcut.choose(two(), 0, [(0.1, 0.5), (0.6, 1.8), (3.3, 3.7)])[:2], ("both", jcut.SHORT_V))
@@ -136,7 +141,7 @@ class Apply(unittest.TestCase):
     def test_long_wanted_but_mouth_opens_falls_back_to_short(self):
         plan, w = two(), []
         done = jcut.apply(plan, [[2.5]], SILENT, 30, OPENS_AT(0.8), w, kept=[(0.1, 0.2), (3.3, 3.7)])
-        self.assertAlmostEqual(done[0][1], jcut.SHORT_V, delta=1 / 60 + 1e-3); self.assertIn("too soon", done[0][3])
+        self.assertAlmostEqual(done[0][1], jcut.SHORT_V, delta=1 / 60 + 1e-3); self.assertIn("only", done[0][3])
 
     def test_refused_join_and_not_a_sentence_end_warn(self):
         plan, w = two(A_ev="Primeira ideia e"), []
@@ -146,6 +151,32 @@ class Apply(unittest.TestCase):
         plan, w = two(A_ev="Primeira ideia e"), []
         jcut.apply(plan, [[2.5]], SILENT, 30, CLOSED, w)
         self.assertNotIn("j", plan[1]); self.assertIn("does not end a sentence", w[0])
+
+    def test_caption_line_across_the_join_is_no_sentence_end(self):
+        # videos/teste: the line "E eu fui pra Ost." spans two pieces; A holds only "E" (its later words start past
+        # A's end), yet A's caption event carries the whole line
+        line = "E eu fui pra Ost."
+        A = {"s": 0.0, "e": 1.1, "ev": [[0.27, 1.1, line]], "wt": [[0.27, 1.3, 1.55, 1.8, 1.95]]}
+        B = {"s": 3.0, "e": 5.0, "ev": [[0.0, 1.1, line]], "wt": [[-0.83, 0.2, 0.45, 0.7, 0.85]]}
+        self.assertFalse(jcut.sentence_end(A)); self.assertTrue(jcut.sentence_end(B))
+        removed = [(1.1, 3.0, "silence", "")]
+        self.assertEqual(jcut.candidates([A, B], removed, 30, CLOSED), [])
+        self.assertEqual(jcut.candidates([A, B], removed, 30, CLOSED, kind=jcut.LCUT), [])
+        for kind in (jcut.JCUT, jcut.LCUT):
+            plan, w = [dict(A), dict(B)], []
+            self.assertEqual(jcut.apply(plan, [[2.0]], removed, 30, CLOSED, w, kind=kind), [])
+            self.assertNotIn("j", plan[1]); self.assertIn("does not end a sentence", w[0])
+
+    def test_sentence_end_is_the_last_word_spoken_in_the_piece(self):
+        piece = lambda text, wt: {"s": 0.0, "e": 2.0, "ev": [[0.1, 2.0, text]], "wt": [wt]}
+        # a caption merged across a sentence end, the piece stopping after "ideia."
+        self.assertTrue(jcut.sentence_end(piece("Primeira ideia. Agora", [0.1, 0.6, 2.5])))
+        self.assertFalse(jcut.sentence_end(piece("Primeira ideia e agora", [0.1, 0.6, 1.0, 2.5])))
+        # replace changed the word count and the line goes on past the piece: unsure, so no sentence end
+        self.assertFalse(jcut.sentence_end(piece("Primeira ideia. Agora mesmo", [0.1, 0.6, 2.5])))
+        # the whole line in the piece: its end is the piece's end, whatever replace did to the word count
+        self.assertTrue(jcut.sentence_end(piece("Primeira ideia.", [0.1, 0.6, 0.9])))
+        self.assertFalse(jcut.sentence_end({"s": 0.0, "e": 2.0, "ev": [[0.1, 2.0, "Sem wt."]]}))  # old plan
 
     def test_zoom_on_the_same_join_refuses_the_jcut(self):
         plan, w = two(), []
@@ -185,6 +216,13 @@ class Decide(unittest.TestCase):
         md = cuts.report(plan, [], [], 6.5, jcuts=jc)
         self.assertIn("## J-cut candidates", md); self.assertIn("sentence end", md)
 
+    def test_sentence_across_a_cut_is_no_candidate(self):
+        ws = words(phrase("Então eu fui", 0.0) + phrase("pra Ost ontem.", 3.5))
+        jc = {}
+        plan, _, _ = cuts.decide(ws, {}, 5.5, lang="pt", mouth=CLOSED, jcuts=jc)
+        self.assertEqual(len(plan), 2); self.assertEqual(plan[0]["ev"][-1][2], "Então eu fui pra Ost ontem.")
+        self.assertEqual((jc["candidates"], jc["l_candidates"]), ([], []))
+
     def test_zoom_at_the_join_refuses_the_jcut_in_edit_plan(self):
         jc, w = {}, []
         plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "zoom": [[4.0, 1.15]]}, 6.5, lang="pt", warnings=w,
@@ -205,6 +243,164 @@ class Decide(unittest.TestCase):
                                  mouth=CLOSED)
         invariants(self, plan)
         self.assertTrue(plan[0].get("blur"), plan[0])  # 2.3-2.6 is after piece 0's end, inside its borrowed footage
+
+
+def lplan(j=None):
+    """A = 0-3 s (last word ends 2.8), B = 4-7 s (first word 4.3): 1 s of silence removed between them."""
+    B = {"s": 4.0, "e": 7.0, "ev": [[0.3, 1.5, "Agora a segunda."]], "wt": [[0.3, 0.8, 1.1]]}
+    if j: B["j"] = j
+    return [{"s": 0.0, "e": 3.0, "ev": [[0.1, 2.8, "Primeira ideia."]], "wt": [[0.1, 1.2]]}, B]
+
+
+LKEPT = [(0.1, 1.0), (1.2, 2.8), (4.3, 4.7)]
+LSILENT = [(3.0, 4.0, "silence", "")]
+OPEN_UNTIL = lambda x: (lambda t0, t1, last=False: x if t0 < x else None)  # mouth last open until x
+
+
+class LCutPicture(unittest.TestCase):
+    def test_one_area_l_cut_splits_the_join_in_three(self):
+        p = jcut.picture(two([-0.5, "camera"]), [60, 60], 30)
+        self.assertEqual(p, [{"f0": 0, "n": 45, "cam": 0, "sl": 0}, {"f0": 45, "n": 15, "cam": 1, "sl": 0},
+                             {"f0": 60, "n": 60, "cam": 1, "sl": 1}])
+        F = [0, 60, 120]
+        self.assertEqual(jcut.source(two(), F, 1, 45, 30), 2.5)  # B's picture starts 0.5 s before its sound
+
+    def test_captions_follow_the_sound(self):
+        ev = jcut.caption_events(two([-0.5, "both"]), [60, 60], 30)
+        # clip 1 starts at 1.5 s: A's sentence still shows over B's picture, until A's sound ends
+        e1, _ = jcut.slice_captions(ev, 1.5, 4.0)
+        self.assertEqual(e1, [[0.0, 0.3, "Primeira ideia."], [0.8, 2.0, "Agora a segunda."]])
+        self.assertEqual([x[2] for x in jcut.slice_captions(ev, 0.0, 1.5)[0]], ["Primeira ideia."])
+
+
+class LCutRules(unittest.TestCase):
+    def check(self, plan=None, removed=LSILENT, area="both", mouth=CLOSED):
+        return jcut.check_l(plan or lplan(), 0, removed, 30, area, mouth, LKEPT)
+
+    def test_whole_gap_with_closed_mouth_passes(self):
+        v, why = self.check()
+        self.assertAlmostEqual(v, 0.8, delta=1 / 30)  # 1 s of gap, minus the 0.2 s A keeps after its last word
+        self.assertIn("gap", why)
+
+    def test_filler_retake_or_hand_cut_gap_is_refused(self):
+        for why in ("filler", "cut by hand", "retake", "repeat"):
+            v, msg = self.check(removed=[(3.0, 4.0, why, "x")])
+            self.assertIsNone(v, why); self.assertIn(why, msg)
+
+    def test_mouth_open_before_the_next_piece_caps_or_refuses(self):
+        v, why = self.check(mouth=OPEN_UNTIL(3.4))  # closed for the last 0.6 s of the gap
+        self.assertAlmostEqual(v, 0.4, delta=1 / 30); self.assertIn("mouth", why)
+        v, why = self.check(mouth=OPEN_UNTIL(3.7))  # only 0.3 s closed: 0.1 s of A's voice, too little
+        self.assertIsNone(v); self.assertIn("mouth", why)
+        v, why = self.check(mouth=OPEN_UNTIL(4.0))  # getting ready to speak right up to the cut
+        self.assertIsNone(v); self.assertIn("mouth", why)
+
+    def test_unmeasured_mouth_refuses_the_camera_not_the_slide(self):
+        self.assertIsNone(self.check(mouth=None)[0])
+        self.assertIsNone(self.check(area="camera", mouth=None)[0])
+        self.assertIsNotNone(self.check(area="slide", mouth=None)[0])
+
+    def test_piece_before_keeps_its_own_picture(self):
+        plan = lplan(); plan[0]["s"] = 1.2  # A 1.8 s long: 0.3 s of lead, only 0.1 s of A's voice
+        self.assertIsNone(self.check(plan)[0])
+        plan = [{"s": -2.0, "e": -1.5, "ev": []}] + lplan(); plan[1]["j"] = [1.2, "both"]  # A's own J-cut eats 1.2 s
+        self.assertIsNone(jcut.check_l(plan, 1, LSILENT, 30, "both", CLOSED, LKEPT)[0])
+
+
+class LCutApply(unittest.TestCase):
+    def test_writes_a_negative_lead_on_the_next_piece(self):
+        plan, w = lplan(), []
+        done = jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)
+        lead, area = plan[1]["j"]  # 0.25 s of A's voice + the 0.2 s A keeps after its last word, on the frame grid
+        self.assertEqual(area, "both"); self.assertLess(lead, 0)
+        self.assertLessEqual(abs(-lead - 0.45), 1 / 30 + 1e-6)
+        self.assertAlmostEqual(lead * 30, round(lead * 30), delta=1e-4)
+        self.assertAlmostEqual(done[0][1], jcut.SHORT_V, delta=1 / 30 + 1e-3); self.assertEqual(w, [])
+
+    def test_too_long_is_shortened(self):
+        plan, w = lplan(), []
+        jcut.apply(plan, [[3.5, 2.0, "slide"]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)
+        self.assertEqual(plan[1]["j"], [-1.0, "slide"]); self.assertIn("shortened", w[0])
+
+    def test_join_with_a_split_edit_or_zoom_or_no_sentence_end_is_refused(self):
+        plan, w = lplan(), []
+        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)  # a split edit already there
+        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT)
+        self.assertLess(plan[1]["j"][0], 0)
+        self.assertTrue(any("jcut" in x and "already has an L-cut" in x and "one transition per join" in x for x in w), w)
+        plan, w = lplan(), []; plan[1]["z"] = 1.15
+        self.assertEqual(jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT), [])
+        self.assertNotIn("j", plan[1]); self.assertIn("zoom", w[0])
+        plan, w = lplan(), []; plan[0]["ev"][0][2] = "Primeira ideia e"
+        jcut.apply(plan, [[3.5]], LSILENT, 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)
+        self.assertNotIn("j", plan[1]); self.assertIn("does not end a sentence", w[0])
+
+    def test_refused_gap_writes_the_reason(self):
+        plan, w = lplan(), []
+        jcut.apply(plan, [[3.5]], [(3.0, 4.0, "filler", "ééé")], 30, CLOSED, w, kept=LKEPT, kind=jcut.LCUT)
+        self.assertNotIn("j", plan[1]); self.assertTrue(any("lcut" in x and "filler" in x for x in w), w)
+
+    def test_spacing_counts_j_and_l_cuts_together(self):
+        plan = [{"s": i * 5.0, "e": i * 5.0 + 4.0, "ev": [[0.3, 3.8, "Uma ideia."]], "wt": [[0.3, 1.0]]}
+                for i in range(4)]
+        removed = [(i * 5.0 + 4.0, (i + 1) * 5.0, "silence", "") for i in range(3)]
+        w = []
+        jcut.apply(plan, [[4.5]], removed, 30, CLOSED, w)
+        jcut.apply(plan, [[9.5]], removed, 30, CLOSED, w, kind=jcut.LCUT)
+        self.assertTrue(any("apart" in x and "L-cut" in x for x in w), w)
+
+    def test_jcut_and_lcut_asked_for_one_join_are_both_dropped(self):
+        plan, w = lplan(), []
+        j, l = jcut.same_join(plan, [[3.5, "first"], [20.0]], [[3.2]], w)
+        self.assertEqual((j, l), ([[20.0]], []))
+        self.assertTrue(any("jcut at 3.50 s and lcut at 3.20 s skipped" in x and "keep one" in x for x in w), w)
+        w = []
+        self.assertEqual(jcut.same_join(plan, [[3.5]], [], w), ([[3.5]], [])); self.assertEqual(w, [])
+
+    def test_candidates(self):
+        plan = lplan()
+        got = jcut.candidates(plan, LSILENT, 30, CLOSED, kept=LKEPT, kind=jcut.LCUT)
+        self.assertEqual([(n, t) for n, t, *_ in got], [(0, 3.0)])
+        self.assertEqual(jcut.candidates(plan, LSILENT, 30, OPEN_UNTIL(4.0), kept=LKEPT, kind=jcut.LCUT), [])
+
+
+class LCutDecide(unittest.TestCase):
+    WS = Decide.WS
+    MOUTH = staticmethod(lambda t0, t1, last=False: None)
+
+    def test_lcut_key_and_candidates_in_edit_plan(self):
+        jc, w = {}, []
+        plan, _, _ = cuts.decide(self.WS, {"lcut": [[2.5]]}, 6.5, lang="pt", warnings=w, mouth=self.MOUTH, jcuts=jc)
+        invariants(self, plan)
+        self.assertLess(plan[1]["j"][0], 0); self.assertEqual(plan[1]["j"][1], "both")
+        self.assertEqual([x[0] for x in jc["l_applied"]], [0])
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc)
+        self.assertIn("## L-cuts", md)
+        jc = {}
+        plan, _, _ = cuts.decide(self.WS, {}, 6.5, lang="pt", mouth=self.MOUTH, jcuts=jc)
+        self.assertEqual([c[0] for c in jc["l_candidates"]], [0])
+        self.assertIn("## L-cut candidates", cuts.report(plan, [], [], 6.5, jcuts=jc))
+
+    def test_jcut_and_lcut_on_the_same_join_take_neither(self):
+        jc, w = {}, []
+        plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "lcut": [[2.5]]}, 6.5, lang="pt", warnings=w,
+                                 mouth=self.MOUTH, jcuts=jc)
+        self.assertNotIn("j", plan[1]); self.assertEqual((jc["applied"], jc["l_applied"]), ([], []))
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc).split("## Warnings")[1]
+        self.assertIn("one transition per join", md); self.assertIn("keep one of them in edit.json", md)
+
+    def test_blur_reaches_the_footage_before_the_next_piece(self):
+        plan, _, _ = cuts.decide(self.WS, {"lcut": [[2.5]], "blur": [[2.0, 6.0, 0, 0, 10, 10]]}, 6.5, lang="pt",
+                                 mouth=self.MOUTH)
+        invariants(self, plan)
+        self.assertAlmostEqual(plan[1]["blur"][0][0], plan[1]["j"][0], delta=1e-3)  # starts with the borrowed footage
+
+
+class Marks(unittest.TestCase):
+    def test_marks_print_the_picture_edit_point_of_each_split_edit(self):
+        out = "\n".join(sfx.marks(lplan([-0.5, "both"])))
+        self.assertIn("L-cut: picture changes at 2.50s", out)
+        self.assertIn("J-cut: picture changes at 3.50s", "\n".join(sfx.marks(lplan([0.5, "both"]))))
 
 
 @unittest.skipIf(shutil.which("ffmpeg") is None, "no ffmpeg")
@@ -254,6 +450,21 @@ class RealRender(unittest.TestCase):
         cam, sl = (90, 50), (90, 180)
         self.assertEqual((self.pixel(0.9, *cam), self.pixel(0.9, *sl)), ("blue", "red"))
         self.assertEqual((self.pixel(1.2, *cam), self.pixel(1.2, *sl)), ("blue", "blue"))
+        self.assertEqual(json.load(open(os.path.join(self.out, "c01.json")))["frames"], 12)
+
+    def test_camera_only_lcut(self):
+        # A = 0.3-1.0 s (red), B = 2.0-2.7 s (blue); the camera leads 0.4 s: from 0.3 to 0.7 s of the final video the
+        # camera already shows B's footage from 1.6-2.0 s (blue) while the slide and the sound are still A (red)
+        plan = [{"s": 0.3, "e": 1.0, "ev": [[0, 0.6, "Um."]]},
+                {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]], "j": [-0.4, "camera"]}]
+        log = self.render(plan)
+        self.assertIn("3 / 3 clips ready", log); self.assertIn("1 L-cuts", log)
+        q, a, steps = frames_and_samples(os.path.join(self.out, "final.mov"))
+        self.assertEqual((q, a, len(steps)), (42, 42 * 1600, 1))  # 21 + 21 frames; sound = picture
+        cam, sl = (90, 50), (90, 180)
+        self.assertEqual((self.pixel(0.15, *cam), self.pixel(0.15, *sl)), ("red", "red"))
+        self.assertEqual((self.pixel(0.5, *cam), self.pixel(0.5, *sl)), ("blue", "red"))
+        self.assertEqual((self.pixel(0.85, *cam), self.pixel(0.85, *sl)), ("blue", "blue"))
         self.assertEqual(json.load(open(os.path.join(self.out, "c01.json")))["frames"], 12)
 
     def test_hard_cut_plan_renders_like_before(self):

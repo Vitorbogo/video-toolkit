@@ -39,6 +39,14 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             against its craft rules (silent gap, mouth closed, enough footage, one transition per
                             join: skipped where the zoom changes, src/vtk/transitions.py): shortened or skipped, the
                             reason in edit-plan.md. Joins that could take one are listed there with that choice.
+  "lcut": [[t, 0.25, "both", "note"]]  L-cut at the join nearest t, the J-cut's mirror: the next piece's picture
+                            comes in under the last 0.25 s of the previous piece's voice (V measured to its last word),
+                            showing raw footage from before the next piece. Same form, defaults (area "both") and length
+                            choice as "jcut"; same checks, on the footage before the next piece: silent gap, sentence
+                            end, mouth closed until the next piece starts (it often opens just before speaking: then the
+                            L-cut is refused), the piece before keeps 1.5 s of its own picture, one transition per join
+                            (a join asked for both a J-cut and an L-cut takes neither: keep one). Candidates in
+                            edit-plan.md as for "jcut".
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -47,7 +55,8 @@ Automatic zoom is optional and OFF: use --zoom only when the jump cuts feel abru
 "zoom" goes on top.
 
 plan.json: [{"s", "e", "ev": [[x0, x1, "text"]], "wt": [[start of each word]], "z"?, "blur"?: [[t0, t1, x, y, w, h]],
-"j"?: [lead, area]}]; s/e on the frame, ev and blur relative to s. "j" = J-cut into this piece (render.py).
+"j"?: [lead, area]}]; s/e on the frame, ev and blur relative to s (blur may start before 0 on an L-cut's borrowed
+footage). "j" = J-cut (lead > 0) or L-cut (lead < 0) into this piece (render.py).
 """
 import argparse, json, math, os, shutil, sys
 
@@ -58,6 +67,7 @@ from vtk import engine as ev
 from vtk import jcut
 from vtk import lang as lng
 from vtk import preset
+from vtk import transitions
 
 PRE_ROLL = 0.10   # same as the skill's PRE_ROLL: a piece never opens less than this before a word
 TAIL = 0.03       # slack after a word (the skill's, when there is no audio measurement)
@@ -175,8 +185,9 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     lang = spoken language (main() resolves it): its preset's 'fillers', 'extra_fillers', 'retake_cues' and
     'soft_retake_cues' are merged with edit.json's;
     the skill's other keys go straight to it. 'warnings' (list) gets what needs review.
-    mouth = jcut.mouth_meter(...) (None: not measured, camera J-cuts refused); 'jcuts' (dict) gets "applied"
-    [(join, V, area, note)] and "candidates" [(join, time, max V)] for edit-plan.md."""
+    mouth = jcut.mouth_meter(...) (None: not measured, camera J/L-cuts refused); 'jcuts' (dict) gets "applied"
+    [(join, V, area, note)] and "candidates" [(join, time, V, area, why)] for edit-plan.md, and the same for L-cuts
+    in "l_applied" and "l_candidates"."""
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
@@ -242,18 +253,25 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if z > 1: c["z"] = round(min(MAX_ZOOM, z), 3)
     ctx = {"kept": [(w["start"], w["end"]) for w, r in zip(words, reason) if r is None], "scenes": list(scenes),
            "pointing": lang_preset["pointing_words"]}
-    applied = jcut.apply(plan, spec.get("jcut", []), removed, fps, mouth, warnings, **ctx)
+    # a join asked for both a J-cut and an L-cut takes neither (one transition per join, no craft rule picks one)
+    jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
+    applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
+    l_applied = jcut.apply(plan, litems, removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
     if jcuts is not None:
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
-    # a piece followed by a J-cut shows footage past its end: its blur covers that too
-    ends = [c["e"] + (max(0.0, nx["j"][0]) if nx.get("j") else 0.0) for c, nx in zip(plan, plan[1:] + [{}])]
+        jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,
+                                                                              kind=jcut.LCUT)
+    # a piece followed by a J-cut shows footage past its end, a piece with an L-cut footage before its start: its
+    # blur covers that too
+    starts = [c["s"] + min(0.0, transitions.lead(c)) for c in plan]
+    ends = [c["e"] + max(0.0, transitions.lead(nx)) for c, nx in zip(plan, plan[1:] + [{}])]
     for it in spec.get("blur", []):
         t0, t1, box = float(it[0]), float(it[1]), list(it[2:6])
-        hit = [(c, e) for c, e in zip(plan, ends) if min(t1, e) - max(t0, c["s"]) > 0.001]
+        hit = [(c, a, e) for c, a, e in zip(plan, starts, ends) if min(t1, e) - max(t0, a) > 0.001]
         if not hit: warnings.append(f"blur {t0}-{t1}: outside the kept pieces")
-        for c, e in hit:
+        for c, a, e in hit:
             d = round(e - c["s"], 6)
-            c.setdefault("blur", []).append([round(max(0.0, t0 - c["s"]), 3), min(round(t1 - c["s"], 3), d)] + box)
+            c.setdefault("blur", []).append([max(round(t0 - c["s"], 3), round(a - c["s"], 6)), min(round(t1 - c["s"], 3), d)] + box)
     return plan, removed, maybe
 
 
@@ -322,6 +340,15 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None):
                  "To try one: \"jcut\": [[t]] in edit.json, then judge it on the preview)\n")
         o += [f"- t = {t:.2f} ({ev.stamp(t)}), into piece {n + 1}: {v:.2f} s of voice before the picture, {area} ({why})"
               for n, t, v, area, why in jc["candidates"]] + [""]
+    if jc.get("l_applied"):
+        o.append("## L-cuts (picture before voice; judge them on the preview)\n")
+        o += [f"- {ev.stamp(plan[n]['e'])}, into piece {n + 1}: the next picture comes in under the last {v:.2f} s of "
+              f"voice, {area} ({why})" for n, v, area, why in jc["l_applied"]] + [""]
+    if jc.get("l_candidates"):
+        o.append("## L-cut candidates (not applied: silent gap, sentence end, mouth closed before the next piece. "
+                 "To try one: \"lcut\": [[t]] in edit.json, then judge it on the preview)\n")
+        o += [f"- t = {t:.2f} ({ev.stamp(t)}), into piece {n + 1}: the next picture under the last {v:.2f} s of voice, "
+              f"{area} ({why})" for n, t, v, area, why in jc["l_candidates"]] + [""]
     if maybe:
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")
         o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in maybe] + [""]

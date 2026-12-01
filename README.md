@@ -11,7 +11,7 @@ creates it from the `profile.example/` template on the first video.
 
 | Folder | What it holds |
 |--------|---------------|
-| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts: picture timeline, rules, mouth check), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `thumb.py`, `publish.py` (publishing metadata), `preset.py` (loads a preset with inheritance), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`). |
+| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `thumb.py`, `publish.py` (publishing metadata), `preset.py` (loads a preset with inheritance), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`). |
 | `models/` | Transcription (487 MB) and face (3.7 MB) models, **outside git**. See below. |
 | `presets/` | Per-format parameters (layout, cuts, captions, audio, image), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration styles (`illustration/styles/<style>/`: `style.md`, `example.html`, assets) with the default brand (`illustration/brand.json`). |
 | `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
@@ -76,6 +76,8 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      jcut [[t]]                    J-cut at the join nearest t: the next piece's voice starts before its picture
 #                                    ([t, 0.6, "slide"] sets length and area; left out, cuts.py picks them per join).
 #                                    Joins that can take one: "J-cut candidates" in edit-plan.md (mouth checked)
+#      lcut [[t]]                    L-cut, the mirror: the next piece's picture comes in under the last words
+#                                    of the one before (same form; "L-cut candidates" in edit-plan.md)
 #      style, pauses, extra_fillers  engine.py keys
 #    zoom is optional and off: only if the jump cuts feel abrupt (--zoom suggests, edit.json decides)
 #    --no-scenes ignores slide changes when placing cuts
@@ -185,6 +187,9 @@ presets by file name. The language must be one Parakeet TDT v3 transcribes.
 - [x] J-cuts (issue #8): sound and picture rendered apart, so a join can bring the next voice in before its picture.
   `cuts.py` refuses joins over a filler/retake, measures the mouth in the borrowed footage, picks length and area per
   join and lists candidates. Tested on 6 real joins (2026-11-19), approved by the author on the preview
+- [x] L-cuts (`"lcut"`, issue #8): the mirror, the next picture under the last words before it. Same rules on the
+  footage before the next piece; the mouth often opens there before speaking, so many joins are refused. Covered by
+  tests; not yet watched by an author on a real video
 - [x] Variant render (`variants.py`, issue #10): one join or range rendered N ways to compare before building a
   new cut technique. Reproduces the J-cut test renders of "grilling" (same join measurements, same length; the
   0.25 s J-cut leads one frame more than the throwaway script, rounding up like `cuts.py`)

@@ -23,7 +23,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 3. **Transcribe** (`transcribe_words.py --video ... --name <name>`) and read the whole `transcript.txt`. Note wrong terms (Parakeet turns "IA" into "Ya", tool names). Check the detected language (printed as `language: ...` and in `"lang"` of `transcript.json`): if it is wrong or missing (`null`: short text, mixed speech), set `"lang"` in `edit.json`. **Done when** you read everything, the language is right, and you have the list of fixes and of words you didn't understand.
 
-4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words and with punctuation; keys don't chain; write the key as the caption shows it, kept words only: a filler or cut word inside the phrase stops it matching; an empty value deletes the phrase), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `jcut`, `soft_retake_cues` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
+4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words and with punctuation; keys don't chain; write the key as the caption shows it, kept words only: a filler or cut word inside the phrase stops it matching; an empty value deletes the phrase), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `jcut`, `lcut`, `soft_retake_cues` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
    - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
@@ -35,9 +35,11 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      pick joins from "J-cut candidates" in `edit-plan.md`, put them in `"jcut"` in `edit.json` (just `[t]`: length and
      area are chosen per join; if `profile/brand.md` says only the camera or only the slide waits, write that area
      in each item: `[t, "camera"]`) and run again with `--force`. They are judged on the preview, not in this table.
+   - **L-cuts** (the mirror: the next piece's picture comes in under the last words of the one before; see the
+     gotcha), only if `profile/brand.md` uses them: same way, from "L-cut candidates", into `"lcut"`.
    **Done when** cuts and captions are approved.
 
-5. **Preview** (`render.py ... --out videos/<name>/render_prev --scale 0.5 --crf 30`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J-cut lead, a closed mouth). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J-cut (`sfx.py marks` prints them) so the author judges each one. **Done when** the preview is approved; changes go back to `edit.json` (step 4).
+5. **Preview** (`render.py ... --out videos/<name>/render_prev --scale 0.5 --crf 30`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J/L-cut lead, a closed mouth). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one. **Done when** the preview is approved; changes go back to `edit.json` (step 4).
 
 6. **Final.** `render.py` without `--scale`, into `videos/<name>/render`. Then `postaudio.py --preset videos/<name>/preset.json --in videos/<name>/render/final.mov --out videos/<name>/final.mp4` (with `--sfx videos/<name>/sfx.json` if there are effects). **Done when** `postaudio.py` ends with `ok` (-14 LUFS, peak ≤ -1.5 dBTP, `normalization_type=linear`).
 
@@ -93,6 +95,13 @@ The author runs nothing: you run everything and stop at the **review checkpoints
     `src/vtk/transitions.py`: `cuts.py` skips a J-cut where the zoom changes, reason in `edit-plan.md`; `sfx.py
     check --plan` refuses the whoosh). A join that doesn't end a sentence is skipped.
   - Approve J-cuts on the preview, never from `edit-plan.md`: nobody can judge one from a table.
+- **L-cut** (the J-cut's mirror, `"lcut"`; `"j"` with a negative lead): the next piece's picture comes in while the
+  previous piece's last words still play, showing raw footage from before the next piece. The J-cut's rules hold,
+  on that footage. Use it where the next picture should land before its voice (a new slide the closing words
+  lead into); it is not yet watched by an author on a real video, so judge the first ones carefully on the preview. The mouth usually opens right before the next word, just where the
+  borrowed footage must end, so `cuts.py` often refuses an L-cut or keeps it short: that is correct, don't force it.
+  A join takes a J-cut or an L-cut, not both: asked for both, `cuts.py` applies neither (reason in `edit-plan.md`);
+  ask the author which one stays and keep only that one in `edit.json`.
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets
   code:** `variants.py` renders one join N ways (hard cut, punch-in, J/L-cut lengths) and checks they have the same
   length. A join is judged on its ~6 s excerpt; a voice treatment still needs full previews (above).

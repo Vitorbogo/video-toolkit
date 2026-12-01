@@ -14,10 +14,13 @@ on one cut compete for the same moment and the edit shows.
 A new transition type = one entry in ON_PLAN (read from the two pieces) or ON_CUES (read from an sfx.json cue).
 """
 
+import re
+
 PAD = 0.5  # s around a join's span where a whoosh counts as on it
 
 
-def _lead(B):
+def lead(B):
+    """Picture lead of the split edit into piece B (s): > 0 J-cut, < 0 L-cut, 0 none."""
     j = B.get("j")
     return float(j[0]) if j else 0.0
 
@@ -25,8 +28,8 @@ def _lead(B):
 # name -> test on the two pieces of the join (A, B), in the order they are reported
 ON_PLAN = {
     "zoom": lambda A, B: A.get("z", 1) != B.get("z", 1),
-    "J-cut": lambda A, B: _lead(B) > 0,
-    "L-cut": lambda A, B: _lead(B) < 0,
+    "J-cut": lambda A, B: lead(B) > 0,
+    "L-cut": lambda A, B: lead(B) < 0,
 }
 # name -> test on one sfx.json cue
 ON_CUES = {
@@ -39,7 +42,7 @@ def spans(plan):
     out, t = [], 0.0
     for n, (A, B) in enumerate(zip(plan, plan[1:])):
         t += A["e"] - A["s"]
-        u, p = round(t, 3), round(t + _lead(B), 3)
+        u, p = round(t, 3), round(t + lead(B), 3)
         out.append((n, min(u, p), max(u, p)))
     return out
 
@@ -61,6 +64,12 @@ def conflicts(plan, cues=()):
     The same kind twice (two whooshes on one join) is not a second device: sfx.py's MIN_GAP_S check reports it."""
     found = at(plan, cues)
     return [(n, a, b, found[n]) for n, a, b in spans(plan) if len({k for k, _ in found.get(n, ())}) > 1]
+
+
+def article(text):
+    """"L-cut and zoom" -> "an L-cut and zoom": "an" before a vowel sound (a vowel, or a letter read by name with one:
+    F, H, L, M, N, R, S, X before a hyphen)."""
+    return ("an " if re.match(r"[aeiouAEIOU]|[AEFHILMNORSX]-", text) else "a ") + text
 
 
 def names(got):
