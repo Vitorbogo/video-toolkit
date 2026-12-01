@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import io, json, os, sys, tempfile, unittest
+import io, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -188,6 +188,19 @@ class Decide(unittest.TestCase):
         self.assertEqual(text_of(plan), "Explicando o quê Ou o porquê!")
         plan, _, _ = decide(self, words(phrase("Aquele aquecimento.")), {"replace": {"que": "X"}}, total=2.0)
         self.assertEqual(text_of(plan), "Aquele aquecimento.")  # still whole words only
+
+    def test_replace_key_is_never_split(self):
+        for key, sentence in (("chat GPT", "Hoje eu abri o chat GPT e testei tudo."),
+                              ("chat GPT,", "Hoje eu abri o chat GPT, e testei tudo."),
+                              ("chat GPT?", "Hoje eu abri o chat GPT? Testei tudo.")):
+            fixed = key.replace("chat GPT", "ChatGPT")
+            for n in range(10, 41):
+                with self.subTest(key=key, max_chars=n):
+                    plan, _, _ = decide(self, words(phrase(sentence)), {"replace": {key: fixed}}, total=5.0,
+                                        max_chars=n)
+                    caps = cuts.caption_texts(plan)
+                    self.assertTrue(any(fixed in c for c in caps), caps)
+                    self.assertFalse(any(re.search(r"(?i)\bchat\b|(?<!Chat)GPT", c) for c in caps), caps)
 
     def test_trim_removes_range_without_words_and_warns_on_words(self):
         # 0.45 s pause inside the sentence: the skill keeps it; trim removes it

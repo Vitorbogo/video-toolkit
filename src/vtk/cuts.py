@@ -179,7 +179,7 @@ def split_lines(ws, max_chars, rep, lp):
         pos.append(len(raw) + bool(raw)); raw += " " * bool(raw) + w[2]
     glued = set()
     for a in rep:
-        for m in re.finditer(r"\b" + re.escape(a) + r"\b", raw, flags=re.I):
+        for m in ev.key_pattern(a).finditer(raw):
             glued |= set([k for k, p in enumerate(pos) if p < m.end() and p + len(ws[k][2]) > m.start()][:-1])
     penalty = max_chars ** 2 / 12
     best = [(0, 0, 0.0, None)] + [None] * len(ws)  # (pieces too long, pieces, cost, start)
