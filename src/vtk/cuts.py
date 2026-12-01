@@ -308,8 +308,10 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if isinstance(log.get(p), str): warnings.append(f"pause at {t:.2f} s refused: {log[p]}"); continue
         held.append((words[p]["end"], round(pauses.heard(spans, words[p]["end"], words[p + 1]["start"]), 3),
                      "held by the author" + (f": {note}" if note else "")))
-    for p, why in rule.items():
-        held.append((words[p]["end"], round(words[p + 1]["start"] - words[p]["end"], 3), why))
+    for p, why in rule.items():  # plan_spans may refuse the hold: the pause was then cut, not kept
+        a, b = words[p]["end"], words[p + 1]["start"]
+        if isinstance(log.get(p), str): warnings.append(f"pause at {a:.2f} s not kept whole ({why}): {log[p]}"); continue
+        held.append((a, round(pauses.heard(spans, a, b), 3), why))
     if "intro" in spec:
         t = max(0.0, fr(float(spec["intro"]), fps))
         if t < spans[0][0]: spans[0] = (round(t, 6), spans[0][1])

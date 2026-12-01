@@ -4,6 +4,7 @@ whole instead of jump-cutting it, and edit.json's "pause" (silence the author ho
     python3 -m unittest discover tests
 """
 import os, sys, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -90,6 +91,19 @@ class Hesitation(unittest.TestCase):
         plan, _, _ = decide(self, ws, total=12.0, held=held)
         self.assertEqual(held, [])
         self.assertNotIn("ééé", " ".join(cuts.caption_texts(plan)))
+
+    def test_a_hold_the_engine_refuses_is_not_reported_as_kept(self):
+        real = cuts.ev.plan_spans
+
+        def refusing(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None):
+            hold_log.extend((p, "refused for the test") for p in holds or {})
+            return real(words, reason, spec, total, fps, db, floor, blacks, scenes, {}, [])
+        held, w = [], []
+        with mock.patch.object(cuts.ev, "plan_spans", refusing):
+            plan, _, _ = decide(self, hesitant(), total=12.0, held=held, warnings=w)
+        self.assertEqual(held, [])
+        self.assertEqual(len(plan), 3)
+        self.assertTrue(any("4.20" in x and "refused for the test" in x for x in w), w)
 
     def test_merging_runs_until_stable(self):
         # "E" | "eu" | "fui pra...": both hesitations leave short pieces
