@@ -28,8 +28,9 @@ Craft rules (true for any author; why in .claude/skills/edit-video/SKILL.md):
     J-cuts asked for closer together get a warning);
   - one transition per join: a J-cut join takes no zoom punch-in (warned here) and no whoosh (sfx.py check).
 
-Area, when edit.json gives none: "both" (the craft default; an author who prefers otherwise has it in profile/brand.md
-and the edit-video skill writes that area in each edit.json item), except at a slide change
+Area, when edit.json gives none: "both" (the default: a J-cut in its plain form holds the whole picture back; an
+author who prefers otherwise has it in profile/brand.md and the edit-video skill writes that area in each edit.json
+item), except at a slide change
 where the next piece opens pointing at the screen ("olha", "look": pointing_words in presets/fillers-<lang>.json):
 there the screen must change with the voice, so only the camera waits ("camera").
 """
