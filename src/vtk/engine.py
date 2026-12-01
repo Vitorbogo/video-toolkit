@@ -1,43 +1,29 @@
 #!/usr/bin/env python3
 # Based on edit_video.py from video-editing-skill (MIT, (c) 2026 Frank Heijdenrijk); see THIRD_PARTY_LICENSES.md.
-"""Edit a talking-head video: cut pauses, fillers, stutters and retakes, add punch-ins on jump
-cuts, clean and level the audio, and write captions and chapters.
+"""Cut engine: decides what to cut from a talking-head recording, given its per-word transcript. cuts.py calls it and
+turns its decisions into plan.json; nothing here renders.
 
-    python3 scripts/edit_video.py edit.json --transcript work/transcript.json --out edited/ --plan
-    python3 scripts/edit_video.py edit.json --transcript work/transcript.json --out edited/
+    mark(words, spec) -> (reason per word: None = kept, else why it goes; possible retakes for a person to decide)
+    plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes) -> (kept [(start, end)], removed)
+    zoom_plan(spans, spec, scenes, blacks) -> punch-in per piece (1 = none)
+    audio_energy(src) -> (dB per 10 ms window, noise floor); visual_events(src) -> (black ranges, scene changes)
+    probe(path) -> (w, h, duration, fps); check_tools(); stamp(t) -> "m:ss"
 
-edit.json (the agent writes it; every key except "video" is optional):
-{
-  "video": "lesson.mp4",
-  "style": "youtube",                   # or "tight" (fast, social) or "podcast" (gentle, no punch-ins)
-  "pauses": {"max": 0.5},               # override the style's pause limit
-  "fillers": ["um", "uh", "er", "erm", "hmm"],
-  "extra_fillers": [],                  # opt-in: "like", "so", "you know", "basically"
-  "stutters": true, "retakes": true, "voiced_gaps": true,
-  "retake_cues": ["let me start over"],  # default RETAKE_CUES; "soft_retake_cues": only with a restart (cue_retakes)
-  "cut": [[61.2, 74.8, "tangent about the weather"]],
-  "keep": [[300.0, 302.5]],             # protect a range from automatic cuts
-  "replace": {"Cyrus Rex": "OSIRIS-REx"},  # fix misheard names in captions
-  "punch_in": 1.10,                     # 0 turns punch-ins off
-  "format": "source",                   # or "vertical" (1080x1920, crop on "focus_x")
-  "focus_x": 0.5,
-  "captions": {"srt": true, "burn": false},
-  "audio": {"denoise": true, "lufs": -14},
-  "chapters": [[0, "Intro"], [95.0, "How the camera works"], [240.0, "What we learned"]]
-}
-Times (cut, keep, chapters) are in the original video; the script maps chapters to the edit.
-
---plan writes edit-plan.md (every removal with its reason, and possible retakes left for a
-person to decide) without rendering. A render writes edited/edited.mp4, captions.srt,
-chapters.txt, cuts.jpg (frames either side of the cuts), edit-report.md and manifest.json.
-Needs ffmpeg (any build) and Pillow (pip install pillow). Standard library otherwise.
+words = [{"w", "start", "end"}] (Parakeet, seconds in the recording). spec = edit.json merged with the language preset
+(cuts.decide). Keys read here:
+  "style"            "youtube" (default), "tight" or "podcast": PRESETS below (pause limits, punch-in)
+  "pauses"           overrides the style's pause limits ({"max": 0.5, ...})
+  "fillers", "extra_fillers"  always cut / cut only next to a comma
+  "stutters", "retakes", "voiced_gaps"  false turns that automatic cut off (default on)
+  "retake_cues", "soft_retake_cues"     see cue_retakes
+  "short_words"      a take ending on one is unfinished (retake detection); default FUNCTION_WORDS
+  "cut", "keep"      [[a, b, ...]]: whole words inside the range cut / protected from automatic cuts
+  "punch_in"         zoom_plan's punch-in (0 = none)
 """
-import argparse, array, functools, json, math, os, re, shutil, subprocess, sys, tempfile
+import array, json, math, re, shutil, subprocess, sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-FONT_DIR = os.path.join(HERE, "..", "..", "assets", "fonts")
-FONT_FILES = ["Poppins-ExtraBold.ttf", "Poppins-Bold.ttf"]
-FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/"
+from vtk.lang import clean
+
 DEFAULT_FILLERS = ["um", "uh", "uhm", "umm", "er", "erm", "ah", "hmm"]
 KEEP_REPEATS = {"very", "really", "that", "had", "is", "bye", "no", "yeah", "so", "ha", "go", "knock", "well"}
 RETAKE_CUES = ["let me start over", "let me say that again", "let me try that again", "let me redo that",
@@ -49,21 +35,13 @@ FUNCTION_WORDS = {"a", "an", "the", "of", "to", "for", "and", "that", "with", "o
 PRESETS = {
     # pauses longer than "max" shrink to a beat: "mid" inside a sentence, "end" after one,
     # "topic" at a long gap; removals shorter than "min_cut" are left alone (a jump cut costs more)
-    "youtube": {"max": 0.50, "mid": 0.30, "end": 0.45, "topic": 0.90, "min_cut": 0.40, "punch_in": 1.10, "lufs": -14},
-    "tight": {"max": 0.30, "mid": 0.22, "end": 0.25, "topic": 0.50, "min_cut": 0.25, "punch_in": 1.15, "lufs": -14},
-    "podcast": {"max": 0.80, "mid": 0.40, "end": 0.60, "topic": 1.00, "min_cut": 0.60, "punch_in": 0, "lufs": -16},
+    "youtube": {"max": 0.50, "mid": 0.30, "end": 0.45, "topic": 0.90, "min_cut": 0.40, "punch_in": 1.10},
+    "tight": {"max": 0.30, "mid": 0.22, "end": 0.25, "topic": 0.50, "min_cut": 0.25, "punch_in": 1.15},
+    "podcast": {"max": 0.80, "mid": 0.40, "end": 0.60, "topic": 1.00, "min_cut": 0.60, "punch_in": 0},
 }
 PRE_ROLL = 0.10        # never start a kept piece less than this before a word
-VERTICAL = (1080, 1920)
-EYE_LINE = 0.38
 SR = 8000              # analysis sample rate (enough to find speech edges, and fast)
 WIN = 0.01             # 10 ms analysis windows
-WARNINGS = []
-
-
-def warn(msg):
-    WARNINGS.append(msg)
-    print("warning: " + msg, file=sys.stderr)
 
 
 def run(cmd, **kw):
@@ -102,11 +80,6 @@ def stamp(t):
     h, rem = divmod(int(t), 3600)
     m, s = divmod(rem, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
-
-
-def clean(w):
-    """Same as lang.clean: curly apostrophe as straight, so "don’t" matches "don't"."""
-    return re.sub(r"[^\w']", "", w.lower().replace("’", "'"))
 
 
 # ---------- looking and listening ----------
@@ -438,168 +411,6 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
     return merged, removed
 
 
-def to_out(t, spans):
-    acc = 0.0
-    for s, e in spans:
-        if t <= s:
-            return acc
-        if t <= e:
-            return acc + (t - s)
-        acc += e - s
-    return acc
-
-
-# ---------- captions ----------
-
-def srt_time(t):
-    ms = int(round(max(0, t) * 1000))
-    h, ms = divmod(ms, 3600000)
-    m, ms = divmod(ms, 60000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
-
-
-def caption_events(words, reason, spans, rep, max_chars=42, lines=2, fps=30.0):
-    """Captions in output time: at most `lines` lines of `max_chars`, 1 to 7 s, breaking at
-    sentence ends and pauses; gaps under 0.3 s closed, 2 frames left between captions.
-    Unused (cuts.py captions with caption_text.events); #22 deletes it."""
-    from vtk import caption_text
-    kept, prev_w = [], None
-    for i, r in enumerate(reason):
-        if r is not None:
-            continue
-        w = words[i]["w"]
-        if (prev_w is None or prev_w[-1:] in ".?!") and w[:1].islower():
-            w = w[:1].upper() + w[1:]
-        kept.append((to_out(words[i]["start"], spans), to_out(words[i]["end"], spans), w))
-        prev_w = w
-    limit = max_chars * lines
-    events, cur = [], []
-    for j, (s, e, w) in enumerate(kept):
-        cur.append((s, e, w))
-        nxt = kept[j + 1] if j + 1 < len(kept) else None
-        text = " ".join(x[2] for x in cur)
-        too_long = nxt is not None and len(text) + 1 + len(nxt[2]) > limit
-        if (nxt is None or w[-1:] in ".?!" or too_long or nxt[0] - e > 0.6 or e - cur[0][0] > 6.0
-                or (w[-1:] in ",;:" and len(text) > limit * 0.6)):
-            events.append([cur[0][0], cur[-1][1], caption_text.fix(text, rep)])
-            cur = []
-    two = 2 / fps
-    for k, ev in enumerate(events):
-        nxt = events[k + 1][0] if k + 1 < len(events) else ev[1] + 1.5
-        end = max(ev[1] + 0.5, ev[0] + 1.0)  # time to finish reading
-        if nxt - end < 0.3:
-            end = nxt - two  # close small gaps so captions don't flicker
-        ev[1] = max(ev[0] + 0.5, min(end, nxt - two, ev[0] + 7.0))
-    return events
-
-
-def split_lines(text, max_chars=42):
-    """Best two-line break: both lines fit, similar length, not after a small word or inside a name."""
-    if len(text) <= max_chars:
-        return [text]
-    words = text.split()
-    best = None
-    for k in range(1, len(words)):
-        a, b = " ".join(words[:k]), " ".join(words[k:])
-        cost = abs(len(a) - len(b)) + (100 if max(len(a), len(b)) > max_chars else 0)
-        if clean(words[k - 1]) in FUNCTION_WORDS:
-            cost += 25
-        if words[k - 1][:1].isupper() and words[k][:1].isupper() and words[k - 1][-1:] not in ".,?!":
-            cost += 25  # don't split "Osiris / Rex"
-        if words[k - 1][-1:] in ",.;:":
-            cost -= 10
-        if best is None or cost < best[0]:
-            best = (cost, [a, b])
-    return best[1]
-
-
-def write_srt(events, path):
-    with open(path, "w", encoding="utf-8") as fh:
-        for n, (s, e, text) in enumerate(events, 1):
-            fh.write(f"{n}\n{srt_time(s)} --> {srt_time(e)}\n" + "\n".join(split_lines(text)) + "\n\n")
-
-
-def load_pillow():
-    try:
-        from PIL import Image, ImageDraw, ImageFont
-        return Image, ImageDraw, ImageFont
-    except ImportError:
-        sys.exit("Burned-in captions and the cut sheet need Pillow: pip install pillow")
-
-
-@functools.lru_cache(maxsize=None)
-def font(size):
-    _, _, ImageFont = load_pillow()
-    path = os.path.join(FONT_DIR, FONT_FILES[0])
-    if not os.path.exists(path):
-        os.makedirs(FONT_DIR, exist_ok=True)
-        try:  # some skill registries strip binary files; fetch the open-licensed font once
-            import urllib.request
-            urllib.request.urlretrieve(FONT_URL + FONT_FILES[0], path)
-        except Exception:
-            if shutil.which("curl"):
-                subprocess.run(["curl", "-sfL", FONT_URL + FONT_FILES[0], "-o", path], check=False)
-    if os.path.exists(path) and os.path.getsize(path) > 10000:
-        return ImageFont.truetype(path, size)
-    warn("caption font missing; using Pillow's default font")
-    return ImageFont.load_default(size)
-
-
-def burn_overlays(events, out_w, out_h, length, tmp):
-    """Transparent PNG per caption plus an ffmpeg concat list with the timing."""
-    Image, ImageDraw, _ = load_pillow()
-    vertical = out_h > out_w
-    size = int(out_h * (0.04 if vertical else 0.042))
-    f = font(size)
-    bottom = out_h * (0.66 if vertical else 0.92)  # vertical: above the platform buttons and text
-    stroke = max(2, int(size * 0.08))
-    Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0)).save(os.path.join(tmp, "cap-blank.png"))
-    listing, t = [], 0.0
-    for n, (s, e, text) in enumerate(events):
-        if s > t + 0.001:
-            listing.append(("cap-blank.png", s - t))
-        img = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
-        d = ImageDraw.Draw(img)
-        lines = split_lines(text, 32 if vertical else 42)
-        lh = int(size * 1.22)
-        top = bottom - lh * len(lines)
-        for i, ln in enumerate(lines):
-            d.text((out_w / 2 + 2, top + i * lh + 3), ln, font=f, fill=(0, 0, 0, 130), anchor="ma")
-            d.text((out_w / 2, top + i * lh), ln, font=f, fill=(255, 255, 255, 255), anchor="ma",
-                   stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
-        name = f"cap-{n:05d}.png"
-        img.save(os.path.join(tmp, name), optimize=True)
-        listing.append((name, max(0.04, e - s)))
-        t = max(t, e)
-    if length > t:
-        listing.append(("cap-blank.png", length - t))
-    with open(os.path.join(tmp, "captions.txt"), "w", encoding="utf-8") as fh:
-        fh.write("ffconcat version 1.0\n")
-        for name, d in listing:
-            fh.write(f"file '{name}'\nduration {d:.3f}\n")
-        fh.write(f"file '{listing[-1][0]}'\n")
-    return "captions.txt"
-
-
-# ---------- render ----------
-
-def frame_filter(spec, src_w, src_h, zoom):
-    if spec.get("format", "source") == "vertical":
-        ow, oh = VERTICAL
-        ch = int(src_h / zoom) // 2 * 2
-        cw = int(ch * ow / oh) // 2 * 2
-        x = int(min(max(float(spec.get("focus_x", 0.5)) * src_w - cw / 2, 0), src_w - cw))
-        y = int(min(max(EYE_LINE * src_h * (1 - 1 / zoom), 0), src_h - ch))
-        return f"crop={cw}:{ch}:{x}:{y},scale={ow}:{oh}:flags=lanczos,setsar=1"
-    if zoom <= 1.001:
-        return "setsar=1"
-    cw, ch = int(src_w / zoom) // 2 * 2, int(src_h / zoom) // 2 * 2
-    x = int(min(max(float(spec.get("focus_x", 0.5)) * src_w - cw / 2, 0), src_w - cw))
-    y = int(min(max(EYE_LINE * src_h * (1 - 1 / zoom), 0), src_h - ch))
-    return f"crop={cw}:{ch}:{x}:{y},scale={src_w}:{src_h}:flags=lanczos,setsar=1"
-
-
 def zoom_plan(spans, spec, scenes, blacks=()):
     """Change framing where a jump cut needs hiding: always at a cut that removed a second or
     more, otherwise only when at least 4 s (2.5 in tight) passed since the last change. A cut
@@ -621,233 +432,3 @@ def zoom_plan(spans, spec, scenes, blacks=()):
         zooms.append(1.0 if card else z)  # never punch into a title card
         since += e - s
     return zooms
-
-
-def render_chunks(spec, src, spans, zooms, src_w, src_h, fps, tmp, chunk=60):
-    """One ffmpeg pass per group of pieces (trim and concat in a single filter graph):
-    frame-exact, so sound and picture stay together however many cuts there are."""
-    parts = []
-    groups = [list(range(i, min(i + chunk, len(spans)))) for i in range(0, len(spans), chunk)]
-    for gi, idx in enumerate(groups):
-        seek = max(0.0, math.floor((spans[idx[0]][0] - 1.0) * fps) / fps)
-        end = spans[idx[-1]][1]
-        graph, labels = [], []
-        for n, i in enumerate(idx):
-            s, e = spans[i][0] - seek, spans[i][1] - seek
-            d = e - s
-            graph.append(f"[0:v]trim=start={s:.6f}:end={e:.6f},setpts=PTS-STARTPTS,"
-                         f"{frame_filter(spec, src_w, src_h, zooms[i])}[v{n}]")
-            graph.append(f"[0:a]atrim=start={s:.6f}:end={e:.6f},asetpts=PTS-STARTPTS,"
-                         f"afade=t=in:d=0.004,afade=t=out:st={max(0, d - 0.004):.4f}:d=0.004[a{n}]")
-            labels.append(f"[v{n}][a{n}]")
-        graph.append(f"{''.join(labels)}concat=n={len(idx)}:v=1:a=1[cv][ca]")
-        out = os.path.join(tmp, f"part-{gi:03d}.mov")
-        run(["ffmpeg", "-y", "-v", "error", "-ss", f"{seek:.6f}", "-t", f"{end - seek + 0.5:.3f}", "-i", src,
-             "-filter_complex", ";".join(graph), "-map", "[cv]", "-map", "[ca]", "-r", f"{fps:.6f}",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high", "-g", "60",
-             "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-             "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", out])
-        parts.append(os.path.basename(out))
-        print(f"  rendered pieces {idx[0] + 1}-{idx[-1] + 1} of {len(spans)}", flush=True)
-    with open(os.path.join(tmp, "parts.txt"), "w", encoding="utf-8") as fh:
-        fh.writelines(f"file '{p}'\n" for p in parts)
-    joined = os.path.join(tmp, "joined.mov")
-    run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", "parts.txt", "-c", "copy", joined], cwd=tmp)
-    return joined
-
-
-def stream_durations(path):
-    out = json.loads(run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration",
-                          "-of", "json", path]).stdout)
-    return {s["codec_type"]: float(s.get("duration", 0) or 0) for s in out["streams"]}
-
-
-def loudness(path, chain):
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", path, "-vn", "-af",
-                        ",".join(chain + ["loudnorm=print_format=json"]), "-f", "null", "-"],
-                       capture_output=True, text=True)
-    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr, re.S)
-    return json.loads(m.group(0)) if m else None
-
-
-def audio_chain(joined, spec, floor):
-    """Gain to about -20 LUFS, rumble filter, noise reduction set from the measured room noise,
-    gentle compression, then a limiter and one clean gain to the target: linear, no pumping."""
-    a = spec.get("audio", {})
-    st = PRESETS.get(spec.get("style", "youtube"), PRESETS["youtube"])
-    target = float(a.get("lufs", st["lufs"]))
-    m = loudness(joined, [])
-    gain = (-20.0 - float(m["input_i"])) if m and m["input_i"] not in ("-inf", "inf") else 0.0
-    chain = [f"volume={gain:.2f}dB", "highpass=f=80"]
-    floor_after = floor + gain
-    if a.get("denoise", True) and floor_after > -60:
-        chain.append(f"afftdn=nr=10:nf={max(-80, min(-20, round(floor_after)))}:tn=1")
-    chain.append("acompressor=threshold=-24dB:ratio=3:attack=5:release=120")
-    m2 = loudness(joined, chain)
-    g2 = (target - float(m2["input_i"])) if m2 and m2["input_i"] not in ("-inf", "inf") else 0.0
-    limit = 10 ** ((-2.0 - g2) / 20)  # peaks end at -2 dBFS: headroom for the AAC encoder
-    if limit < 0.0625:
-        warn("the recording is very quiet; the limiter is working hard to reach the target loudness")
-        limit = 0.0625
-    chain += [f"alimiter=limit={min(1.0, limit):.4f}:level=false", f"volume={g2:.2f}dB"]
-    return chain
-
-
-def cut_sheet(out, spans, removed_sizes, path, n=18):
-    """Frames 2 before and 2 after the biggest cuts, to check for flashes and jumps."""
-    Image, ImageDraw, _ = load_pillow()
-    fps = 30.0
-    times, acc = [], 0.0
-    for i, (s, e) in enumerate(spans[:-1]):
-        acc += e - s
-        times.append((removed_sizes[i] if i < len(removed_sizes) else 0, acc))
-    picks = sorted(sorted(times, reverse=True)[:n], key=lambda x: x[1])
-    if not picks:
-        return None
-    tw, th = 240, 135
-    sheet = Image.new("RGB", (tw * 2 + 30, (th + 10) * len(picks)), "#111111")
-    with tempfile.TemporaryDirectory() as tmp:
-        for row, (_, t) in enumerate(picks):
-            for col, dt in enumerate((-2 / fps, 2 / fps)):
-                p = os.path.join(tmp, f"f{row}-{col}.jpg")
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0, t + dt):.3f}", "-i", out,
-                                "-frames:v", "1", "-vf", f"scale={tw}:{th}", p], capture_output=True)
-                if os.path.exists(p):
-                    sheet.paste(Image.open(p), (col * (tw + 10), row * (th + 10)))
-            ImageDraw.Draw(sheet).text((tw * 2 + 14, row * (th + 10) + 4), stamp(t), fill=(200, 200, 200))
-    sheet.save(path, quality=80)
-    return path
-
-
-def chapters_out(spec, spans, length):
-    ch = spec.get("chapters") or []
-    if not ch:
-        return []
-    out = []
-    for t, title in sorted(ch, key=lambda c: float(c[0])):
-        out.append((0.0 if float(t) <= 0.5 else to_out(float(t), spans), title))
-    out[0] = (0.0, out[0][1])
-    if len(out) < 3:
-        warn("chapters: YouTube needs at least 3")
-    for (a, _), (b, _) in zip(out, out[1:] + [(length, None)]):
-        if b - a < 10:
-            warn(f"chapters: one is under 10 s after editing ({stamp(a)})")
-    return out
-
-
-def main():
-    ap = argparse.ArgumentParser(description="Edit a talking-head video.")
-    ap.add_argument("spec")
-    ap.add_argument("--transcript", default="work/transcript.json")
-    ap.add_argument("--out", default="edited")
-    ap.add_argument("--plan", action="store_true", help="write edit-plan.md only, no render")
-    a = ap.parse_args()
-    check_tools()
-    spec = json.load(open(a.spec, encoding="utf-8"))
-    base = os.path.dirname(os.path.abspath(a.spec))
-    src = spec["video"] if os.path.isabs(spec["video"]) else os.path.join(base, spec["video"])
-    if not os.path.exists(src):
-        sys.exit(f"Video not found: {src}")
-    words = json.load(open(a.transcript, encoding="utf-8"))["words"]
-    src_w, src_h, total, fps = probe(src)
-    os.makedirs(a.out, exist_ok=True)
-    out_dir = os.path.abspath(a.out)
-    print("  listening and looking...", flush=True)
-    db, floor = audio_energy(src)
-    blacks, scenes = visual_events(src)
-    reason, maybe = mark(words, spec)
-    spans, removed = plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes)
-    length = sum(e - s for s, e in spans)
-    speech_kinds = {}
-    for item in removed:
-        for k in item[2].split(", "):
-            speech_kinds.setdefault(k, [0, 0.0])
-            speech_kinds[k][0] += 1
-            speech_kinds[k][1] += (item[1] - item[0]) / len(item[2].split(", "))
-    big = sum(v[1] for k, v in speech_kinds.items() if k in ("long gap", "long gap or title card", "opening", "ending"))
-    in_speech = (total - length) - big
-    spoken = sum(1 for r in reason if r is None)
-    wpm_before = len(words) / max(1.0, sum(w["end"] - w["start"] for w in words) + 0.35 * len(words)) * 60
-    wpm_after = spoken / max(1.0, length) * 60
-    if wpm_after > 190:
-        warn(f"edited pace is {wpm_after:.0f} words per minute; over 190 starts to feel rushed. Try a gentler style")
-    if (total - length) / total > 0.45:
-        warn(f"{(total - length) / total * 100:.0f}% removed; over 45% usually means something was cut that shouldn't be")
-    kinds = ", ".join(f"{v[0]} {k} ({v[1]:.0f} s)" for k, v in sorted(speech_kinds.items(), key=lambda x: -x[1][1]))
-    summary = (f"{stamp(total)} -> {stamp(length)} ({(total - length) / total * 100:.0f}% shorter; "
-               f"{in_speech:.0f} s from inside the talking, {big:.0f} s from long gaps, cards, opening and ending). "
-               f"{len(spans) - 1} cuts, pace {wpm_after:.0f} words per minute. Removed: {kinds}")
-    lines = [f"# Edit plan\n\n{summary}\n"]
-    if maybe:
-        lines.append("## Possible retakes, not cut (check and add to \"cut\" or leave)\n")
-        lines += [f"- {stamp(t)}: \"{first[:90]}\" then \"{second[:90]}\"" for t, first, second in maybe]
-        lines.append("")
-    lines += ["## Removals\n", "| Source time | Removed | Why | Words |", "|---|---|---|---|"]
-    for s, e, why, txt in removed:
-        if why == "pause" and e - s < 1.0 and not txt:
-            continue
-        lines.append(f"| {stamp(s)} | {e - s:.1f} s | {why} | {txt[:80]} |")
-    shown = sum(1 for s, e, why, txt in removed if not (why == "pause" and e - s < 1.0 and not txt))
-    lines.append(f"\nPlus {len(removed) - shown} short pauses (under 1 s each).")
-    name = "edit-plan.md" if a.plan else "edit-report.md"
-    with open(os.path.join(out_dir, name), "w", encoding="utf-8") as fh:
-        fh.write("\n".join(lines) + "\n")
-    print(summary)
-    print(f"{name}: {os.path.join(out_dir, name)}")
-    if a.plan:
-        return
-    zooms = zoom_plan(spans, spec, scenes, blacks)
-    cap = spec.get("captions", {})
-    vertical = spec.get("format") == "vertical"
-    burn = cap.get("burn", vertical)
-    rep = spec.get("replace", {})
-    with tempfile.TemporaryDirectory() as tmp:
-        joined = render_chunks(spec, src, spans, zooms, src_w, src_h, fps, tmp)
-        dur = stream_durations(joined)
-        if abs(dur.get("video", 0) - dur.get("audio", 0)) > 1.5 / fps:
-            warn(f"picture and sound differ by {abs(dur['video'] - dur['audio']) * 1000:.0f} ms; check sync")
-        chain = audio_chain(joined, spec, floor)
-        out = os.path.abspath(os.path.join(out_dir, "edited.mp4"))
-        out_w, out_h = VERTICAL if vertical else (src_w, src_h)
-        events = caption_events(words, reason, spans, rep, max_chars=32 if (burn and vertical) else 42,
-                                lines=1 if (burn and vertical) else 2, fps=fps)
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-nostats", "-i", joined]
-        if burn:
-            lst = burn_overlays(events, out_w, out_h, length, tmp)
-            cmd += ["-f", "concat", "-safe", "0", "-i", lst, "-filter_complex",
-                    f"[1:v]fps={fps:.6f},format=yuva420p[c];[0:v][c]overlay=0:0:format=yuv420:eof_action=pass,"
-                    f"format=yuv420p[v];[0:a]{','.join(chain)},aresample=48000[a]", "-map", "[v]", "-map", "[a]"]
-            cmd += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-profile:v", "high", "-g", "60",
-                    "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
-        else:
-            cmd += ["-af", ",".join(chain) + ",aresample=48000", "-c:v", "copy"]  # picture is final already
-        cmd += ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "+faststart", out]
-        print("  final pass: audio" + (" and captions" if burn else ""), flush=True)
-        r = subprocess.run(cmd, capture_output=True, text=True, cwd=tmp)
-        if r.returncode != 0:
-            sys.exit("ffmpeg failed:\n" + r.stderr[-1500:])
-    if cap.get("srt", True):
-        write_srt(caption_events(words, reason, spans, rep, fps=fps), os.path.join(out_dir, "captions.srt"))
-    if burn and not vertical:
-        warn("captions are burned in; don't also upload captions.srt to the same YouTube video (viewers see both)")
-    sizes = [spans[i + 1][0] - spans[i][1] for i in range(len(spans) - 1)]
-    sheet = cut_sheet(out, spans, sizes, os.path.join(out_dir, "cuts.jpg"))
-    chapters = chapters_out(spec, spans, length)
-    if chapters:
-        with open(os.path.join(out_dir, "chapters.txt"), "w", encoding="utf-8") as fh:
-            fh.write("\n".join(f"{stamp(t)} {title}" for t, title in chapters) + "\n")
-    manifest = {"video": os.path.abspath(src), "edited": out, "bytes": os.path.getsize(out),
-                "seconds_before": round(total, 1), "seconds_after": round(length, 1), "cuts": len(spans) - 1,
-                "punch_ins": sum(1 for z in zooms if z > 1.0), "summary": summary,
-                "captions": os.path.join(out_dir, "captions.srt"), "cut_sheet": sheet,
-                "chapters": [[round(t, 1), title] for t, title in chapters],
-                "kept_spans": [[round(x, 3), round(y, 3)] for x, y in spans], "warnings": WARNINGS}
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
-        json.dump(manifest, fh, indent=2, ensure_ascii=False)
-    print(f"Done: {out}")
-    if WARNINGS:
-        print(f"{len(WARNINGS)} warning(s); check them before posting.")
-
-
-if __name__ == "__main__":
-    main()

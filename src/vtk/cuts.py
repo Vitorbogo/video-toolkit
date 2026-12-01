@@ -371,7 +371,7 @@ def main():
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")
           + (f", with {os.path.relpath(ep, ROOT)}" if edit else ", without edit.json") + ".")
     print("Review cuts and captions with the author before rendering; then write meta.json (publish-video skill).")
-    for w in warnings + ev.WARNINGS: print("  warning:", w)
+    for w in warnings: print("  warning:", w)
 
 
 if __name__ == "__main__":

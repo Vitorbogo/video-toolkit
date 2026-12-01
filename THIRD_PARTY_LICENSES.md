@@ -4,7 +4,8 @@
 
 `src/vtk/engine.py` started as a copy of `scripts/edit_video.py` from
 https://github.com/social-media-skills/video-editing-skill (commit `8b6fcf6`, 2026-10-30) and
-became our own code, changed freely. The MIT license requires the notice below to
+became our own code, changed freely. Its rendering, captions, audio chain, cut sheet, chapters and
+command line were removed (#22); the cut-decision core remains. The MIT license requires the notice below to
 accompany the copied parts:
 
 ```

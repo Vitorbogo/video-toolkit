@@ -49,7 +49,7 @@ def load(code):
 
 
 def clean(word):
-    """Lowercase word without punctuation, curly apostrophe as straight. Same as engine.clean."""
+    """Lowercase word without punctuation, curly apostrophe as straight. engine.py imports it."""
     return re.sub(r"[^\w']", "", word.lower().replace("’", "'"))
 
 
