@@ -9,12 +9,13 @@ Same inputs (meta.json, thumb.json, preset, video duration) = same publish.md, b
 Exits with code 1 on any ERROR: nothing is generated and an old publish.md becomes publish.md.stale.
 WARNINGS go at the top of publish.md.
 
-  python3 src/vtk/publish.py --name <name> --video <final mp4>   # covers: videos/<name>/covers (or --covers)
+  python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, shutil, subprocess, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import lang as lng
+from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -245,17 +246,16 @@ def read_json(path, label, errors):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Validates videos/<name>/meta.json and generates publish.md")
     ap.add_argument("--name", required=True, help="folder videos/<name>/ (or absolute path of the folder)")
-    ap.add_argument("--video", required=True, help="final mp4 (checks the duration)")
+    ap.add_argument("--video", help="final mp4, checks the duration (default: videos/<name>/final.mp4)")
     ap.add_argument("--covers", help="folder with the thumb.py covers (default: videos/<name>/covers)")
     ap.add_argument("--preset", default="presets/publish.json")
     ap.add_argument("--out", help="default: videos/<name>/publish.md")
     a = ap.parse_args(argv)
 
-    vdir = a.name if os.path.isabs(a.name) else os.path.join(ROOT, "videos", a.name)
-    name = os.path.basename(os.path.normpath(vdir))
-    out = os.path.abspath(a.out) if a.out else os.path.join(vdir, "publish.md")
-    covers = a.covers or os.path.join(vdir, "covers")
-    mp, tp = os.path.join(vdir, "meta.json"), os.path.join(vdir, "thumb.json")
+    v = workspace.fill(ap, a, {"video": workspace.FINAL})
+    out = os.path.abspath(a.out) if a.out else v.path("publish.md")
+    covers = a.covers or v.path("covers")
+    mp, tp = v.path("meta.json"), v.path(workspace.THUMB)
     errors, warnings = [], []
 
     P = read_json(a.preset if os.path.isabs(a.preset) else os.path.join(ROOT, a.preset), "preset", errors)
@@ -271,7 +271,7 @@ def main(argv=None):
     except ValueError as e: errors.append(str(e))
     spoken = None
     for f in ("edit.json", "transcript.json"):  # same order as cuts.py
-        fp = os.path.join(vdir, f)
+        fp = v.path(f)
         if not spoken and os.path.exists(fp):
             spoken = (read_json(fp, f, errors) or {}).get("lang")
     if M is not None and P is not None:
@@ -291,7 +291,7 @@ def main(argv=None):
     try:
         with open(os.path.join(covers, "covers.json"), encoding="utf-8") as f: used = json.load(f)
     except (OSError, ValueError): pass
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(name, M, P, dur, thumb, warnings, used))
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(v.name, M, P, dur, thumb, warnings, used))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

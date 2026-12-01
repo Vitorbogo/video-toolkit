@@ -7,7 +7,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import publish
+from vtk import publish, video
 
 with open(os.path.join(ROOT, "presets", "publish.json"), encoding="utf-8") as f:
     P = json.load(f)
@@ -324,6 +324,29 @@ class Main(unittest.TestCase):
         txt = self.read().decode("utf-8")
         self.assertIn("language en", txt)
         self.assertIn("The 4 parts of a good prompt", txt)
+
+    def run_name_only(self, name):
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"PATH": self.bin}), contextlib.redirect_stdout(buf):
+            rc = publish.main(["--name", name])
+        return rc, buf.getvalue()
+
+    def test_name_alone_uses_the_folders_final_video(self):
+        self.assertEqual(self.run_name_only(self.vdir)[0], 0)
+        os.remove(self.video)
+        rc, out = self.run_name_only(self.vdir)
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: video not found: " + self.video, out)
+
+    def test_plain_name_is_a_folder_under_videos(self):
+        with mock.patch.object(video, "VIDEOS", os.path.dirname(self.vdir)):
+            self.assertEqual(self.run_name_only("my-video")[0], 0)
+        self.assertTrue(os.path.exists(self.out))
+
+    def test_bad_name_is_a_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            publish.main(["--name", "../x"])
+        self.assertIn("--name must be a plain folder name", err.getvalue())
 
     def test_missing_video_without_traceback(self):
         rc, out = self.run_main(video=os.path.join(self.vdir, "no.mp4"))
