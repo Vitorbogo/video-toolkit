@@ -12,7 +12,7 @@ picture starts with the raw footage before B's start. In plan.json it is written
 Here: the picture timeline render.py draws (pure), the craft rules that decide whether a join can take a J-cut or an
 L-cut (cuts.py), and the mouth measurement those rules need (MediaPipe, local).
 
-Craft rules (true for any author; why in .claude/skills/edit-video/SKILL.md):
+Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
   - the gap removed at the join must be silence: over a removed filler or retake the borrowed footage shows the
     mouth forming other words;
   - the borrowed footage must show the author NOT speaking: no audio (a J-cut's ends before B's first word, an
