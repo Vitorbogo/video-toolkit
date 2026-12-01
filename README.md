@@ -153,12 +153,17 @@ Limits:
 - Short text (few function words) is not detected: set `"lang"` in `edit.json`.
 - Detection only chooses among the supported languages: a video in another language may come out as the closest one.
 - Mixed speech (both languages in one video) is not detected as either: set `"lang"` to the main one.
-- Retake cues ("let me start over"...) are detected by the engine only in English. Portuguese retakes ("deixa eu
-  falar de novo") go in `cut` by hand during review.
+- Retake cues come from the language preset (`retake_cues`, `soft_retake_cues`). A cue cuts the take that the words
+  after it restart: the sentence right before it when the restart opens with its first 3 words, or one further back
+  (within 20 s) that the restart repeats whole. A soft cue ("pera aí", "vamos de novo") with no restart found is not
+  cut but listed under "Possible retakes" in `edit-plan.md`. Missed: a restart worded differently (2 opening words in
+  common) and a take abandoned with no cue. Cut by mistake: a step really done again after a cue ("Deu erro. Vamos de
+  novo. Rode o comando..." repeating the sentence whole). Both show in `edit-plan.md`.
 
 Adding a language: create `presets/fillers-<code>.json` (two-letter code) with `fillers`, `extra_fillers`,
-`short_words`, `break_before` and `function_words` (see the `_note` in `fillers-en.json` for what each one means
-and what to leave out), and add cases to `tests/test_fillers.py`. Nothing else changes: `lang.py` finds the
+`retake_cues`, `soft_retake_cues`, `short_words`, `break_before` and `function_words` (see the `_note` in
+`fillers-en.json` and `fillers-pt.json` for what each one means and what to leave out), and add cases to
+`tests/test_fillers.py` and `tests/test_retakes.py`. Nothing else changes: `lang.py` finds the
 presets by file name. The language must be one Parakeet TDT v3 transcribes.
 
 ## Status (v0.2)

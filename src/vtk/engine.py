@@ -14,6 +14,7 @@ edit.json (the agent writes it; every key except "video" is optional):
   "fillers": ["um", "uh", "er", "erm", "hmm"],
   "extra_fillers": [],                  # opt-in: "like", "so", "you know", "basically"
   "stutters": true, "retakes": true, "voiced_gaps": true,
+  "retake_cues": ["let me start over"],  # default RETAKE_CUES; "soft_retake_cues": only with a restart (cue_retakes)
   "cut": [[61.2, 74.8, "tangent about the weather"]],
   "keep": [[300.0, 302.5]],             # protect a range from automatic cuts
   "replace": {"Cyrus Rex": "OSIRIS-REx"},  # fix misheard names in captions
@@ -40,7 +41,9 @@ FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/"
 DEFAULT_FILLERS = ["um", "uh", "uhm", "umm", "er", "erm", "ah", "hmm"]
 KEEP_REPEATS = {"very", "really", "that", "had", "is", "bye", "no", "yeah", "so", "ha", "go", "knock", "well"}
 RETAKE_CUES = ["let me start over", "let me say that again", "let me try that again", "let me redo that",
-               "let me rephrase that", "scratch that", "take two"]
+               "let me rephrase that", "scratch that", "take two"]  # default; the language presets have their own
+RESTART_WINDOW = 20.0  # s: how far back from a retake cue the restarted take may begin
+RESTART_WORDS = 3      # opening words a restart must repeat to prove it restarts that take
 FUNCTION_WORDS = {"a", "an", "the", "of", "to", "for", "and", "that", "with", "on", "in", "is", "our", "my",
                   "your", "their", "at", "by", "from", "as", "or", "but", "so", "i", "we", "it"}
 PRESETS = {
@@ -179,6 +182,76 @@ def sentences_of(words, gap=0.8):
     return out
 
 
+def find_cues(cw, cues):
+    """[(first, last)] word indices of every occurrence of the cue phrases in the cleaned words (no punctuation)."""
+    out = []
+    for cue in cues:
+        toks = [t for t in map(clean, cue.split()) if t]
+        n = len(toks)
+        out += [(i, i + n - 1) for i in range(len(cw) - n + 1) if n and cw[i:i + n] == toks]
+    return out
+
+
+def cue_retakes(words, cw, reason, sents, spec):
+    """Mark retakes announced by a spoken cue; returns the cues left for a person, in mark()'s "maybe" format.
+    A cue counts only where one is said: opening its sentence or right after a comma ("lê de novo" is speech), and
+    not before a colon ("De novo: a culpa é do cache" says it again on purpose).
+    The words after it restart an earlier take, which goes from its start through the cue: the sentence right
+    before the cue (or the cue's own, up to the cue) when it opens with the same RESTART_WORDS words; a sentence
+    further back (within RESTART_WINDOW) only when the restart repeats it whole.
+    "retake_cues" only ever mean "start over": with no restart found, the cue's own sentence still goes.
+    "soft_retake_cues" ("pera aí", "de novo") are also ordinary speech: with no restart found, nothing is cut, and
+    the cue is listed when it opens or closes its sentence."""
+    found = ([(a, b, True) for a, b in find_cues(cw, spec.get("retake_cues", RETAKE_CUES))]
+             + [(a, b, False) for a, b in find_cues(cw, spec.get("soft_retake_cues", []))])
+    # "de novo" inside "vamos de novo" is the same cue: the longer one decides
+    cues = sorted({c for c in found if not any(o[0] <= c[0] and c[1] <= o[1] and o[:2] != c[:2] for o in found)},
+                  key=lambda c: (c[0], not c[2]))
+    not_take = {k for a, b, _ in cues for k in range(a, b + 1)} | {k for k, r in enumerate(reason) if r}
+    sent_of = {k: (a, b) for a, b in sents for k in range(a, b + 1)}
+
+    def said(i, stop):  # the words of a take: no cues, fillers or stutters
+        return [cw[k] for k in range(i, stop) if k not in not_take]
+
+    maybe, listed = [], set()
+    for ci, ce, strong in cues:
+        si, se = sent_of.get(ci, (ci, ci))
+        opens = not said(si, ci)
+        if words[ce]["w"][-1:] == ":" or not (strong or opens or (ci and words[ci - 1]["w"][-1:] in ",;:")):
+            continue  # "lê de novo", "De novo: a culpa é do cache" (said again on purpose)
+        nxt = ce + 1  # the restart begins after the other cues and fillers that follow this one
+        while nxt < len(cw) and nxt in not_take:
+            nxt += 1
+        restart = said(nxt, min(len(cw), nxt + 60))
+        earlier = [(a, min(b + 1, ci)) for a, b in reversed(sents) if a < si] if strong or opens else []
+        start = None
+        for a, stop in ([] if opens else [(si, ci)]) + earlier:
+            if words[ci]["start"] - words[a]["start"] > RESTART_WINDOW:
+                break
+            take = said(a, stop)
+            need = take if said(stop, ci) else take[:RESTART_WORDS]  # further back: the whole sentence again
+            if len(need) >= RESTART_WORDS and restart[:len(need)] == need:
+                start = a
+                break
+        prev = next(((a, b) for a, b in sents if b == si - 1), None)
+        if start is None and strong:  # the cue's sentence goes; the one before only if the next repeats it
+            start = si
+            nb = next(((a, b) for a, b in sents if a == ce + 1), None)
+            if prev and nb:
+                pa, na = set(cw[prev[0]:prev[1] + 1]), set(cw[nb[0]:nb[1] + 1])
+                if pa and len(pa & na) / len(pa) >= 0.5:
+                    start = prev[0]
+        if start is not None:
+            for k in range(start, nxt):
+                reason[k] = reason[k] or "retake"
+        elif nxt not in listed and (opens or se < nxt):  # "Pera aí. Vamos de novo.": one entry
+            listed.add(nxt)
+            a = prev[0] if opens and prev else si
+            maybe.append((words[a]["start"], " ".join(w["w"] for w in words[a:nxt]),
+                          " ".join(w["w"] for w in words[nxt:sent_of.get(nxt, (nxt, nxt))[1] + 1])))
+    return maybe
+
+
 def mark(words, spec):
     """A reason for every word that goes (None = keep), and possible retakes for a person."""
     reason = [None] * len(words)
@@ -213,26 +286,11 @@ def mark(words, spec):
                 reason[i + 1] = reason[i + 1] or "stutter"
     if spec.get("retakes", True):
         sents = sentences_of(words)
-        text = " ".join(cw)
-        for cue in RETAKE_CUES:
-            for m in re.finditer(r"\b" + re.escape(cue) + r"\b", text):
-                ci = text[:m.start()].count(" ")
-                ce = ci + len(cue.split()) - 1
-                si = next((a for a, b in sents if a <= ci <= b), ci)
-                prev = next(((a, b) for a, b in sents if b == si - 1), None)
-                nxt = next(((a, b) for a, b in sents if a == ce + 1), None)
-                start = si
-                if prev and nxt:  # the take before the cue goes only if the next one repeats it
-                    pa = set(cw[prev[0]:prev[1] + 1])
-                    na = set(cw[nxt[0]:nxt[1] + 1])
-                    if pa and len(pa & na) / len(pa) >= 0.5:
-                        start = prev[0]
-                for k in range(start, min(ce + 1, len(words))):
-                    reason[k] = reason[k] or "retake"
+        maybe += cue_retakes(words, cw, reason, sents, spec)
         for (a1, b1), (a2, b2) in zip(sents, sents[1:]):
-            if words[a2]["start"] - words[b1]["end"] > 20:
+            if words[a2]["start"] - words[b1]["end"] > RESTART_WINDOW:
                 continue
-            n = min(3, b1 - a1 + 1, b2 - a2 + 1)
+            n = min(RESTART_WORDS, b1 - a1 + 1, b2 - a2 + 1)
             same_open = n >= 2 and cw[a1:a1 + n] == cw[a2:a2 + n]
             if not same_open:
                 continue
