@@ -152,6 +152,32 @@ class Apply(unittest.TestCase):
         jcut.apply(plan, [[2.5]], SILENT, 30, CLOSED, w)
         self.assertNotIn("j", plan[1]); self.assertIn("does not end a sentence", w[0])
 
+    def test_caption_line_across_the_join_is_no_sentence_end(self):
+        # videos/teste: the line "E eu fui pra Ost." spans two pieces; A holds only "E" (its later words start past
+        # A's end), yet A's caption event carries the whole line
+        line = "E eu fui pra Ost."
+        A = {"s": 0.0, "e": 1.1, "ev": [[0.27, 1.1, line]], "wt": [[0.27, 1.3, 1.55, 1.8, 1.95]]}
+        B = {"s": 3.0, "e": 5.0, "ev": [[0.0, 1.1, line]], "wt": [[-0.83, 0.2, 0.45, 0.7, 0.85]]}
+        self.assertFalse(jcut.sentence_end(A)); self.assertTrue(jcut.sentence_end(B))
+        removed = [(1.1, 3.0, "silence", "")]
+        self.assertEqual(jcut.candidates([A, B], removed, 30, CLOSED), [])
+        self.assertEqual(jcut.candidates([A, B], removed, 30, CLOSED, kind=jcut.LCUT), [])
+        for kind in (jcut.JCUT, jcut.LCUT):
+            plan, w = [dict(A), dict(B)], []
+            self.assertEqual(jcut.apply(plan, [[2.0]], removed, 30, CLOSED, w, kind=kind), [])
+            self.assertNotIn("j", plan[1]); self.assertIn("does not end a sentence", w[0])
+
+    def test_sentence_end_is_the_last_word_spoken_in_the_piece(self):
+        piece = lambda text, wt: {"s": 0.0, "e": 2.0, "ev": [[0.1, 2.0, text]], "wt": [wt]}
+        # a caption merged across a sentence end, the piece stopping after "ideia."
+        self.assertTrue(jcut.sentence_end(piece("Primeira ideia. Agora", [0.1, 0.6, 2.5])))
+        self.assertFalse(jcut.sentence_end(piece("Primeira ideia e agora", [0.1, 0.6, 1.0, 2.5])))
+        # replace changed the word count and the line goes on past the piece: unsure, so no sentence end
+        self.assertFalse(jcut.sentence_end(piece("Primeira ideia. Agora mesmo", [0.1, 0.6, 2.5])))
+        # the whole line in the piece: its end is the piece's end, whatever replace did to the word count
+        self.assertTrue(jcut.sentence_end(piece("Primeira ideia.", [0.1, 0.6, 0.9])))
+        self.assertFalse(jcut.sentence_end({"s": 0.0, "e": 2.0, "ev": [[0.1, 2.0, "Sem wt."]]}))  # old plan
+
     def test_zoom_on_the_same_join_refuses_the_jcut(self):
         plan, w = two(), []
         plan[1]["z"] = 1.15
@@ -189,6 +215,13 @@ class Decide(unittest.TestCase):
         self.assertEqual([c[0] for c in jc["candidates"]], [0])
         md = cuts.report(plan, [], [], 6.5, jcuts=jc)
         self.assertIn("## J-cut candidates", md); self.assertIn("sentence end", md)
+
+    def test_sentence_across_a_cut_is_no_candidate(self):
+        ws = words(phrase("Então eu fui", 0.0) + phrase("pra Ost ontem.", 3.5))
+        jc = {}
+        plan, _, _ = cuts.decide(ws, {}, 5.5, lang="pt", mouth=CLOSED, jcuts=jc)
+        self.assertEqual(len(plan), 2); self.assertEqual(plan[0]["ev"][-1][2], "Então eu fui pra Ost ontem.")
+        self.assertEqual((jc["candidates"], jc["l_candidates"]), ([], []))
 
     def test_zoom_at_the_join_refuses_the_jcut_in_edit_plan(self):
         jc, w = {}, []

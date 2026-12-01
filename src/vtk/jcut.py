@@ -134,8 +134,16 @@ def gap_reasons(removed, a, b):
 
 
 def sentence_end(seg):
-    ev = seg.get("ev") or []
-    return bool(ev) and ev[-1][2].rstrip()[-1:] in ".?!"
+    """Does the last word spoken in the piece end a sentence? A caption line can cross a cut, and each piece's event
+    carries the whole line: the piece's last word is the last of the line's words ("wt", one start per transcript
+    word) that starts inside the piece. When the line goes on past the piece, that word is read from the text only
+    if replace left the word count alone; otherwise (or with no "wt", an old plan) it is not a sentence end."""
+    ev, wt = seg.get("ev") or [], seg.get("wt") or []
+    if not ev or len(wt) != len(ev) or not wt[-1]: return False
+    text, starts = ev[-1][2].split(), wt[-1]
+    k = sum(1 for x in starts if x < seg["e"] - seg["s"])  # the line's words spoken in the piece
+    if k == len(starts): return ev[-1][2].rstrip()[-1:] in ".?!"
+    return 0 < k and len(text) == len(starts) and text[k - 1][-1:] in ".?!"
 
 
 def check(plan, n, removed, fps, area="both", mouth=None):
