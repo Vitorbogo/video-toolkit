@@ -46,7 +46,7 @@ def audio_offset(video):
 
 
 def _at(t, dt):
-    return round(float(t) + dt, 6)
+    return round(float(t) + dt, 4)  # 0.1 ms: finer than any analysis here
 
 
 def shift_edit(edit, dt):
