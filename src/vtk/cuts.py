@@ -17,8 +17,9 @@ breaks.
 Times: the recording's picture timeline (pts: what a player shows, what render.py seeks), also when its audio
 stream starts later (src/vtk/clock.py). plan.json, edit-plan.md and edit.json are all on it. A transcript.json from
 before that clock (no "clock": "pts") was measured on the audio's own samples, ~0.1 s early: on load its words and
-the times of the edit.json beside it (written against it) move by the recording's audio offset, in memory and once
-(the moved copy has the mark). `src/vtk/clock.py --name <name> --video RECORDING.mov` rewrites both files once, so
+the edit.json times read off it or off the audio (cut, keep, trim, jcut, lcut, pause, intro, outro) move by the
+recording's audio offset, in memory and once (the moved copy has the mark); zoom, blur and chapters were read off
+the picture and stay. `src/vtk/clock.py --name <name> --video RECORDING.mov` rewrites both files once, so
 edit-plan.md and edit.json read the same times while the edit goes on.
 
 edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,

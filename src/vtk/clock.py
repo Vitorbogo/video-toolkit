@@ -23,9 +23,12 @@ import argparse, json, os, shutil, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ALIGN = "aresample=first_pts=0"   # ffmpeg audio filter: sample 0 = pts 0 of the recording
 CLOCK = "pts"                     # transcript.json "clock" of a transcript measured on the picture's timeline
-SPANS = ("cut", "keep", "trim", "blur")                 # edit.json [[a, b, ...]]: a and b are times
-POINTS = ("zoom", "jcut", "lcut", "pause", "chapters")  # edit.json [[t, ...]]: t is a time
-SCALARS = ("intro", "outro")                            # edit.json t
+# edit.json times that move with an older transcript: the ones read off it or off the audio (intro and outro are
+# measured by RMS, edit-video's gotchas)
+SPANS = ("cut", "keep", "trim")         # [[a, b, ...]]: a and b are times
+POINTS = ("jcut", "lcut", "pause")      # [[t, ...]]: t is a time
+SCALARS = ("intro", "outro")            # t
+PICTURE = ("zoom", "blur", "chapters")  # read off the picture (a frame, a player): already pts, never moved
 
 
 def audio_offset(video):
@@ -50,7 +53,8 @@ def _at(t, dt):
 
 
 def shift_edit(edit, dt):
-    """Copy of edit.json with every time moved by dt (notes, factors, lengths and pixels untouched)."""
+    """Copy of edit.json with the times read off the transcript or the audio moved by dt (SPANS, POINTS, SCALARS).
+    PICTURE keys, notes, factors, lengths and pixels are untouched."""
     out = dict(edit)
     for k in SPANS + POINTS:
         if isinstance(edit.get(k), list):

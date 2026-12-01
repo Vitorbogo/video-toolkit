@@ -23,27 +23,28 @@ EDIT = {"lang": "pt", "style": "podcast", "replace": {"a": "b"}, "pauses": {"max
 
 
 class Shift(unittest.TestCase):
-    def test_every_time_key_moves_and_nothing_else(self):
+    def test_times_read_off_the_transcript_or_the_audio_move_and_nothing_else(self):
         e = clock.shift_edit(EDIT, 0.1)
         self.assertEqual(e["cut"], [[1.0, 5.7, "note"]])
         self.assertEqual(e["keep"], [[95.0, 96.2]])
         self.assertEqual(e["trim"], [[10.52, 11.05, "smack"]])
-        self.assertEqual(e["blur"], [[2.1, 3.1, 10, 20, 30, 40, "plate"]])  # pixels untouched
-        self.assertEqual(e["zoom"], [[12.1, 1.1]])  # the zoom factor is not a time
         self.assertEqual(e["jcut"], [[72.73, "both", "n"]])
         self.assertEqual(e["lcut"], [[40.1, 0.25]])  # the length is not a time
         self.assertEqual(e["pause"], [[30.1, 1.2, "n"]])
-        self.assertEqual(e["chapters"], [[0.1, "Intro"], [95.1, "Two"]])
-        self.assertEqual((e["intro"], e["outro"]), (7.1, 65.6))
+        self.assertEqual((e["intro"], e["outro"]), (7.1, 65.6))  # measured on the audio (RMS), per the skill
+        # read off the picture (a frame, a player): already pts, they stay
+        for k in ("blur", "zoom", "chapters"): self.assertEqual(e[k], EDIT[k])
         for k in ("lang", "style", "replace", "pauses"): self.assertEqual(e[k], EDIT[k])
         self.assertEqual(EDIT["cut"], [[0.9, 5.6, "note"]])  # the original is not touched
 
-    def test_every_documented_time_key_is_known(self):
-        # a new edit.json key holding times must be added to clock's lists, or old videos would mix two clocks
+    def test_every_documented_time_key_is_sorted(self):
+        # a new edit.json key holding times must be put in clock's lists: moved (transcript/audio) or picture
         with open(os.path.join(ROOT, "src", "vtk", "cuts.py"), encoding="utf-8") as f: doc = f.read().split('"""')[1]
+        moved = clock.SPANS + clock.POINTS + clock.SCALARS
         for k in ("cut", "keep", "trim", "zoom", "blur", "intro", "outro", "jcut", "pause", "lcut"):
             self.assertIn(f'"{k}"', doc)
-            self.assertIn(k, clock.SPANS + clock.POINTS + clock.SCALARS)
+            self.assertIn(k, moved + clock.PICTURE)
+        self.assertFalse(set(moved) & set(clock.PICTURE))
 
     def test_transcript_words_and_sentences_move_and_get_the_mark(self):
         t = clock.shift_transcript(OLD, 0.0837)
