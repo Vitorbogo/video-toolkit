@@ -21,12 +21,12 @@ end), snapped to the start of the next silence.
 Model (487 MB) in models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8 (ignored by git; how to download: README).
 Needs ffmpeg and `pip install sherpa-onnx numpy`.
 """
-import argparse, difflib, json, os, shutil, subprocess, sys, time, unicodedata, wave
+import argparse, difflib, json, os, sys, time, unicodedata, wave
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock
+from vtk import clock, ff
 from vtk import lang as lng
 MODEL = os.path.join(ROOT, "models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
 MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
@@ -45,14 +45,13 @@ def decode(path):
                     return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
         except (wave.Error, EOFError):
             pass
-    if not shutil.which("ffmpeg"):
-        sys.exit(f"ERROR: {path} needs ffmpeg to become mono 16 kHz (Mac: brew install ffmpeg; Linux: sudo apt install ffmpeg), "
-                 f"or pass a 16-bit mono 16 kHz WAV (ffmpeg -i X -vn -af {clock.ALIGN} -ac 1 -ar 16000 audio.wav).")
-    p = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-vn", "-af", clock.ALIGN, "-ac", "1",
-                        "-ar", str(SR), "-f", "s16le", "-"], capture_output=True)
-    if p.returncode or not p.stdout:
-        sys.exit(f"ERROR: ffmpeg could not read the audio of {path}: {p.stderr.decode('utf-8', 'replace').strip() or 'no audio'}")
-    return np.frombuffer(p.stdout, dtype=np.int16).astype(np.float32) / 32768
+    try:
+        raw = ff.pcm(path, SR, af=clock.ALIGN)
+    except ff.FFmpegError as e:
+        sys.exit(f"ERROR: {path} must become mono 16 kHz through ffmpeg, or be passed as a 16-bit mono 16 kHz WAV "
+                 f"(ffmpeg -i X -vn -af {clock.ALIGN} -ac 1 -ar 16000 audio.wav). {e}")
+    if not raw: sys.exit(f"ERROR: ffmpeg read no audio from {path}")
+    return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
 
 
 def frame_db(x, sr=SR, fr=FR):

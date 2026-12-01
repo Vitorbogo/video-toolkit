@@ -26,7 +26,7 @@ import argparse, json, math, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import preset, sfx
+from vtk import ff, preset, sfx
 
 EQ_TYPES = {"lowshelf": "lowshelf", "highshelf": "highshelf", "peak": "equalizer"}  # audio.eq: [type, Hz, dB, q]
 TOL_I = 0.5           # LU tolerance on the integrated loudness of the result
@@ -110,8 +110,12 @@ def next_pre_db(m, I, tp_plan, cur_db):
 
 
 def ffmpeg_ln(args):
-    try: r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats"] + args, capture_output=True, text=True)
-    except FileNotFoundError: sys.exit("ffmpeg not found in PATH")
+    """ff.run at loglevel info (loudnorm reports there) -> (result, loudnorm's JSON or None). A failed run comes back
+    as a result with its stderr, for the caller's own message; ffmpeg missing exits."""
+    try: r = ff.run(args, loglevel="info")
+    except ff.FFmpegError as e:
+        if not e.stderr: sys.exit(str(e))
+        r = subprocess.CompletedProcess(args, 1, "", e.stderr)
     return r, parse_loudnorm(r.stderr)
 
 
@@ -164,12 +168,9 @@ def mix_sfx(inp, cues, tmp):
     if missing: sys.exit("missing files in sfx/: %s (run src/vtk/sfx.py generate)" % missing)
     ins = [x for c in cues for x in ("-i", sfx.path(c["sound"]))]
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", inp, *ins, "-filter_complex",
-                            "[0:a:0]anull[voice];" + sfx.mix_filter(cues), "-map", "0:v?", "-map", "[mix]",
-                            "-c:v", "copy", "-c:a", "pcm_s16le", "-ar", "48000", "-f", "mov", tmp],
-                           capture_output=True, text=True)
-    except FileNotFoundError: sys.exit("ffmpeg not found in PATH")
-    if r.returncode: print(r.stderr[-800:]); sys.exit("ffmpeg failed to mix the effects")
+        ff.run(["-y", "-i", inp, *ins, "-filter_complex", "[0:a:0]anull[voice];" + sfx.mix_filter(cues),
+                "-map", "0:v?", "-map", "[mix]", "-c:v", "copy", "-c:a", "pcm_s16le", "-ar", "48000", "-f", "mov", tmp])
+    except ff.FFmpegError as e: sys.exit(f"could not mix the effects: {e}")
     print("sound effects: %d mixed" % len(cues))
     return tmp
 

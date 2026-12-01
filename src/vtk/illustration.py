@@ -19,7 +19,7 @@ import argparse, datetime, json, os, re, shutil, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, lucide, preset  # noqa: E402
+from vtk import brand as brand_mod, ff, lucide, preset  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -270,20 +270,17 @@ def panel_spread(frame, box):
 def grab(video, t, w, h):
     """One frame of `video` at `t` seconds as an h x w x 3 uint8 array (RGB)."""
     import numpy as np
-    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", video, "-frames:v", "1",
-                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
-    if r.returncode or len(r.stdout) != w * h * 3:
-        raise SystemExit(f"check: could not read a frame of {video} at {t:g}s: {r.stderr.decode()[-300:]}")
-    return np.frombuffer(r.stdout, np.uint8).reshape(h, w, 3)
+    try:
+        return np.frombuffer(ff.grab(video, t, None, (w, h)), np.uint8).reshape(h, w, 3)
+    except ff.FFmpegError as e:
+        raise SystemExit(f"check: could not read a frame of {video} at {t:g}s: {e}")
 
 
 def video_size(video):
-    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
-                        "-of", "csv=p=0:s=x", video], capture_output=True, text=True)
-    m = re.match(r"(\d+)x(\d+)", r.stdout.strip())
-    if r.returncode or not m:
-        raise SystemExit(f"check: could not read the size of {video}: {r.stderr.strip()[-300:]}")
-    return int(m.group(1)), int(m.group(2))
+    try:
+        return ff.probe(video)[:2]
+    except ff.FFmpegError as e:
+        raise SystemExit(f"check: could not read the size of {video}: {e}")
 
 
 def stand_in(path, P, duration):
@@ -292,9 +289,9 @@ def stand_in(path, P, duration):
     S = P["source"]
     w = S.get("w") or max(c[0] + c[2] for c in (S["camera_crop"], S["slide_crop"]))
     h = S.get("h") or max(c[1] + c[3] for c in (S["camera_crop"], S["slide_crop"]))
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:r={P['canvas']['fps']}",
-                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", f"{duration:g}",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "pcm_s16le", path], check=True)
+    ff.run(["-y", "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:r={P['canvas']['fps']}",
+            "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", f"{duration:g}",
+            "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "pcm_s16le", path])
 
 
 def check_one(work, style, variant, brand, preset_path, P):

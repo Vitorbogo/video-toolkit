@@ -374,7 +374,7 @@ def mouth_meter(video, crop, warnings=None):
     in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
     frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
     (not measurable) without MediaPipe or the model."""
-    import subprocess
+    from vtk import ff
     tools = face_tools(warnings, "J/L-cut", "the mouth can't be checked (camera J/L-cuts refused)")
     if tools is None: return None
     np, mp, mpt, vision, face = tools
@@ -385,9 +385,12 @@ def mouth_meter(video, crop, warnings=None):
 
     def mouth(t0, t1, last=False):
         if t1 - t0 < 1.0 / MOUTH_FPS: return None
-        raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", video,
-                              "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{H},fps={MOUTH_FPS}",
-                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        try:
+            raw = ff.run(["-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", video,
+                          "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{H},fps={MOUTH_FPS}",
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], binary=True).stdout
+        except ff.FFmpegError:
+            raw = b""  # no frame read: nothing measured
         size, states = W * H * 3, []
         with vision.FaceLandmarker.create_from_options(opts) as lm:
             for i in range(len(raw) // size):

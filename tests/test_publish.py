@@ -242,10 +242,13 @@ class CoverAndDuration(unittest.TestCase):
         self.assertTrue(any("230.0 s" in a for a in warnings), warnings)
 
 
-def fake_ffprobe(bindir, output):
+def fake_ffprobe(bindir, duration):
+    """An ffprobe that reports a 1080x1920 30 fps video of `duration` (a string, as ffprobe prints it)."""
     p = os.path.join(bindir, "ffprobe")
+    out = json.dumps({"streams": [{"width": 1080, "height": 1920, "r_frame_rate": "30/1"}],
+                      "format": {"duration": duration}})
     with open(p, "w") as f:
-        f.write(f"#!/bin/sh\necho '{output}'\n")
+        f.write(f"#!/bin/sh\necho '{out}'\n")
     os.chmod(p, 0o755)
 
 

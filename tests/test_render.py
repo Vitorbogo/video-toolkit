@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import array, contextlib, io, json, os, shutil, sys, tempfile, unittest
+import array, contextlib, io, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))

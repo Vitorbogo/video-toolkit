@@ -83,6 +83,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import caption_text
 from vtk import clock
 from vtk import engine as ev
+from vtk import ff
 from vtk import jcut
 from vtk import lang as lng
 from vtk import pauses
@@ -456,7 +457,8 @@ def main():
     lang, why = resolve_lang(edit, transcript)
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
-    _, _, total, _ = ev.probe(a.video)
+    try: total = ff.probe(a.video).duration
+    except ff.FFmpegError as e: sys.exit(f"ERROR: {e}")
     print("listening and looking...", flush=True)
     db, floor = ev.audio_energy(a.video)
     blacks, scenes = ev.visual_events(a.video)

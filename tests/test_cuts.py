@@ -62,6 +62,9 @@ def room(voice, n=600):
     return [lvl(k * 0.01) for k in range(n)]
 
 
+PROBE = lambda p: cuts.ff.Probe(100, 100, 5.0, 60.0)  # no recording: a 5 s one
+
+
 class Decide(unittest.TestCase):
     def test_article_stays_and_hesitation_leaves_video_and_captions(self):
         ws = words([("Estou", 0.0, 0.3), ("com", 0.4, 0.6), ("um", 0.7, 0.8), ("contrato.", 0.9, 1.4),
@@ -397,11 +400,11 @@ class Cli(unittest.TestCase):
             for f, data in (("transcript.json", {"clock": "pts", "words": ws}), ("edit.json", {"cut": [[1.5, 2.6]]}),
                             ("plan.json", ["revisado"])):
                 with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
-            stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
+            stubs = dict(check_tools=lambda: None,
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x"]
             with open(os.devnull, "w") as nul, mock.patch.object(cuts, "ROOT", d), \
-                    mock.patch.multiple(cuts.ev, **stubs), mock.patch("sys.stdout", new=nul):
+                    mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=nul):
                 with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit):
                     cuts.main()  # without --force it doesn't overwrite
                 with mock.patch.object(sys, "argv", argv + ["--force"]):
@@ -421,11 +424,11 @@ class Cli(unittest.TestCase):
             ws = words(phrase("Today I want, um, to show you how it works.", 0.0))
             with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh:
                 json.dump({"clock": "pts", "lang": "en", "words": ws}, fh)
-            stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
+            stubs = dict(check_tools=lambda: None,
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
             out = io.StringIO()
-            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), mock.patch("sys.stdout", new=out):
+            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=out):
                 with mock.patch.object(sys, "argv", argv):
                     cuts.main()
                 self.assertIn("language: en (transcript.json)", out.getvalue())
@@ -445,10 +448,10 @@ class Cli(unittest.TestCase):
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
             ws = words(phrase("Primeiro isso.", 0.0) + phrase("Depois aquilo.", 3.5))
             with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh: json.dump({"words": ws}, fh)
-            stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
+            stubs = dict(check_tools=lambda: None,
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
-            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), \
+            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
                     mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
                 with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), self.assertRaises(SystemExit) as e:
                     cuts.main()
