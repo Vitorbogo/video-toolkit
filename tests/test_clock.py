@@ -55,28 +55,22 @@ class Shift(unittest.TestCase):
         self.assertEqual(OLD["words"][0]["start"], 1.0)
 
 
-class OnVideoClock(unittest.TestCase):
-    def test_old_transcript_moves_with_its_edit_json(self):
-        t, e, dt = clock.on_video_clock(OLD, EDIT, "/r.mov", offset=lambda v: 0.0837)
-        self.assertEqual(dt, 0.0837)
-        self.assertEqual(t["words"][0]["start"], 1.0837)
-        self.assertEqual(e["trim"], [[10.5037, 11.0337, "smack"]])
+class Refusal(unittest.TestCase):
+    def test_an_older_transcript_is_refused_with_the_way_out(self):
+        why = clock.refusal(OLD, "/r.mov", "videos/x/transcript.json", offset=lambda v: 0.0837)
+        self.assertIn("videos/x/transcript.json", why)
+        self.assertIn("0.084", why)
+        self.assertIn("src/vtk/clock.py --name", why)
 
-    def test_never_twice(self):
-        t, e, _ = clock.on_video_clock(OLD, EDIT, "/r.mov", offset=lambda v: 0.0837)
-        t2, e2, dt = clock.on_video_clock(t, e, "/r.mov", offset=lambda v: self.fail("probed again"))
-        self.assertEqual(dt, 0.0)
-        self.assertEqual((t2, e2), (t, e))
+    def test_a_transcript_on_the_clock_passes_without_a_probe(self):
+        self.assertIsNone(clock.refusal(dict(OLD, clock=clock.CLOCK), "/r.mov", "t",
+                                        offset=lambda v: self.fail("no probe needed")))
 
-    def test_new_transcript_and_its_edit_json_are_already_on_the_clock(self):
-        new = dict(OLD, clock=clock.CLOCK)
-        t, e, dt = clock.on_video_clock(new, EDIT, "/r.mov", offset=lambda v: self.fail("no probe needed"))
-        self.assertEqual((t, e, dt), (new, EDIT, 0.0))
+    def test_an_older_transcript_whose_audio_starts_with_the_picture_passes(self):
+        self.assertIsNone(clock.refusal(OLD, "/r.mov", "t", offset=lambda v: 0.0))
 
-    def test_audio_with_the_picture_changes_nothing_but_the_mark(self):
-        t, e, dt = clock.on_video_clock(OLD, EDIT, "/r.mov", offset=lambda v: 0.0)
-        self.assertEqual((t["words"], e, dt), (OLD["words"], EDIT, 0.0))
-        self.assertEqual(t["clock"], clock.CLOCK)
+    def test_no_in_memory_shift_left(self):
+        self.assertFalse(hasattr(clock, "on_video_clock"))  # migrate is the one conversion
 
 
 class Migrate(unittest.TestCase):
@@ -99,6 +93,13 @@ class Migrate(unittest.TestCase):
         self.assertEqual(self.read("edit.json.bak"), EDIT)
         with open(os.path.join(self.d, "transcript.txt"), encoding="utf-8") as f:
             self.assertIn("[00:01.1-00:01.7] Oi, tudo", f.read())
+        self.assertIsNone(clock.refusal(self.read("transcript.json"), "/r.mov", "t", offset=lambda v: 0.1))
+
+    def test_audio_with_the_picture_only_gets_the_mark(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(clock.migrate(self.d, "/r.mov", offset=lambda v: 0.0), 0.0)
+        self.assertEqual(self.read("transcript.json"), dict(OLD, clock=clock.CLOCK))
+        self.assertEqual(self.read("edit.json"), EDIT)
 
 
 class Transcriber(unittest.TestCase):

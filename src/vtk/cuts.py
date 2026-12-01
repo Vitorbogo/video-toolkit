@@ -16,11 +16,11 @@ breaks.
 
 Times: the recording's picture timeline (pts: what a player shows, what render.py seeks), also when its audio
 stream starts later (src/vtk/clock.py). plan.json, edit-plan.md and edit.json are all on it. A transcript.json from
-before that clock (no "clock": "pts") was measured on the audio's own samples, ~0.1 s early: on load its words and
-the edit.json times read off it or off the audio (cut, keep, trim, jcut, lcut, pause, intro, outro) move by the
-recording's audio offset, in memory and once (the moved copy has the mark); zoom, blur and chapters were read off
-the picture and stay. `src/vtk/clock.py --name <name> --video RECORDING.mov` rewrites both files once, so
-edit-plan.md and edit.json read the same times while the edit goes on.
+before that clock (no "clock": "pts") was measured on the audio's own samples, ~0.1 s early, and so was the edit.json
+written against it: cuts.py refuses it until `src/vtk/clock.py --name <name> --video RECORDING.mov` converts the video
+once (otherwise edit-plan.md and edit.json would read different clocks). The conversion moves the edit.json times read
+off the transcript or the audio (cut, keep, trim, jcut, lcut, pause, intro, outro); zoom, blur and chapters were read
+off the picture and stay.
 
 edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,
 replace, extra_fillers...) and ours (trim, zoom, blur, lang):
@@ -511,10 +511,8 @@ def main():
     P = preset.load(a.preset or (pv if os.path.exists(pv) else "presets/tiktok-vertical.json"))
     fps = float(P.get("canvas", {}).get("fps", 30))
     transcript = read_json(a.transcript or os.path.join(vdir, "transcript.json"))
-    transcript, edit, dt = clock.on_video_clock(transcript, edit, a.video)
-    if dt: print(f"transcript.json from before the picture's clock: it and edit.json moved {dt:+.3f} s on load "
-                 f"(the audio starts {dt:.3f} s after the picture; src/vtk/clock.py --name {a.name} rewrites them once)",
-                 flush=True)
+    why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or os.path.join(vdir, "transcript.json"), ROOT))
+    if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))
     words = transcript["words"]
     lang, why = resolve_lang(edit, transcript)
     print(f"language: {lang} ({why})", flush=True)

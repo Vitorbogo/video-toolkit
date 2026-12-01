@@ -451,27 +451,25 @@ class Cli(unittest.TestCase):
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
 
-    def test_transcript_from_before_the_clock_moves_with_its_edit_json(self):
-        # words and edit.json in the audio's own samples; the audio starts 0.2 s after the picture (src/vtk/clock.py)
+    def test_transcript_from_before_the_clock_is_refused(self):
+        # words in the audio's own samples, the audio 0.2 s after the picture: an in-memory shift would put
+        # edit-plan.md on another clock than edit.json (a time copied from one to the other moves twice)
         with tempfile.TemporaryDirectory() as d:
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
-            ws = words(phrase("Primeiro isso.", 0.0) + phrase("Frase abandonada.", 1.5) + phrase("Depois aquilo.", 3.5))
-            for f, data in (("transcript.json", {"words": ws}), ("edit.json", {"cut": [[1.5, 2.2]]})):
-                with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
+            ws = words(phrase("Primeiro isso.", 0.0) + phrase("Depois aquilo.", 3.5))
+            with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh: json.dump({"words": ws}, fh)
             stubs = dict(check_tools=lambda: None, probe=lambda p: (100, 100, 5.0, 60.0),
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-            out = io.StringIO()
+            argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
             with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), \
-                    mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), mock.patch("sys.stdout", new=out), \
-                    mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]):
-                cuts.main()
-            self.assertIn("moved +0.200 s", out.getvalue())
-            with open(os.path.join(v, "plan.json"), encoding="utf-8") as fh: plan = json.load(fh)
-            self.assertEqual(text_of(plan), "Primeiro isso. Depois aquilo.")  # the cut moved with the words
-            self.assertEqual(plan[0]["wt"], [[0.2, 0.6]])  # the words are 0.2 s later on the picture's clock
-            with open(os.path.join(v, "transcript.json"), encoding="utf-8") as fh:
-                self.assertNotIn("clock", json.load(fh))  # in memory: the file is not rewritten
-
+                    mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
+                with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), self.assertRaises(SystemExit) as e:
+                    cuts.main()
+                self.assertIn("clock.py --name x", str(e.exception))
+                self.assertFalse(os.path.exists(os.path.join(v, "plan.json")))
+                with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.0):
+                    cuts.main()  # audio with the picture: nothing to convert
+            self.assertTrue(os.path.exists(os.path.join(v, "plan.json")))
 
 if __name__ == "__main__":
     unittest.main()

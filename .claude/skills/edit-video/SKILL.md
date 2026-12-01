@@ -91,8 +91,10 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   (`src/vtk/clock.py`). When you measure the audio yourself (RMS windows, a stutter's onset, a `trim`'s edges), decode
   with `-af aresample=first_pts=0` or seek with `-ss`, never plain from sample 0: those times come out early by the
   offset and the trim eats the next word. A video transcribed before this (`transcript.json` without `"clock"`):
-  `cuts.py` moves its words and `edit.json` on load; to go on editing it, run `src/vtk/clock.py --name <name> --video
-  RECORDING.mov` once, so `edit.json`, `transcript.txt` and `edit-plan.md` read the same times.
+  `cuts.py` refuses it when the audio starts late; run `src/vtk/clock.py --name <name> --video RECORDING.mov` once. It
+  moves the transcript and the `edit.json` times read off it or the audio (cut, keep, trim, jcut, lcut, pause, intro,
+  outro), not zoom/blur/chapters (read off the picture), so `edit.json`, `transcript.txt` and `edit-plan.md` read the
+  same times.
 - **Camera-only recording:** the face moves as the author leans in and back. Measure `camera_crop` on frames from
   the whole video, not only the first ones, or the crop cuts the chin.
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets

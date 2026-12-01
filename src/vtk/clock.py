@@ -8,15 +8,15 @@ transcript's words, the engine's loudness, the silences) would be early by that 
 J-cut with it. ALIGN goes in every decode of the recording's audio: it pads the start with silence so sample 0 is
 pts 0 (and trims, if the audio ever started before the picture).
 
-transcript.json written since carries "clock": "pts". One without it was measured on the audio's own samples:
-on_video_clock() moves its words and sentences, and the times of the edit.json written against it (they were read
-off it), by the recording's audio offset, in memory. The moved copy has the mark, so it never moves twice; a
-transcript with the mark leaves edit.json as it is (its times are pts). cuts.py and engine.py call it on load.
-
-To bring an older video's files onto the clock once (then edit-plan.md, transcript.txt and edit.json all read pts):
+transcript.json written since carries "clock": "pts". One without it was measured on the audio's own samples, and
+the edit.json written against it with it. cuts.py and engine.py refuse it (refusal()) when the recording's audio
+does start late: converting it only in memory would put edit-plan.md on the picture's clock while edit.json stays on
+the audio's, and a time copied from one to the other would move twice. The one conversion, once:
   python3 src/vtk/clock.py --name <name> --video RECORDING.mov
-rewrites videos/<name>/transcript.json, transcript.txt and edit.json (the previous ones go to .bak); a second run
-does nothing. Notes inside edit.json items keep their text (a time written in a note is not moved).
+rewrites videos/<name>/transcript.json, transcript.txt and edit.json (the previous ones go to .bak) and marks the
+transcript, so a second run does nothing. In edit.json it moves the times read off the transcript or the audio (SPANS,
+POINTS, SCALARS), not those read off the picture (PICTURE). Notes inside edit.json items keep their text (a time
+written in a note is not moved).
 """
 import argparse, json, os, shutil, subprocess, sys
 
@@ -76,13 +76,15 @@ def shift_transcript(transcript, dt):
     return out
 
 
-def on_video_clock(transcript, edit, video, offset=None):
-    """(transcript, edit, dt) on the picture's timeline. A transcript with the clock mark is returned as it is, with
-    edit; an older one and its edit.json move by the recording's audio offset dt (copies; the mark set)."""
-    if transcript.get("clock") == CLOCK: return transcript, edit, 0.0
+def refusal(transcript, video, where, offset=None):
+    """Why this transcript can't be used as it is, or None. Only an older one (no clock mark) whose recording's audio
+    starts after its picture is refused; one on the clock passes without a probe."""
+    if transcript.get("clock") == CLOCK: return None
     dt = (offset or audio_offset)(video)
-    if not dt: return dict(transcript, clock=CLOCK), edit, 0.0
-    return shift_transcript(transcript, dt), shift_edit(edit, dt), dt
+    if not dt: return None
+    return (f"{where} is from before the picture's clock: its times (and edit.json's) are {dt:.3f} s early, the "
+            f"recording's audio starting {dt:.3f} s after its picture. Convert the video once: python3 src/vtk/clock.py "
+            f"--name <name> --video {video}")
 
 
 def stamp(t):
@@ -99,7 +101,8 @@ def migrate(vdir, video, offset=None):
         with open(ep, encoding="utf-8") as f: edit = json.load(f)
     if transcript.get("clock") == CLOCK:
         print(f"{os.path.relpath(tp, ROOT)} is already on the picture's clock: nothing to do."); return 0.0
-    t, e, dt = on_video_clock(transcript, edit, video, offset)
+    dt = (offset or audio_offset)(video)
+    t, e = shift_transcript(transcript, dt), shift_edit(edit, dt)
     for p, obj in ((tp, t), (ep, e)):
         if p == ep and not os.path.exists(ep): continue
         shutil.copyfile(p, p + ".bak")
