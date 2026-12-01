@@ -16,7 +16,7 @@ edit.json (the agent writes it; every key except "video" is optional):
   "stutters": true, "retakes": true, "voiced_gaps": true,
   "retake_cues": ["let me start over"],  # default RETAKE_CUES; "soft_retake_cues": only with a restart (cue_retakes)
   "cut": [[61.2, 74.8, "tangent about the weather"]],
-  "keep": [[300.0, 302.5]],             # protect a range from automatic cuts
+  "keep": [[300.0, 302.5, "note"]],     # protect a range from automatic cuts (the note is optional)
   "replace": {"Cyrus Rex": "OSIRIS-REx"},  # fix misheard names in captions
   "punch_in": 1.10,                     # 0 turns punch-ins off
   "format": "source",                   # or "vertical" (1080x1920, crop on "focus_x")
@@ -25,7 +25,8 @@ edit.json (the agent writes it; every key except "video" is optional):
   "audio": {"denoise": true, "lufs": -14},
   "chapters": [[0, "Intro"], [95.0, "How the camera works"], [240.0, "What we learned"]]
 }
-Times (cut, keep, chapters) are in the original video; the script maps chapters to the edit.
+Times (cut, keep, chapters) are in the original video, on its picture's timeline (src/vtk/clock.py: a transcript
+from before that clock is refused until clock.py converts it); the script maps chapters to the edit.
 
 --plan writes edit-plan.md (every removal with its reason, and possible retakes left for a
 person to decide) without rendering. A render writes edited/edited.mp4, captions.srt,
@@ -35,6 +36,8 @@ Needs ffmpeg (any build) and Pillow (pip install pillow). Standard library other
 import argparse, array, functools, json, math, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+from vtk import clock
 FONT_DIR = os.path.join(HERE, "..", "..", "assets", "fonts")
 FONT_FILES = ["Poppins-ExtraBold.ttf", "Poppins-Bold.ttf"]
 FONT_URL = "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/"
@@ -58,6 +61,19 @@ VERTICAL = (1080, 1920)
 EYE_LINE = 0.38
 SR = 8000              # analysis sample rate (enough to find speech edges, and fast)
 WIN = 0.01             # 10 ms analysis windows
+FADE_DB = 18.0         # a word's voice lasts while the sound stays within this of the speech level (voice_ends()).
+#                        teste/teste2: speech median -39.6/-38.0 dB (10 ms windows inside kept words); drawn vowels
+#                        past Parakeet's end at -35..-50 dB; breaths and room in a pause at -58 dB and below
+QUIET_RUN = 0.15       # s: the voice has ended when the mean level of this long is under the line. A stop consonant
+#                        inside a word is up to ~0.07 s of silence ("interes|sante", teste 72.4) and must not end it
+NEAR_SPEECH = 10.0     # dB: sound within this of the speech level, VOICE_RUN long, in a pause is a word the transcript
+VOICE_RUN = 0.10       # missed (spoken()). teste 45.25 "d-" at -26 dB and teste2 25.5 at -33..-36 dB (voiced, ~130 Hz,
+#                        the author's pitch) vs the pauses kept whole: at most -47 dB for 0.02 s; an unvoiced inhale at
+#                        -44..-49 dB (teste 62.7) stays under the line at 10 dB (it crossed it at 12)
+FADE_CAP = 0.6         # s: the voice runs on past the transcriber's end at most this. The longest drawn vowels on
+#                        the test videos were 0.48 s ("que(eee)", teste) and 0.58 s ("não", teste2); a sound that
+#                        doesn't fade within it (a hum, an untranscribed "ééé" glued to the word) is not the word:
+#                        the word then ends at its first dip, or at Parakeet's end + 30 ms (voice_ends())
 WARNINGS = []
 
 
@@ -113,7 +129,7 @@ def clean(w):
 
 def audio_energy(src):
     """Loudness of every 10 ms of audio, in dB, plus the room's noise floor."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vn", "-ac", "1", "-ar", str(SR),
+    p = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vn", "-af", clock.ALIGN, "-ac", "1", "-ar", str(SR),
                         "-f", "s16le", "-"], capture_output=True)
     if p.returncode != 0 or not p.stdout:
         return [], -60.0
@@ -148,10 +164,10 @@ def loud(db, t):
     return db[i] if 0 <= i < len(db) else -120.0
 
 
-def quiet_after(db, floor, t, limit, stop):
-    """First time at or after t where 30 ms stay under the noise floor + 6 dB, plus 30 ms.
+def quiet_after(db, floor, t, limit, stop, th=None):
+    """First time at or after t where 30 ms stay under th (default: the noise floor + 6 dB), plus 30 ms.
     None if there's no such spot within limit (or before stop)."""
-    th, k, run_q = floor + 6, t, 0.0
+    th, k, run_q = floor + 6 if th is None else th, t, 0.0
     while k < min(t + limit, stop):
         run_q = run_q + WIN if loud(db, k) < th else 0.0
         if run_q >= 0.03:
@@ -168,6 +184,63 @@ def quiet_before(db, floor, t, limit, stop):
             return max(k - 0.03, stop)
         k -= WIN
     return None
+
+
+def speech_level(db, words, reason):
+    """Median level (dB) of the 10 ms windows inside the kept words: the video's own speech level, or None."""
+    lv = sorted(db[k] for w, r in zip(words, reason) if r is None
+                for k in range(int(round(w["start"] / WIN)), int(round(w["end"] / WIN))) if 0 <= k < len(db))
+    return lv[len(lv) // 2] if lv else None
+
+
+def spoken(db, speech, a, b):
+    """(start, end) of the sound at speech level between a and b (a word the transcript missed: a stutter, an "ééé",
+    a cough): from the first to the last run of VOICE_RUN or more whose 20 ms level is within NEAR_SPEECH of the
+    speech level. None when there is none (a breath, the room) or no speech level."""
+    if speech is None: return None
+    k0, k1 = max(0, int(round(a / WIN))), min(len(db), int(round(b / WIN)))
+    lv = [10 * math.log10((10 ** (db[k] / 10) + 10 ** (db[k + 1] / 10)) / 2) for k in range(k0, k1 - 1)]
+    need, runs, n = int(round(VOICE_RUN / WIN)), [], 0
+    for j, x in enumerate(lv + [-200.0]):
+        if x > speech - NEAR_SPEECH: n += 1; continue
+        if n >= need: runs.append((k0 + j - n, k0 + j + 1))
+        n = 0
+    return (runs[0][0] * WIN, min(k1, runs[-1][1]) * WIN) if runs else None
+
+
+def voice_ends(words, reason, db, floor, total, speech=None):
+    """Where each word's voice ends: the transcriber's end pushed out to the first QUIET_RUN whose mean level is under
+    the speech level - FADE_DB (or the noise floor + 6 dB, whichever is higher), up to FADE_CAP; never closer than
+    PRE_ROLL to the next kept word's start, nor into a removed word (loud right up to there: that stop). Without
+    audio, the end + 30 ms. No QUIET_RUN inside FADE_CAP (a hum or an "ééé" glued to the word, which spoken() must
+    then see in the pause): where the level first dips under that line (a drawn vowel, then the hum: teste2 "não",
+    25.4), or the end + 30 ms when it never does.
+    Craft rule: a piece ends after the voice fades, not at the transcriber's word end. Parakeet's word end is early
+    on a drawn or final vowel: cut there (plus the style's beat) the vowel is chopped (teste: "é que(eee) | a base",
+    the voice 0.48 s past the word end; the last "organizado."; teste2 "Polônia.", 0.3 s)."""
+    if speech is None and db: speech = speech_level(db, words, reason)
+    th = floor + 6 if speech is None else max(floor + 6, speech - FADE_DB)
+    run = int(round(QUIET_RUN / WIN))
+    out = []
+    for i, w in enumerate(words):
+        e = w["end"]
+        if not db: out.append(e + 0.03); continue
+        limit = total if i + 1 == len(words) else words[i + 1]["start"] - (PRE_ROLL if reason[i + 1] is None else 0.0)
+        stop = min(limit, e + FADE_CAP)
+        k, end = int(round(e / WIN)), None
+        while k * WIN < stop:  # the fade starts inside the cap; its quiet run may reach past it (not past limit)
+            win = [db[j] for j in range(k, min(k + run, int(round(limit / WIN)) + 1, len(db)))]
+            if not win or 10 * math.log10(sum(10 ** (x / 10) for x in win) / len(win)) < th:
+                end = k * WIN; break
+            k += 1
+        if stop <= e: out.append(e + 0.03)
+        elif end is not None: out.append(max(e, end))
+        elif stop < e + FADE_CAP - 1e-9: out.append(stop)  # loud up to the next word: the voice runs on into it
+        else:  # no fade inside the cap: what goes on (a hum, an "ééé" glued to the word) is not the word's voice;
+            # it ends where its level first dips under the line, or at the word end + 30 ms with no dip at all
+            k0, k1 = int(round(e / WIN)), min(len(db), int(round(stop / WIN)))
+            out.append(next((k * WIN for k in range(k0, k1) if db[k] < th), e + 0.03))
+    return out
 
 
 # ---------- deciding what to cut ----------
@@ -258,6 +331,11 @@ def cue_retakes(words, cw, reason, sents, spec):
     return maybe
 
 
+def keeps(spec):
+    """edit.json "keep" -> [(a, b)]: each item is [a, b] or [a, b, "note"], like "cut" and "trim"."""
+    return [(float(it[0]), float(it[1])) for it in spec.get("keep", [])]
+
+
 def mark(words, spec):
     """A reason for every word that goes (None = keep), and possible retakes for a person."""
     reason = [None] * len(words)
@@ -312,15 +390,25 @@ def mark(words, spec):
         for i, w in enumerate(words):
             if w["start"] >= s - 0.02 and w["end"] <= e + 0.02:
                 reason[i] = "cut: " + (item[2] if len(item) > 2 else "by hand")
-    for s, e in spec.get("keep", []):
+    for s, e in keeps(spec):
         for i, w in enumerate(words):
             if w["start"] >= s - 0.02 and w["end"] <= e + 0.02:
                 reason[i] = None
     return reason, maybe
 
 
-def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
-    """Source-time spans to keep, and a log of every removal with its reason."""
+def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None, ends=None,
+               speech=None):
+    """Source-time spans to keep, and a log of every removal with its reason.
+    holds = {index of the kept word before a pause: seconds of that pause to keep, heard from word end to word start
+    (math.inf: all of it)}: a pause the style would shrink keeps that much instead (a hesitation inside a sentence,
+    a pause the author holds). A hold over removed words, or over a sound at speech level (spoken(): a word the
+    transcript missed), is refused (they would be heard); the pause's own sound (a breath, the room) stays, as in the
+    take. hold_log (list) gets (index, seconds kept) or (index, why refused) for each
+    hold the style would cut. ends/speech: voice_ends() and speech_level() already measured (cuts.decide measures them
+    once, on the words marked to stay); left out, measured here on reason."""
+    holds = holds or {}
+    hold_log = [] if hold_log is None else hold_log
     st = PRESETS.get(spec.get("style", "youtube"), PRESETS["youtube"])
     max_gap = float(spec.get("pauses", {}).get("max", st["max"]))
     use_voice = spec.get("voiced_gaps", True) and db
@@ -335,10 +423,11 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
     def card_in(a, b):
         return any(bs < b and be > a for bs, be in blacks) or any(a < t < b for t in scenes)
 
-    def word_end(i):  # the transcriber's end, pushed out to where the sound actually stops
-        e = words[i]["end"]
-        q = quiet_after(db, floor, e, 0.25, words[i + 1]["start"] if i + 1 < len(words) else total) if db else None
-        return q if q is not None else e + 0.03
+    if speech is None and db: speech = speech_level(db, words, reason)
+    if ends is None: ends = voice_ends(words, reason, db, floor, total, speech)
+
+    def word_end(i):  # the transcriber's end, pushed out to where the voice fades
+        return ends[i]
 
     def word_start(i):
         s = words[i]["start"]
@@ -352,7 +441,7 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
         if s0 - 1.0 < t < words[first]["start"] - 0.05:
             s0 = max(s0, t + 0.04)
     open_from = 0.0
-    for ks, ke in sorted((float(x), float(y)) for x, y in spec.get("keep", [])):
+    for ks, ke in sorted(keeps(spec)):
         if ke <= words[first]["start"] - 0.2 and ks < s0:  # a kept opening card before the first word
             spans.append((ks, ke))
             open_from = ke
@@ -380,6 +469,22 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
         # keep part of the pause as a beat: 60% after the last word, 40% before the next
         free = max(0.0, in_s - out_e)
         keep_beat = min(target, free)
+        if prev in holds:
+            if between:
+                hold_log.append((prev, "words in the pause (" + " ".join(words[k]["w"] for k in between) + ")"))
+            elif sound := spoken(db, speech, out_e, in_s):  # a word the transcript missed: it would be heard
+                hold_log.append((prev, f"a sound at speech level in the pause, at {sound[0]:.2f} s (a word the "
+                                       "transcript missed: a stutter, an \"ééé\"?)"))
+            elif holds[prev] >= gap - 1e-6 and card_in(words[prev]["end"], words[i]["start"]):
+                # kept whole it would skip the title-card and shot-change edges below: the style's cut handles them
+                hold_log.append((prev, "a title card, black frames or a shot change in the pause"))
+            elif holds[prev] >= gap - 1e-6:
+                hold_log.append((prev, gap))
+                cur[1] = word_end(i)
+                continue
+            else:  # the beat is what is left of the pause once the word tails (to out_e, from in_s) are counted
+                keep_beat = max(0.0, min(free, holds[prev] - (gap - free)))
+                hold_log.append((prev, holds[prev]))
         cut_s = out_e + keep_beat * 0.6
         cut_e = in_s - keep_beat * 0.4
         for bs, be in blacks:  # remove a whole title card or black gap, not most of it
@@ -396,9 +501,8 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
             cur[1] = word_end(i)
             continue
         # a "keep" range inside the gap (a title card, a silent demo) stays, split out as its own piece
-        holds = sorted((max(cut_s, float(ks)), min(cut_e, float(ke))) for ks, ke in spec.get("keep", [])
-                       if float(ks) < cut_e and float(ke) > cut_s)
-        for ks, ke in holds:
+        inner = sorted((max(cut_s, ks), min(cut_e, ke)) for ks, ke in keeps(spec) if ks < cut_e and ke > cut_s)
+        for ks, ke in inner:
             if ks - cut_s >= 0.12:
                 cur[1] = snap(cut_s)
                 spans.append(tuple(cur))
@@ -647,7 +751,8 @@ def render_chunks(spec, src, spans, zooms, src_w, src_h, fps, tmp, chunk=60):
             d = e - s
             graph.append(f"[0:v]trim=start={s:.6f}:end={e:.6f},setpts=PTS-STARTPTS,"
                          f"{frame_filter(spec, src_w, src_h, zooms[i])}[v{n}]")
-            graph.append(f"[0:a]atrim=start={s:.6f}:end={e:.6f},asetpts=PTS-STARTPTS,"
+            # on the picture's clock: audio that starts after s (later than the picture) gets silence, not pulled early
+            graph.append(f"[0:a]atrim=start={s:.6f}:end={e:.6f},asetpts=PTS-{s:.6f}/TB,aresample=first_pts=0,"
                          f"afade=t=in:d=0.004,afade=t=out:st={max(0, d - 0.004):.4f}:d=0.004[a{n}]")
             labels.append(f"[v{n}][a{n}]")
         graph.append(f"{''.join(labels)}concat=n={len(idx)}:v=1:a=1[cv][ca]")
@@ -758,7 +863,10 @@ def main():
     src = spec["video"] if os.path.isabs(spec["video"]) else os.path.join(base, spec["video"])
     if not os.path.exists(src):
         sys.exit(f"Video not found: {src}")
-    words = json.load(open(a.transcript, encoding="utf-8"))["words"]
+    transcript = json.load(open(a.transcript, encoding="utf-8"))
+    why = clock.refusal(transcript, src, a.transcript)
+    if why: sys.exit("ERROR: " + why)
+    words = transcript["words"]
     src_w, src_h, total, fps = probe(src)
     os.makedirs(a.out, exist_ok=True)
     out_dir = os.path.abspath(a.out)

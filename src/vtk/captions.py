@@ -6,11 +6,26 @@ words changed (or the plan is old, without "wt"), each word's time is estimated 
 
 render.py calls overlay(): one transparent PNG per state (sentence + active word) and an ffmpeg concat list
 with each one's duration. The strip sits with the text baseline margin_v above the bottom of the frame.
+
+The strip holds LINES lines of max_chars_per_line (the preset's subtitles): a longer text would draw its top line
+above the strip, under the slide panel. cuts.py splits each event to fit (fits()); here a block that still doesn't
+fit (text edited in review) is split again.
 """
 import os, textwrap
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_FONT = "assets/fonts/Poppins-ExtraBold.ttf"
+LINES = 2  # lines the caption strip holds (overlay's height)
+
+
+def wrap(text, line_chars):
+    """The caption's lines, as overlay() draws them."""
+    return textwrap.wrap(text, line_chars, break_long_words=False)
+
+
+def fits(text, line_chars, lines=LINES):
+    """Does the text take at most `lines` lines of line_chars?"""
+    return len(wrap(text, line_chars)) <= lines
 
 
 def words(ev, wt=None):
@@ -29,24 +44,26 @@ def words(ev, wt=None):
     return [(round(a, 3), round(b, 3), w) for a, b, w in zip(starts, ends, ws)]
 
 
-def blocks(ws, max_chars):
-    """Splits an event's words into blocks of up to max_chars (what fits on screen at once)."""
+def blocks(ws, max_chars, line_chars=None):
+    """Splits an event's words into blocks of up to max_chars that take at most LINES lines of line_chars (what fits
+    on screen at once)."""
     out, cur = [], []
     for w in ws:
-        if cur and len(" ".join(x[2] for x in cur + [w])) > max_chars:
+        text = " ".join(x[2] for x in cur + [w])
+        if cur and (len(text) > max_chars or (line_chars and not fits(text, line_chars))):
             out.append(cur); cur = []
         cur.append(w)
     if cur: out.append(cur)
     return out
 
 
-def states(seg, max_chars):
+def states(seg, max_chars, line_chars=None):
     """Plan segment -> [(start, end, block_words, active_index)], in order, without overlap."""
     wts = seg.get("wt") or []
     out = []
     for k, ev in enumerate(seg["ev"]):
         ws = words(ev, wts[k] if k < len(wts) else None)
-        for b in blocks(ws, max_chars):
+        for b in blocks(ws, max_chars, line_chars):
             for i, (a, z, _) in enumerate(b):
                 out.append((a, z, [w[2] for w in b], i))
     clean, t = [], 0.0
@@ -78,14 +95,14 @@ def overlay(seg, folder, prefix, sub, width, k=1.0):
     size = max(8, int(round(sub["size"] * k)))
     f = ImageFont.truetype(font_path(sub), size)
     lh = int(size * 1.22); stroke = max(2, int(round(sub["outline"] * k)))
-    height = (lh * 2 + stroke * 4 + 8) // 2 * 2
+    height = (lh * LINES + stroke * 4 + 8) // 2 * 2
     color, hl, edge = _rgb(sub.get("color", "#FFFFFF")), _rgb(sub.get("highlight", "#F5A623")), _rgb(sub.get("outline_color", "#141B28"))
     sp = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(" ", font=f)
 
     def draw(block, active, name):
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
         lines, i = [], 0
-        for ln in textwrap.wrap(" ".join(block), sub["max_chars_per_line"], break_long_words=False) or [""]:
+        for ln in wrap(" ".join(block), sub["max_chars_per_line"]) or [""]:
             n = len(ln.split()); lines.append(list(range(i, i + n))); i += n
         top = height - stroke * 2 - lh * len(lines)
         for li, idx in enumerate(lines):
@@ -99,7 +116,7 @@ def overlay(seg, folder, prefix, sub, width, k=1.0):
     empty = f"{prefix}-empty.png"
     Image.new("RGBA", (width, height), (0, 0, 0, 0)).save(os.path.join(folder, empty))
     entries, t = [], 0.0
-    for n, (a, z, block, active) in enumerate(states(seg, sub["max_chars_per_event"])):
+    for n, (a, z, block, active) in enumerate(states(seg, sub["max_chars_per_event"], sub["max_chars_per_line"])):
         if a > t + 0.001: entries.append((empty, a - t))
         name = f"{prefix}-{n:03d}.png"; draw(block, active, name)
         entries.append((name, z - a)); t = z

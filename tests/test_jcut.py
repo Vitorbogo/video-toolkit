@@ -88,6 +88,24 @@ class Rules(unittest.TestCase):
         v, why = jcut.check(two(), 0, SILENT, 30, "both", OPENS_AT(0.4))
         self.assertIsNone(v); self.assertIn("mouth opens", why)
 
+    def test_a_frame_with_no_face_is_not_a_closed_mouth(self):
+        # per-frame states at 15 fps from 2.0 s: closed, closed, no face (turned away), ...
+        st = [False, False, None, False, True]
+        self.assertEqual(jcut.scan(st, 2.0, 3.0), (2.0 + 2 / 15, jcut.NO_FACE))
+        self.assertEqual(jcut.scan([False, True, None], 2.0, 3.0), (2.0 + 1 / 15, "mouth opens"))
+        self.assertEqual(jcut.scan([False, False], 2.0, 3.0), None)
+        self.assertEqual(jcut.scan([True, None, False], 2.0, 3.0, last=True), (2.0 + 2 / 15, jcut.NO_FACE))
+        self.assertEqual(jcut.scan([None, True, False], 2.0, 3.0, last=True), (2.0 + 2 / 15, "mouth opens"))
+
+    def test_face_not_found_caps_the_lead_with_its_reason(self):
+        lost = lambda t0, t1, last=False: (t0 + 0.8, jcut.NO_FACE)  # turns away 0.8 s after the cut
+        v, why = jcut.check(two(), 0, SILENT, 30, "both", lost)
+        self.assertEqual(why, jcut.NO_FACE); self.assertAlmostEqual(v, 0.5, delta=0.04)
+        lost = lambda t0, t1, last=False: (t0 + 0.4, jcut.NO_FACE)
+        v, why = jcut.check(two(), 0, SILENT, 30, "both", lost)
+        self.assertIsNone(v); self.assertIn(jcut.NO_FACE, why)
+        self.assertIsNotNone(jcut.check(two(), 0, SILENT, 30, "slide", lost)[0])  # no face to show
+
     def test_unmeasured_mouth_refuses_the_camera_not_the_slide(self):
         self.assertIsNone(jcut.check(two(), 0, SILENT, 30, "both", None)[0])
         self.assertIsNone(jcut.check(two(), 0, SILENT, 30, "camera", None)[0])
@@ -294,6 +312,13 @@ class LCutRules(unittest.TestCase):
         self.assertIsNone(v); self.assertIn("mouth", why)
         v, why = self.check(mouth=OPEN_UNTIL(4.0))  # getting ready to speak right up to the cut
         self.assertIsNone(v); self.assertIn("mouth", why)
+
+    def test_face_not_found_before_the_next_piece_caps_or_refuses(self):
+        lost = lambda t0, t1, last=False: (3.4, jcut.NO_FACE)  # face last missing until 3.4: 0.6 s left
+        v, why = self.check(mouth=lost)
+        self.assertAlmostEqual(v, 0.4, delta=1 / 30); self.assertIn(jcut.NO_FACE, why)
+        v, why = self.check(mouth=lambda t0, t1, last=False: (3.9, jcut.NO_FACE))
+        self.assertIsNone(v); self.assertIn(jcut.NO_FACE, why)
 
     def test_unmeasured_mouth_refuses_the_camera_not_the_slide(self):
         self.assertIsNone(self.check(mouth=None)[0])

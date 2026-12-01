@@ -24,12 +24,22 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 3. **Transcribe** (`transcribe_words.py --video ... --name <name>`) and read the whole `transcript.txt`. Note wrong terms (Parakeet turns "IA" into "Ya", tool names). Check the detected language (printed as `language: ...` and in `"lang"` of `transcript.json`): if it is wrong or missing (`null`: short text, mixed speech), set `"lang"` in `edit.json`. **Done when** you read everything, the language is right, and you have the list of fixes and of words you didn't understand.
 
-4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `jcut`, `lcut`, `soft_retake_cues` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
+4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `jcut`, `lcut`, `pause`, `soft_retake_cues` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
    - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
    - Zoom stays off; only if the author finds the jump cuts abrupt.
+   - **Sound in kept pauses** (`edit-plan.md`): before Review 1, listen to each item (its range in the recording, or
+     its pitch and level against the words around it). A stutter, an "ééé" or a stray sound: `trim` it, leaving
+     ~0.05 s before the next word's onset. The end of a word the transcript timed short stays.
    - 👀 **Review 1:** show `edit-plan.md` (what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
+   - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/brand.md` ("Cuts")
+     wants them: in the same review, propose a few pauses to hold, each with its sentence and why: after a question
+     put to the audience, after a strong statement, before a reveal. Judge from the transcript and from frames of
+     the pause (a held look at the camera reads as intent; looking away or getting ready to speak does not). Only
+     the ones the author approves go in `"pause"` in `edit.json` (`[t]` keeps the natural pause up to 1.5 s,
+     `[t, secs]` sets it), then run again with `--force` and check "Pauses kept" in `edit-plan.md`. Judge them on the
+     preview.
    - In the same review, propose the **sound effects** (skill `sound-effects`, `videos/<name>/sfx.json`) and, if the video lacks visual content or when asked, the **illustrations** (skill `illustrations`). Each item with the sentence where it goes.
    - Right after approval, write `meta.json` (skill `publish-video`).
    - **J-cuts and L-cuts:** read `jcut.md` before picking joins.
@@ -55,8 +65,22 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 - **Redoing is running the same command.** `render.py` resumes where it stopped and redoes only the clips whose segment, preset or option changed. If the shell kills long processes, run in stages with `--budget`.
 - **The original `.mov` stays until the video is published** (the hook blocks deleting it or moving it to the trash). Your own test files: use `.mp4` or `.mkv`.
 - **`plan.json` is generated.** Hand edits to it are lost on the next `--force` (the previous one goes to `plan.json.bak`). Every decision goes in `edit.json`.
+- **A short hesitation inside a sentence stays whole** (craft rule, `src/vtk/pauses.py`): `cuts.py` doesn't cut a
+  pause of up to 1.6 s that removes no words and doesn't end a sentence when the cut would leave a piece under 1.5 s
+  or the face jumps visibly across it. The voice runs on there, so the cut only shows as a jump in the face ("E" |
+  "eu fui pra Auschwitz."). Each one is under "Pauses kept" in `edit-plan.md`; one that still feels slow goes away
+  with a `trim`, which always wins. A pause with a sound at speech level in it (a stutter or "ééé" the transcript
+  missed) is never kept whole nor held by `"pause"`: the warning gives its time. Whatever of it is still heard (in a
+  pause the style keeps, or the part its cut left) is under "Sound in kept pauses": the engine can't tell a stutter
+  from a word Parakeet timed too short ("artísticos" ending in the "gap"), so it lists them and you decide.
 - **The cover uses the final video at 1080×1920**, and so does `face.py`: run both on `final.mp4`, not on the preview.
 - **The caption highlights the spoken word** using `"wt"` from `plan.json` (start of each word). It is generated by `cuts.py`; an old plan without `"wt"` or a `replace` that changes the word count still works, with the time estimated from word length (it can be slightly off: check it in the preview).
+- **A piece ends after the voice fades, not at the transcript's word end** (craft rule, `engine.voice_ends`):
+  Parakeet ends a drawn or final vowel early ("é que(eee)", the last "organizado."), so `cuts.py` pushes each piece's
+  end out while the sound stays near speech level, up to 0.6 s, never into the next word. A drawn vowel that still
+  sounds chopped is next to a removed word (the cut can't enter it) or longer than 0.6 s (a sound that doesn't fade
+  by then counts as a hum, not the word: the word ends where its level first dips, or at its end + 0.03 s): fix it
+  with `keep`/`trim`.
 - **A piece that starts right after a hand `cut` can keep the tail of the cut word** (Parakeet's word end comes before the sound fades: a "-o" was audible on the "fluxo-de-trabalho" video). When the author hears a leftover syllable, measure the level around the join (RMS in 20 ms windows) and add a `trim` up to the silence before the next kept word, leaving ~0.05 s before its onset.
 - **Opening without speech (an entrance before the first word):** the engine drops everything before the first
   word. If `profile/recording.md` lists an entrance, look for it on every video. `"intro": t` in `edit.json` opens the video raw at `t`; leave ~0.3–0.4 s of empty frame before the
@@ -64,6 +88,15 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 - **Last words missing from the transcript:** Parakeet can drop the final words (on "grilling" it turned "eles ficam
   melhores" into "é que você ficou", ending 0.7 s early) and the last piece then cuts the speech. Measure the RMS
   after the last word; if there is speech, `"outro": t` ends the video there and `replace` fixes the caption.
+- **Every time is the recording's picture time (pts), and the audio can start later than the picture** (the Mac's
+  `.mov`: 0.08-0.10 s, `ffprobe -show_entries stream=codec_type,start_time`). The scripts decode the audio aligned
+  (`src/vtk/clock.py`). When you measure the audio yourself (RMS windows, a stutter's onset, a `trim`'s edges), decode
+  with `-af aresample=first_pts=0` or seek with `-ss`, never plain from sample 0: those times come out early by the
+  offset and the trim eats the next word. A video transcribed before this (`transcript.json` without `"clock"`):
+  `cuts.py` refuses it when the audio starts late; run `src/vtk/clock.py --name <name> --video RECORDING.mov` once. It
+  moves the transcript and the `edit.json` times read off it or the audio (cut, keep, trim, jcut, lcut, pause, intro,
+  outro), not zoom/blur/chapters (read off the picture), so `edit.json`, `transcript.txt` and `edit-plan.md` read the
+  same times.
 - **Camera-only recording:** the face moves as the author leans in and back. Measure `camera_crop` on frames from
   the whole video, not only the first ones, or the crop cuts the chin.
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets

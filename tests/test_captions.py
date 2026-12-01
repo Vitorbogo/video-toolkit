@@ -38,6 +38,31 @@ class States(unittest.TestCase):
         self.assertTrue(all(a1 <= a2 and z1 <= a2 + 1e-9 for (a1, z1, _, _), (a2, _, _, _) in zip(st, st[1:])))
 
 
+class TwoLines(unittest.TestCase):
+    # teste2: 52 characters, within max_chars_per_event, wrapped at 26 per line = 3 lines, the top one under the slide
+    TEXT = "Eu desci do trem e parei na estação no ponto, porque"
+
+    def test_fits_counts_wrapped_lines(self):
+        self.assertEqual(len(self.TEXT), 52)
+        self.assertFalse(captions.fits(self.TEXT, 26))
+        self.assertTrue(captions.fits("Eu desci do trem e parei na estação", 26))
+
+    def test_a_block_never_takes_more_than_two_lines(self):
+        n = len(self.TEXT.split())
+        seg = {"ev": [[0.0, 4.0, self.TEXT]], "wt": [[i * 0.35 for i in range(n)]]}
+        st = captions.states(seg, SUB["max_chars_per_event"], SUB["max_chars_per_line"])
+        self.assertEqual(" ".join(dict.fromkeys(" ".join(b) for _, _, b, _ in st)), self.TEXT)
+        self.assertTrue(all(captions.fits(" ".join(b), SUB["max_chars_per_line"]) for _, _, b, _ in st), st)
+
+    def test_cuts_splits_events_to_two_lines_of_the_wrap_width(self):
+        ws = [{"w": w, "start": i * 0.4, "end": i * 0.4 + 0.3} for i, w in enumerate((self.TEXT + " eu vi.").split())]
+        plan, _, _ = cuts.decide(ws, {}, total=6.0, lang="pt", max_chars=SUB["max_chars_per_event"],
+                                 line_chars=SUB["max_chars_per_line"])
+        evs = cuts.caption_texts(plan)
+        self.assertEqual(" ".join(evs), self.TEXT + " eu vi.")
+        self.assertTrue(all(captions.fits(t, SUB["max_chars_per_line"]) for t in evs), evs)
+
+
 class FromCuts(unittest.TestCase):
     def test_cuts_writes_wt_parallel_to_ev(self):
         ws = [{"w": w, "start": s, "end": e} for w, s, e in
