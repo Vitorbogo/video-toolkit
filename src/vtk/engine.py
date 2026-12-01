@@ -324,14 +324,15 @@ def mark(words, spec):
     return reason, maybe
 
 
-def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, held=None):
+def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds=None, hold_log=None):
     """Source-time spans to keep, and a log of every removal with its reason.
     holds = {index of the kept word before a pause: seconds of that pause to keep, heard from word end to word start
     (math.inf: all of it)}: a pause the style would shrink keeps that much instead (a hesitation inside a sentence,
     a pause the author holds). A hold over removed words is refused (they would be heard); the pause's own sound (a
-    breath, the room) stays, as in the take. held (list) gets (index, seconds kept) or (index, why refused) for each hold the style would cut."""
+    breath, the room) stays, as in the take. hold_log (list) gets (index, seconds kept) or (index, why refused) for each
+    hold the style would cut."""
     holds = holds or {}
-    held = [] if held is None else held
+    hold_log = [] if hold_log is None else hold_log
     st = PRESETS.get(spec.get("style", "youtube"), PRESETS["youtube"])
     max_gap = float(spec.get("pauses", {}).get("max", st["max"]))
     use_voice = spec.get("voiced_gaps", True) and db
@@ -393,14 +394,14 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes, holds
         keep_beat = min(target, free)
         if prev in holds:
             if between:
-                held.append((prev, "words in the pause (" + " ".join(words[k]["w"] for k in between) + ")"))
+                hold_log.append((prev, "words in the pause (" + " ".join(words[k]["w"] for k in between) + ")"))
             elif holds[prev] >= gap - 1e-6:
-                held.append((prev, gap))
+                hold_log.append((prev, gap))
                 cur[1] = word_end(i)
                 continue
             else:  # the beat is what is left of the pause once the word tails (to out_e, from in_s) are counted
                 keep_beat = max(0.0, min(free, holds[prev] - (gap - free)))
-                held.append((prev, holds[prev]))
+                hold_log.append((prev, holds[prev]))
         cut_s = out_e + keep_beat * 0.6
         cut_e = in_s - keep_beat * 0.4
         for bs, be in blacks:  # remove a whole title card or black gap, not most of it
