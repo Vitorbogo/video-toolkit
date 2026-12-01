@@ -6,7 +6,8 @@ A recording's audio stream can start later than its picture (the Mac's .mov: 0.0
 stream=start_time). Decoded plainly, the audio's sample 0 is its first sample, so a time measured on it (the
 transcript's words, the engine's loudness, the silences) would be early by that offset, and every cut, caption and
 J-cut with it. ALIGN goes in every decode of the recording's audio: it pads the start with silence so sample 0 is
-pts 0 (and trims, if the audio ever started before the picture).
+pts 0. Audio that starts before the picture needs nothing: the file's start is then the audio's, so the offset is 0,
+ALIGN changes nothing, and the picture starts at +d on that same timeline (render.py's -ss included).
 
 transcript.json written since carries "clock": "pts". One without it was measured on the audio's own samples, and
 the edit.json written against it with it. cuts.py and engine.py refuse it (refusal()) when the recording's audio
