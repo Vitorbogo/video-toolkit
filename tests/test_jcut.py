@@ -147,11 +147,13 @@ class Apply(unittest.TestCase):
         jcut.apply(plan, [[2.5]], SILENT, 30, CLOSED, w)
         self.assertNotIn("j", plan[1]); self.assertIn("does not end a sentence", w[0])
 
-    def test_zoom_on_the_same_join_warns(self):
+    def test_zoom_on_the_same_join_refuses_the_jcut(self):
         plan, w = two(), []
         plan[1]["z"] = 1.15
-        jcut.apply(plan, [[2.5]], SILENT, 30, CLOSED, w)
-        self.assertIn("j", plan[1]); self.assertTrue(any("one transition per join" in x for x in w), w)
+        self.assertEqual(jcut.apply(plan, [[2.5]], SILENT, 30, CLOSED, w), [])
+        self.assertNotIn("j", plan[1]); self.assertEqual(plan[1]["z"], 1.15)  # the zoom stays, the J-cut goes
+        self.assertTrue(any("skipped" in x and "one transition per join" in x for x in w), w)
+        self.assertEqual(jcut.candidates(plan, SILENT, 30, CLOSED), [])  # nor is it offered as a candidate
 
     def test_spacing(self):
         def many(k, d=4.0):  # k pieces of d s, each ending a sentence, 1 s of silence removed between them
@@ -182,6 +184,14 @@ class Decide(unittest.TestCase):
         self.assertEqual([c[0] for c in jc["candidates"]], [0])
         md = cuts.report(plan, [], [], 6.5, jcuts=jc)
         self.assertIn("## J-cut candidates", md); self.assertIn("sentence end", md)
+
+    def test_zoom_at_the_join_refuses_the_jcut_in_edit_plan(self):
+        jc, w = {}, []
+        plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "zoom": [[4.0, 1.15]]}, 6.5, lang="pt", warnings=w,
+                                 mouth=CLOSED, jcuts=jc)
+        self.assertNotIn("j", plan[1]); self.assertEqual(plan[1]["z"], 1.15); self.assertEqual(jc["applied"], [])
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc)
+        self.assertIn("one transition per join", md.split("## Warnings")[1])
 
     def test_filler_join_is_not_a_candidate(self):
         ws = words(phrase("Isso é a primeira ideia.", 0.0) + [("ééé", 2.2, 3.0)] + phrase("Agora vem a segunda ideia.", 3.5))

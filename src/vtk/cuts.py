@@ -36,8 +36,9 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             slide/screen waits) or "camera" (only the camera waits). Length and area are optional:
                             left out, src/vtk/jcut.py picks them per join (0.25 at a sentence end, 0.6 at a topic
                             change; camera only when the slide changes and the next words point at it). Checked
-                            against its craft rules (silent gap, mouth closed, enough footage): shortened or skipped
-                            with a warning. Joins that could take one are listed in edit-plan.md with that choice.
+                            against its craft rules (silent gap, mouth closed, enough footage, one transition per
+                            join: skipped where the zoom changes, src/vtk/transitions.py): shortened or skipped, the
+                            reason in edit-plan.md. Joins that could take one are listed there with that choice.
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
