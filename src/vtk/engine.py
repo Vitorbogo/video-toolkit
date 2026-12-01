@@ -739,7 +739,8 @@ def render_chunks(spec, src, spans, zooms, src_w, src_h, fps, tmp, chunk=60):
             d = e - s
             graph.append(f"[0:v]trim=start={s:.6f}:end={e:.6f},setpts=PTS-STARTPTS,"
                          f"{frame_filter(spec, src_w, src_h, zooms[i])}[v{n}]")
-            graph.append(f"[0:a]atrim=start={s:.6f}:end={e:.6f},asetpts=PTS-STARTPTS,"
+            # on the picture's clock: audio that starts after s (later than the picture) gets silence, not pulled early
+            graph.append(f"[0:a]atrim=start={s:.6f}:end={e:.6f},asetpts=PTS-{s:.6f}/TB,aresample=first_pts=0,"
                          f"afade=t=in:d=0.004,afade=t=out:st={max(0, d - 0.004):.4f}:d=0.004[a{n}]")
             labels.append(f"[v{n}][a{n}]")
         graph.append(f"{''.join(labels)}concat=n={len(idx)}:v=1:a=1[cv][ca]")
