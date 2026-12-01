@@ -36,7 +36,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
    - **J-cuts** (the next piece's voice starts before its picture), if `profile/brand.md` uses them:
      pick joins from "J-cut candidates" in `edit-plan.md`, put them in `"jcut"` in `edit.json` (just `[t]`: length and
      area are chosen per join; if `profile/brand.md` says only the camera or only the slide waits, write that area
-     in each item: `[t, "camera"]`) and run again with `--force`. They are judged on the preview, not in this table.
+     in each item: `[t, "camera"]`) and run again with `--force`.
    - **L-cuts** (the mirror: the next piece's picture comes in under the last words of the one before), only if
      `profile/brand.md` uses them: same way, from "L-cut candidates", into `"lcut"`.
    **Done when** cuts and captions are approved.

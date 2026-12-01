@@ -54,8 +54,7 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 
 - the `src/vtk/cuts.py` docstring, with its format and what it does;
 - the `edit-video` skill (`.claude/skills/edit-video/SKILL.md`): the step or gotcha that says when to use it (step
-  4's key list only names it). The *when* may sit in a file of the skill's folder (`jcut.md`) if `SKILL.md` has the
-  pointer to it at that step.
+  4's key list only names it).
 
 **Look for:** that the skill says *when* to use the key, not only that it exists. Until #35 adds a test, also
 check by hand that a new key read in `cuts.py` (through `edit` or the merged `spec`: `spec.get("cut"`,
