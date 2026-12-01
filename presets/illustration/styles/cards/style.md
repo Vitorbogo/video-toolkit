@@ -43,6 +43,4 @@ danger for error or anger.
 
 ## Gotchas
 
-- Don't draw faces in SVG by hand: it looked ugly and was rejected. Use Fluent Emoji.
-- Use only the brand variables and the `brand-title` / `brand-text` families; derive shades with
-  `color-mix(in srgb, ...)`.
+- Don't draw faces in SVG by hand: next to the 3D emoji they look crude and off-style. Use Fluent Emoji.

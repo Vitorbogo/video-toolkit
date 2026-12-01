@@ -68,7 +68,8 @@ is fine. A `rejected` style or variant is never proposed.
    timed element has `class="clip"`, `data-start` and `data-duration`. One paused GSAP timeline in
    `window.__timelines["main"]`. No `Math.random()`, `Date.now()` or fetch. Absolute times, taken from `marks` (the
    word, not the sentence). Colors and fonts only through the brand variables and the `brand-title` / `brand-text`
-   families.
+   families: derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
+   `stroke=` attributes with a color value.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video).

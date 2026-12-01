@@ -69,5 +69,4 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
   to count it, write `1000` and put the symbol or unit in `.unit`.
 - Use the words the author actually says, at the times they say them (from the transcript), so screen and voice
   agree; a synonym on screen reads as a mistake.
-- Use only the brand variables and the `brand-title` / `brand-text` families. Colors for the dim are read from the
-  brand variables (`getComputedStyle`), never written as literals.
+- The dim color is read from the brand variables in the script (`getComputedStyle`), never written as a literal.

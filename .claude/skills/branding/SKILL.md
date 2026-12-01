@@ -40,8 +40,8 @@ when they want to change their look.
    asks.
 4. **Whiteboard board** (optional). The `whiteboard` style has a `white` and a `black` board. A board in another
    color is the `brand` variant, which exists only when `profile/brand.json` sets
-   `"styles": {"whiteboard": {"board": "#RRGGBB"}}`. The author's rule: a whiteboard is white or black; another
-   color works only with enough contrast, checked in step 6.
+   `"styles": {"whiteboard": {"board": "#RRGGBB"}}`. A board color works only with enough contrast with its ink
+   and the brand colors, checked in step 6. A preference of the author's about boards is recorded in step 7.
 5. **Write `profile/brand.json`** with only what differs from the default, colors as `#RRGGBB`. With nothing different, write no file
    (and delete an old one that now equals the default). Example:
 

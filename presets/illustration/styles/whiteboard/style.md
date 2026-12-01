@@ -53,11 +53,9 @@ stroke, with a slight hand-drawn wobble. The board color and its ink come from `
 
 ## Gotchas
 
-- A whiteboard is white or black; another board color works only with enough contrast. `init` stops when the ink
+- White or black boards always read; any other board color works only with enough contrast. `init` stops when the ink
   is under 4.5:1 on the board, and warns when `accent`, `success` or `danger` is under 3:1 (the default orange on
   `white` is ~2:1).
 - The accent is for underlines, arrows and circles, never for text: on a white board it isn't legible. Text is
   always `--board-ink`. When `init` warns about a slot, tell the author and use that slot for shapes only.
 - Keep the 40 px margin around the board: edge to edge, a white board reads as a blank light video, not a board.
-- Use only the brand variables and the `brand-title` / `brand-text` families; derive shades with
-  `color-mix(in srgb, ...)`. Colors go through CSS classes, never `fill=`/`stroke=` attributes with a value.
