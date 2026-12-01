@@ -8,10 +8,9 @@ import contextlib, io, json, os, shutil, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtk import cuts, ff, jcut, render, sfx
+from vtk import cuts, ff, jcut, preset, render, sfx
 from test_cuts import words, phrase, invariants
 import media
-from media import dump
 
 CLOSED = lambda t0, t1, last=False: None  # mouth stays closed
 OPENS_AT = lambda d: (lambda t0, t1: t0 + d)  # mouth opens d s after the cut
@@ -451,10 +450,8 @@ class RealRender(unittest.TestCase):
         self.out = os.path.join(self.d, "out")
 
     def render(self, plan):
-        p = os.path.join(self.d, "plan.json"); dump(plan, p)
-        with contextlib.redirect_stdout(io.StringIO()) as buf:
-            render.main(["--preset", self.preset, "--video", self.video, "--plan", p, "--out", self.out])
-        return buf.getvalue()
+        with contextlib.redirect_stdout(io.StringIO()):
+            return render.render_plan(plan, preset.load(self.preset), self.video, self.out)
 
     def pixel(self, t, x, y):
         r = ff.grab(os.path.join(self.out, "final.mov"), t, f"crop=2:2:{x}:{y}", (2, 2))
@@ -465,8 +462,8 @@ class RealRender(unittest.TestCase):
         # camera is already B (blue) and the slide still shows A's footage from 1.0-1.4 s (red)
         plan = [{"s": 0.3, "e": 1.0, "ev": [[0, 0.6, "Um."]]},
                 {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]], "j": [0.4, "slide"]}]
-        log = self.render(plan)
-        self.assertIn("3 / 3 clips ready", log); self.assertIn("1 J-cuts", log)
+        r = self.render(plan)
+        self.assertEqual((r.clips, r.jcuts, r.final is not None), (3, 1, True))
         final = os.path.join(self.out, "final.mov")
         self.assertEqual(ff.measure(final), (42, 42 * 1600))  # 21 + 21 frames; sound = picture
         fr = ff.frames(final)
@@ -481,8 +478,8 @@ class RealRender(unittest.TestCase):
         # camera already shows B's footage from 1.6-2.0 s (blue) while the slide and the sound are still A (red)
         plan = [{"s": 0.3, "e": 1.0, "ev": [[0, 0.6, "Um."]]},
                 {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]], "j": [-0.4, "camera"]}]
-        log = self.render(plan)
-        self.assertIn("3 / 3 clips ready", log); self.assertIn("1 L-cuts", log)
+        r = self.render(plan)
+        self.assertEqual((r.clips, r.lcuts, r.final is not None), (3, 1, True))
         final = os.path.join(self.out, "final.mov")
         self.assertEqual(ff.measure(final), (42, 42 * 1600))  # 21 + 21 frames; sound = picture
         fr = ff.frames(final)
@@ -495,7 +492,8 @@ class RealRender(unittest.TestCase):
 
     def test_hard_cut_plan_renders_like_before(self):
         plan = [{"s": 0.3, "e": 1.0, "ev": [[0, 0.6, "Um."]]}, {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]]}]
-        self.assertIn("2 / 2 clips ready", self.render(plan))
+        r = self.render(plan)
+        self.assertEqual((r.clips, r.final is not None), (2, True))
         self.assertEqual((self.pixel(0.6, 90, 50), self.pixel(0.75, 90, 50)), ("red", "blue"))
 
 

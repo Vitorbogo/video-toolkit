@@ -34,10 +34,14 @@ cropping camera and slide.
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
 crops/boxes inside the frame.
 
+In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=) -> RenderResult (what was
+rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
+
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file.
 """
 import argparse, hashlib, json, math, os, re, sys, time
+from dataclasses import dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
@@ -51,6 +55,22 @@ AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 4  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
 CAPTION_RE = re.compile(r"^c(\d+)-cap[-.]")
+
+
+class RenderError(Exception):
+    """A plan, preset or recording render can't use, or an ffmpeg failure: the message is for the author."""
+
+
+@dataclass
+class RenderResult:
+    out: str                    # the output folder (absolute)
+    final: str | None           # final.mov, or None when the budget stopped the run before every clip was ready
+    clips: int                  # picture clips of the plan
+    ready: int = 0              # clips ready at the end of the run (rendered now or before)
+    rendered: list = field(default_factory=list)  # indices re-encoded by this run (the rest were already ready)
+    camera_filter: str = ""
+    jcuts: int = 0
+    lcuts: int = 0
 
 
 def zoom_crop(crop, z, eye=EYE_LINE):
@@ -73,10 +93,10 @@ def frames(c, fps, n=0):
     """Clip frames: round((e - s) * fps). Clear error if the segment is inverted or too short."""
     s, e = float(c["s"]), float(c["e"])
     if e <= s:
-        raise SystemExit(f"render: segment {n} with end ({e:g}) <= start ({s:g}). Fix plan.json.")
+        raise RenderError(f"render: segment {n} with end ({e:g}) <= start ({s:g}). Fix plan.json.")
     k = round((e - s) * fps)
     if k < 1:
-        raise SystemExit(f"render: segment {n} too short ({e - s:.3f} s, less than 1 frame at {fps} fps).")
+        raise RenderError(f"render: segment {n} too short ({e - s:.3f} s, less than 1 frame at {fps} fps).")
     return k
 
 
@@ -86,7 +106,7 @@ def check_plan(plan, fps):
     for n, c in enumerate(plan):
         for b in c.get("blur", []):
             if len(b) != 6 or b[1] <= b[0] or b[4] <= 0 or b[5] <= 0:
-                raise SystemExit(f"render: segment {n}, blur {b}: expected [t0, t1, x, y, w, h] with t1 > t0, w and h > 0.")
+                raise RenderError(f"render: segment {n}, blur {b}: expected [t0, t1, x, y, w, h] with t1 > t0, w and h > 0.")
         out.append((frames(c, fps, n), zoom_of(c, n)))
     return out
 
@@ -259,7 +279,7 @@ def concat(outdir, total):
         ff.run(["-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-i", "sound.wav",
                 "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-f", "mov", tmp], cwd=outdir)
     except ff.FFmpegError as e:
-        raise SystemExit(f"render: joining the clips: {e}")
+        raise RenderError(f"render: joining the clips: {e}")
     os.replace(tmp, os.path.join(outdir, "final.mov"))
 
 
@@ -279,9 +299,69 @@ def sound(outdir, plan, info, P, video):
     try:
         ff.run(sound_cmd(plan, nframes, P, video, wav + ".part"))
     except ff.FFmpegError as e:
-        raise SystemExit(f"render: the sound track: {e}")
+        raise RenderError(f"render: the sound track: {e}")
     os.replace(wav + ".part", wav)
     with open(meta, "w", encoding="utf-8") as f: json.dump({"hash": h}, f)
+
+
+def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None):
+    """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
+    final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
+    starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
+    the slide. Raises RenderError."""
+    # ffmpeg runs with cwd=out (the caption list points to the PNGs there): relative paths used to break
+    out, video = os.path.abspath(out), os.path.abspath(video)
+    if panel:
+        panel = os.path.abspath(panel)
+        if not os.path.exists(panel): raise RenderError(f"render: --panel {panel} does not exist")
+    fps = P["canvas"]["fps"]
+    info = check_plan(plan, fps)
+    try:
+        p = ff.probe(video); size = (p.w, p.h)
+    except ff.FFmpegError as e:
+        raise RenderError(f"render: {e}")
+    errs = check_source(P["source"], size, plan)
+    if errs:
+        raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
+    captions.check_font(P["subtitles"])
+    cf_mode = camera_filter or P["camera_filter"]["mode"]
+    if cf_mode not in P["camera_filter"]:
+        raise RenderError(f"render: --camera-filter {cf_mode} does not exist in the preset (camera_filter).")
+    cf = P["camera_filter"][cf_mode]
+    cam_extra = ("," + cf) if cf else ""
+    os.makedirs(out, exist_ok=True)
+    pics = clips(plan, info, fps)
+    clean(out, len(pics))
+    sound(out, plan, info, P, video)
+    res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
+                       jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
+                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0))
+
+    t0 = time.time(); done = 0
+    even = lambda x: int(round(x * scale / 2)) * 2
+    for n, (c, nq, z, start) in enumerate(pics):
+        pn = (panel, start) if panel else None
+        h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn)
+        base = os.path.join(out, f"c{n:02d}")
+        if ready(out, n, h):
+            done += 1; continue
+        if time.time() - t0 > budget: print("time budget reached"); break
+        caption = captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), scale)
+        try:
+            ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn), cwd=out)
+        except ff.FFmpegError as e:
+            if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
+            raise RenderError(f"render: clip {n}: {e}")
+        os.replace(base + ".mov.part", base + ".mov")
+        with open(base + ".json", "w", encoding="utf-8") as f:
+            json.dump({"hash": h, "frames": nq, "z": z}, f)
+        done += 1; res.rendered.append(n)
+        print("ok", n, "%.1fs" % (time.time() - t0) + (f" zoom {z:g}x" if z > 1 else ""), flush=True)
+    res.ready = done
+    if done == len(pics):
+        concat(out, len(pics))
+        res.final = os.path.join(out, "final.mov")
+    return res
 
 
 def main(argv=None):
@@ -289,67 +369,25 @@ def main(argv=None):
     ap.add_argument("--preset", required=True); ap.add_argument("--video", required=True)
     ap.add_argument("--plan", required=True); ap.add_argument("--out", required=True)
     ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--crf", default="20")
-    ap.add_argument("--budget", type=float, default=1e9)
+    ap.add_argument("--budget", type=float, default=math.inf)
     ap.add_argument("--camera-filter", default=None, help="off|natural (default: the preset's)")
     ap.add_argument("--panel", help="illustration video (skill illustrations), in final video time, in place of the slide")
     a = ap.parse_args(argv)
-    if a.panel:
-        a.panel = os.path.abspath(a.panel)
-        if not os.path.exists(a.panel): raise SystemExit(f"render: --panel {a.panel} does not exist")
-
-    # ffmpeg runs with cwd=a.out (the caption list points to the PNGs there): relative paths used to break
-    a.out, a.video = os.path.abspath(a.out), os.path.abspath(a.video)
     P = preset.load(a.preset)
     with open(a.plan, encoding="utf-8") as f:
         plan = json.load(f)
-    info = check_plan(plan, P["canvas"]["fps"])
     try:
-        p = ff.probe(a.video); size = (p.w, p.h)
-    except ff.FFmpegError as e:
-        raise SystemExit(f"render: {e}")
-    errs = check_source(P["source"], size, plan)
-    if errs:
-        raise SystemExit("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
-    captions.check_font(P["subtitles"])
-    cf_mode = a.camera_filter or P["camera_filter"]["mode"]
-    if cf_mode not in P["camera_filter"]:
-        raise SystemExit(f"render: --camera-filter {cf_mode} does not exist in the preset (camera_filter).")
-    cf = P["camera_filter"][cf_mode]
-    cam_extra = ("," + cf) if cf else ""
-    os.makedirs(a.out, exist_ok=True)
-    pics = clips(plan, info, P["canvas"]["fps"])
-    clean(a.out, len(pics))
-    sound(a.out, plan, info, P, a.video)
-
-    t0 = time.time(); done = 0
-    for n, (c, nq, z, start) in enumerate(pics):
-        pn = (a.panel, start) if a.panel else None
-        h = clip_hash(c, z, P, cam_extra, a.scale, a.crf, a.video, pn)
-        base = os.path.join(a.out, f"c{n:02d}")
-        if ready(a.out, n, h):
-            done += 1; continue
-        if time.time() - t0 > a.budget: print("time budget reached"); break
-        even = lambda x: int(round(x * a.scale / 2)) * 2
-        caption = captions.overlay(c, a.out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), a.scale)
-        cmd = clip_cmd(c, nq, z, P, size, cam_extra, a.scale, a.crf, a.video, caption, base + ".mov.part", pn)
-        try:
-            ff.run(cmd, cwd=a.out)
-        except ff.FFmpegError as e:
-            if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
-            raise SystemExit(f"render: clip {n}: {e}")
-        os.replace(base + ".mov.part", base + ".mov")
-        with open(base + ".json", "w", encoding="utf-8") as f:
-            json.dump({"hash": h, "frames": nq, "z": z}, f)
-        done += 1
-        print("ok", n, "%.1fs" % (time.time() - t0) + (f" zoom {z:g}x" if z > 1 else ""), flush=True)
-    js = sum(1 for c in plan if transitions.lead(c) > 0); ls = sum(1 for c in plan if transitions.lead(c) < 0)
-    print(done, "/", len(pics), "clips ready;", f"camera_filter={cf_mode}" + (f"; {js} J-cuts" if js else "")
-          + (f"; {ls} L-cuts" if ls else ""))
-    if done == len(pics):
-        concat(a.out, len(pics))
-        print("final:", os.path.join(a.out, "final.mov"))
+        r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
+                        camera_filter=a.camera_filter, panel=a.panel)
+    except RenderError as e:
+        raise SystemExit(str(e))
+    print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"
+          + (f"; {r.jcuts} J-cuts" if r.jcuts else "") + (f"; {r.lcuts} L-cuts" if r.lcuts else ""))
+    if r.final:
+        print("final:", r.final)
     else:
         print("run again to finish; final.mov only comes out with all clips")
+    return r
 
 
 if __name__ == "__main__":

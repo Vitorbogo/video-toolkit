@@ -20,7 +20,7 @@ a name renders the excerpt as the plan has it; in --range mode the plan's own J-
 Default in --join mode: hard cut, punch-in 1.1, J-cut V 0.25 and 0.6 (add {"V": .., "area": "camera"} or "slide"
 for one area only).
 
-The excerpt is rendered by render.py, as the real video will be. Out: <tag>_<k>-<name>.mkv per variant (picture
+The excerpt is rendered by render.render_plan, as the real video will be. Out: <tag>_<k>-<name>.mkv per variant (picture
 and PCM sound copied from render.py's final.mov; its work/ is deleted) and <tag>_report.json (join measurements,
 picture lead, frames, audio samples). The sound is the same in every variant; every output must have the same frame
 count and audio length, or this exits with an error. Loudness (postaudio.py) is not applied: same for all,
@@ -101,7 +101,7 @@ def _lead_problem(plan, k, lead, fps):
     A, B = plan[k - 1], plan[k]
     try:
         jcut.picture(plan, [render.frames(c, fps) for c in plan], fps)
-    except SystemExit:
+    except (SystemExit, render.RenderError):  # jcut.picture still exits (#24)
         return f"a {lead:g} s lead leaves a piece with no picture (excerpt too short: --ctx, or a J-cut next to it)"
     if lead < 0 and -lead > B["s"] - A["e"] + 1e-6:
         return f"an L-cut of {-lead:g} s reaches past the removed gap ({B['s'] - A['e']:.2f} s): A still speaking"
@@ -185,7 +185,7 @@ def main(argv=None):
     ap.add_argument("--ctx", type=float, default=CTX, help="--join: seconds of each piece around the join")
     ap.add_argument("--variants", help="JSON file or inline JSON list (default in --join mode: hard, punch-in, J-cuts)")
     ap.add_argument("--tag", help="file name prefix (default j<N> or r<T0>-<T1>)")
-    ap.add_argument("--scale", default="1.0"); ap.add_argument("--crf", default="20")
+    ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--crf", default="20")
     a = ap.parse_args(argv)
 
     P = preset.load(a.preset); fps = P["canvas"]["fps"]
@@ -223,14 +223,15 @@ def main(argv=None):
         report["variants"].append(info)
         if info.get("skipped"):
             print(f"skipped {v['name']}: {info['skipped']}"); continue
-        work = os.path.join(out, "work", v["name"]); os.makedirs(work, exist_ok=True)
-        pf = os.path.join(work, "plan.json")
-        with open(pf, "w", encoding="utf-8") as f: json.dump(vplan, f, ensure_ascii=False, indent=1)
-        render.main(["--preset", a.preset, "--video", a.video, "--plan", pf, "--out", work,
-                     "--scale", a.scale, "--crf", a.crf])
+        try:
+            r = render.render_plan(vplan, P, a.video, os.path.join(out, "work", v["name"]), scale=a.scale, crf=a.crf)
+        except render.RenderError as e:
+            raise SystemExit(f"variants: {v['name']}: {e}")
+        if r.final is None:
+            raise SystemExit(f"variants: {v['name']}: render stopped before final.mov")
         name = f"{tag}_{n}-{v['name']}.mkv"  # not .mov: the guard treats every .mov as an original recording
         try:
-            ff.run(["-y", "-i", os.path.join(work, "final.mov"), "-c", "copy", os.path.join(out, name)])
+            ff.run(["-y", "-i", r.final, "-c", "copy", os.path.join(out, name)])
             info["frames"], info["samples"] = measured[v["name"]] = ff.measure(os.path.join(out, name), render.AR)
         except ff.FFmpegError as e:
             raise SystemExit(f"variants: {name}: {e}")

@@ -27,19 +27,19 @@ class Frames(unittest.TestCase):
         self.assertEqual(render.frames({"s": 5.66, "e": 8.511}, 30), 86)  # old plan, off the grid
 
     def test_end_before_start_is_a_clear_error(self):
-        with self.assertRaises(SystemExit) as e:
+        with self.assertRaises(render.RenderError) as e:
             render.frames({"s": 2, "e": 2}, 30, 3)
         self.assertIn("segment 3", str(e.exception))
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(render.RenderError):
             render.frames({"s": 2, "e": 2.01}, 30)
 
     def test_plan_zoom_capped_and_blur_validated(self):
         with contextlib.redirect_stdout(io.StringIO()):
             info = render.check_plan([dict(SEG), dict(SEG, z=1.5), dict(SEG, z=1.1)], 30)
         self.assertEqual(info, [(45, 1.0), (45, 1.2), (45, 1.1)])
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(render.RenderError):
             render.check_plan([dict(SEG, blur=[[0.5, 0.2, 0, 0, 10, 10]])], 30)
-        with self.assertRaises(SystemExit):
+        with self.assertRaises(render.RenderError):
             render.check_plan([dict(SEG, blur=[[0, 1, 0, 0, 10]])], 30)
 
 
@@ -165,29 +165,25 @@ def tearDownModule():
 
 
 class Rendered(unittest.TestCase):
-    """One render of PLAN (of the module's recording) into a temp dir, shared by the class."""
+    """One render_plan of PLAN (of the module's recording) into a temp dir, shared by the class."""
     PLAN = None
-    ARGS = ()
+    OPTS = {}
 
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         cls.video, cls.preset = REC["video"], REC["preset"]
-        cls.plan = os.path.join(cls.d, "plan.json")
         cls.out = os.path.join(cls.d, "out")
-        cls.log = cls.render(cls.PLAN, *cls.ARGS)
+        cls.result = cls.render(cls.PLAN, **cls.OPTS)
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
     @classmethod
-    def render(cls, plan, *args):
-        dump(plan, cls.plan)
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            render.main(["--preset", cls.preset, "--video", cls.video, "--plan", cls.plan, "--out", cls.out, *args])
-        return buf.getvalue()
+    def render(cls, plan, **opts):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return render.render_plan(plan, preset.load(cls.preset), cls.video, cls.out, **opts)
 
     def path(self, f):
         return os.path.join(self.out, f)
@@ -203,6 +199,8 @@ class RealRender(Rendered):
 
     def test_frames_on_the_grid(self):
         self.assertEqual([render.frames(c, 30) for c in self.PLAN], self.N)
+        self.assertEqual((self.result.clips, self.result.rendered, self.result.final),
+                         (3, [0, 1, 2], self.path("final.mov")))
         fr = ff.frames(self.path("final.mov"))
         self.assertEqual(len(fr), sum(self.N))
         self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
@@ -244,6 +242,7 @@ class SlideFromAnotherMoment(Rendered):
             {"s": 2.0, "e": 2.7, "ev": [], "j": [0.4, "slide"]}]
 
     def test_borrowed_slide_keeps_its_own_blur(self):
+        self.assertEqual((self.result.clips, self.result.jcuts), (3, 1))
         final = self.path("final.mov")
         self.assertLess(detail(final, 0.9, SLIDE), BLURRED)
         self.assertGreater(detail(final, 0.9, CAMERA), SHARP)
@@ -255,17 +254,16 @@ class ResumeAndPreview(Rendered):
     PLAN = RealRender.PLAN
 
     def test_only_what_changed_is_redone(self):
-        self.assertIn("3 / 3 clips ready", self.log)
-        self.assertNotIn("ok ", self.render(self.PLAN))
-        log = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]])])
-        self.assertEqual([l.split()[1] for l in log.splitlines() if l.startswith("ok ")], ["1"])
-        self.assertIn("2 / 2 clips ready", log)
+        self.assertEqual(self.result.rendered, [0, 1, 2])
+        self.assertEqual(self.render(self.PLAN).rendered, [])
+        r = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]])])
+        self.assertEqual((r.clips, r.rendered), (2, [1]))
         self.assertFalse(any(f.startswith("c02") for f in os.listdir(self.out)))  # segments that left are deleted
-        self.assertEqual(ff.measure(self.path("final.mov")), (24, 24 * 1600))
-        # a preview (--scale 0.5) redoes every clip, at half the size
-        log = self.render(self.PLAN[:2], "--scale", "0.5", "--crf", "30")
-        self.assertEqual([l.split()[1] for l in log.splitlines() if l.startswith("ok ")], ["0", "1"])
-        p = ff.probe(self.path("final.mov"))
+        self.assertEqual(ff.measure(r.final), (24, 24 * 1600))
+        # a preview (scale 0.5) redoes every clip, at half the size
+        r = self.render(self.PLAN[:2], scale=0.5, crf="30")
+        self.assertEqual(r.rendered, [0, 1])
+        p = ff.probe(r.final)
         self.assertEqual((p.w, p.h), (90, 160))
 
 
@@ -277,7 +275,7 @@ class Panel(Rendered):
     def setUpClass(cls):
         cls.panel = os.path.join(tempfile.mkdtemp(), "panel.mp4")
         ff.run(["-y", "-f", "lavfi", "-i", "color=c=red:s=160x150:r=30:d=2", "-pix_fmt", "yuv420p", cls.panel])
-        cls.ARGS = ("--panel", cls.panel)
+        cls.OPTS = {"panel": cls.panel}
         super().setUpClass()
 
     @classmethod
@@ -287,3 +285,48 @@ class Panel(Rendered):
     def test_panel_in_place_of_the_slide(self):
         px = ff.grab(self.path("final.mov"), 0.2, "crop=4:4:88:183", (4, 4))
         self.assertGreater(px[0], 200); self.assertLess(px[1], 60)  # panel red in the middle of the slide area
+
+
+@media.skip_without_ffmpeg
+class Budget(Rendered):
+    PLAN = RealRender.PLAN
+    OPTS = {"budget": 0}
+
+    def test_out_of_time_has_no_final(self):
+        # no time left: the clips wait for the next run, and there is no final.mov yet
+        self.assertEqual((self.result.final, self.result.ready), (None, len(self.result.rendered)))
+        self.assertLess(self.result.ready, 3)
+        self.assertFalse(os.path.exists(self.path("final.mov")))
+
+
+class Errors(unittest.TestCase):
+    def test_a_missing_panel_is_a_render_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(render.RenderError) as e:
+                render.render_plan([SEG], P, os.path.join(d, "v.mov"), d, panel=os.path.join(d, "none.mp4"))
+        self.assertIn("none.mp4", str(e.exception))
+
+    def test_main_turns_a_render_error_into_an_exit(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = os.path.join(d, "plan.json"); dump([{"s": 2, "e": 2}], plan)
+            with self.assertRaises(SystemExit) as e:
+                render.main(["--preset", os.path.join(ROOT, "presets/tiktok-vertical.json"), "--video", plan,
+                             "--plan", plan, "--out", d])
+        self.assertIn("segment 0", str(e.exception.code))
+
+
+@media.skip_without_ffmpeg
+class Cli(unittest.TestCase):
+    """The agent's interface: the same flags and summary lines as before render_plan."""
+
+    def test_smoke(self):
+        with tempfile.TemporaryDirectory() as d:
+            plan = os.path.join(d, "plan.json"); dump(RealRender.PLAN[:1], plan)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                render.main(["--preset", REC["preset"], "--video", REC["video"], "--plan", plan,
+                             "--out", os.path.join(d, "out"), "--scale", "0.5"])
+        log = buf.getvalue()
+        self.assertIn("ok 0", log)
+        self.assertIn("1 / 1 clips ready; camera_filter=", log)
+        self.assertIn("final: " + os.path.join(d, "out", "final.mov"), log)
