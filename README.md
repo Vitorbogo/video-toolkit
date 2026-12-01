@@ -11,22 +11,25 @@ creates it from the `profile.example/` template on the first video.
 
 | Folder | What it holds |
 |--------|---------------|
-| `src/vtk/` | Our scripts: `engine.py` (cut engine: per-word timing, fillers, repeats, punch-ins; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts: picture timeline, rules, mouth check), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `thumb.py`, `publish.py` (publishing metadata), `preset.py` (loads a preset with inheritance). |
+| `src/vtk/` | Our scripts: `engine.py` (cut engine: per-word timing, fillers, repeats, punch-ins; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts: picture timeline, rules, mouth check), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `thumb.py`, `publish.py` (publishing metadata), `preset.py` (loads a preset with inheritance), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`). |
 | `models/` | Transcription (487 MB) and face (3.7 MB) models, **outside git**. See below. |
-| `presets/` | Per-format parameters (layout, cuts, captions, audio, image), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration example (`illustration/`). |
-| `assets/fonts/` | Poppins (captions and covers, SIL OFL 1.1, `OFL-Poppins.txt`). |
+| `presets/` | Per-format parameters (layout, cuts, captions, audio, image), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration styles (`illustration/styles/<style>/`: `style.md`, `example.html`, assets) with the default brand (`illustration/brand.json`). |
+| `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
+| `.cache/` | Lucide icons for the `flat-icons` illustration style (`lucide-static`, pinned version, ISC/MIT), downloaded by `npm` the first time `illustration.py icons` runs. **Outside git.** |
 | `sfx/` | Short sound effects (whoosh, pops, click), **generated** by `src/vtk/sfx.py generate`. The only `.wav` files in git. |
 | `tests/` | Tests (`python3 -m unittest discover tests`; the ones that need ffmpeg or the model are skipped without them). |
-| `.claude/` | `skills/edit-video` (the agent's playbook: recording → `publish.md`, with the review checkpoints), `skills/publish-video` (how to write the metadata), `skills/sound-effects` (where each effect goes), `skills/illustrations` (animations in place of the slide, with HyperFrames) and `hooks/guard.py` (blocks media in git, deleting/moving a `.mov`, sending media out, paid APIs, paid or cloud HyperFrames commands, the third-party skill's `transcribe.py` without `--engine local`, `upload_parts.py`). |
+| `.claude/` | `skills/edit-video` (the agent's playbook: recording → `publish.md`, with the review checkpoints), `skills/publish-video` (how to write the metadata), `skills/sound-effects` (where each effect goes), `skills/illustrations` (animations in place of the slide, with HyperFrames), `skills/branding` (the author's colors, fonts and illustration styles) and `hooks/guard.py` (blocks media in git, deleting/moving a `.mov`, sending media out, paid APIs, paid or cloud HyperFrames commands and `snapshot --describe`, the third-party skill's `transcribe.py` without `--engine local`, `upload_parts.py`). |
 | `videos/<name>/` | **Everything for each video**: transcript, `edit.json`, `plan.json`, `preset.json`, clips (`render/`), final video, covers (`covers/`), `meta.json`, `publish.md`. **Outside git** (the repo is public and the content must not leak before the video is out). |
 
 Requirements: `ffmpeg` (with `ffprobe`), Python 3 with `Pillow`, `numpy`, `sherpa-onnx` and `mediapipe` (only for `face.py`).
 Runs on macOS and Linux (Windows untested). ffmpeg: `brew install ffmpeg` (Mac), `sudo apt install ffmpeg python3-venv`
 (Debian/Ubuntu), `sudo dnf install ffmpeg` (Fedora, from RPM Fusion). The pinned Python packages have wheels for
-Linux x86_64 and ARM64.
+Linux x86_64 and ARM64. Illustrations also need Node 22+ (HyperFrames runs through `npx`).
 The Python packages live in a project environment, `.venv/` (outside git):
 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. In the commands below, `python3` is that
 environment's: run `source .venv/bin/activate` first, or replace `python3` with `.venv/bin/python`.
+Optional: run the `branding` skill to set your colors, fonts and illustration styles (without it, the default
+brand in `presets/illustration/brand.json` applies).
 
 ## Flow
 
@@ -83,6 +86,11 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 python3 src/vtk/sfx.py marks --plan videos/<name>/plan.json     # times in the final video, to pick the moments
 python3 src/vtk/sfx.py check --sfx videos/<name>/sfx.json --plan videos/<name>/plan.json
 # 2c. illustrations (skill illustrations), only when the video lacks visual content or when asked
+python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <final video s>
+#    videos/<name>/illustration/ (HyperFrames project from the style's example, brand.css, fonts) + style.json;
+#    --force replaces an existing project. Styles and variants: presets/illustration/styles/*/style.md
+python3 src/vtk/illustration.py previews [--out work/previews]   # every style x variant in the author's brand:
+#    lint + snapshot each, prints the contact-sheet paths (skill branding)
 # 3. preview and final: resumes where it stopped and redoes only the clips whose segment, preset or options changed
 #    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
 #    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
@@ -180,6 +188,8 @@ presets by file name. The language must be one Parakeet TDT v3 transcribes.
 - [x] Captions drawn with Pillow (Homebrew's ffmpeg has no libass): whole sentence, spoken word in orange (style chosen on 2026-11-05)
 - [x] Generated sound effects (`sfx/`), per-video list (`sfx.json`), mixed in `postaudio.py --sfx`. Tested on segments; accepted without a full video (2026-11-06)
 - [ ] Illustrations with HyperFrames (skill `illustrations`). Tested on the "teste ilustração" video (2026-11-05); already goes in through `render.py --panel`. Not yet used on a full video
+  - Styles (issue #17): `cards`, `whiteboard`, `kinetic`, `flat-icons`, each with named variants, drawn with the
+    author's brand (`profile/brand.json`, skill `branding`); `illustration.py init` scaffolds the project
 - [x] Transcription with per-word timing, free and local (`transcribe_words.py`, Parakeet TDT v3; gets terms wrong, e.g. "IA" → "Ya": review the text). Long windows split at the quietest point, no duplicated word; word end aligned to the silence
 - [x] Model kept in `models/` (ignored by git)
 

@@ -57,5 +57,8 @@ CLAUDE.local.md
 # each video's content (transcript, cuts, metadata, covers, render) stays local: the repo is public
 videos/
 
+# downloaded on first use (Lucide icons for the flat-icons style, src/vtk/lucide.py)
+.cache/
+
 # the project's local Python environment (sherpa-onnx, numpy, Pillow, mediapipe)
 .venv/

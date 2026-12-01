@@ -7,7 +7,7 @@ goes in it.
 | File | Part |
 |------|------|
 | `voice.md` | voice treatment, and the mic and room facts behind it |
-| `brand.md` | how the videos look and sound |
+| `brand.md` | how the videos look and sound (with the optional `brand.json`, below) |
 | `channel.md` | audience, tone, hashtags, calls to action |
 | `recording.md` | setup and habits on camera, where files live |
 
@@ -37,5 +37,24 @@ it belongs to, the moment the author decides it (usually at a review checkpoint)
 - **testing**: apply it and offer the comparison again until the author decides.
 - **rejected**: the author heard it and turned it down. Keep it, so it is never proposed again.
 
+For a set of options the agent picks from per video (the illustration styles), `decided` means **in the pool**, not
+used every time: one pool entry listing every approved option, updated when the pool changes, and one `rejected`
+entry per option turned down (a whole style, or one style + variant):
+
+```md
+- **Style pool**: cards, whiteboard (`white`, `black`). decided, <YYYY-MM-DD>, video "<name>".
+- **kinetic `stack`**. rejected, <YYYY-MM-DD>, video "<name>". <the author's reason>
+```
+
+An option with no entry was never rated: the agent may propose it, flagged as new.
+
 A **setup fact** (measured or observed, not chosen: levels, framing, where a window sits) has no status, only when
 it was seen: `seen <YYYY-MM-DD>, video "<name>"`.
+
+## Brand file (optional)
+
+`profile/brand.json` holds the values of the illustrations' brand slots (colors and fonts) and the whiteboard's
+own board color. It is **partial**: only the slots that differ from `presets/illustration/brand.json`, merged over
+it slot by slot; an unknown slot is an error. No file means the default applies. The author's font files go in
+`profile/fonts/`. This template has no `brand.json` on purpose: a copy would freeze today's default into the
+profile. The `branding` skill writes it with the author.

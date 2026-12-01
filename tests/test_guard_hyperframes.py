@@ -29,6 +29,11 @@ class HyperFrames(unittest.TestCase):
         self.assertIsNotNone(guard.check("npx hyperframes auth login"))
         self.assertIsNotNone(guard.check("cd x && npx -y hyperframes@latest cloud render"))
 
+    def test_snapshot_describe_blocks(self):
+        for c in ["snapshot --at 4 --describe", "snapshot --describe 'is it ok?'"]:
+            self.assertIsNotNone(guard.check(HF + c), c)
+        self.assertIsNone(guard.check(HF + "snapshot --at 4,8"))
+
 
 if __name__ == "__main__":
     unittest.main()
