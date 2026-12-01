@@ -16,7 +16,7 @@ edit.json (the agent writes it; every key except "video" is optional):
   "stutters": true, "retakes": true, "voiced_gaps": true,
   "retake_cues": ["let me start over"],  # default RETAKE_CUES; "soft_retake_cues": only with a restart (cue_retakes)
   "cut": [[61.2, 74.8, "tangent about the weather"]],
-  "keep": [[300.0, 302.5]],             # protect a range from automatic cuts
+  "keep": [[300.0, 302.5, "note"]],     # protect a range from automatic cuts (the note is optional)
   "replace": {"Cyrus Rex": "OSIRIS-REx"},  # fix misheard names in captions
   "punch_in": 1.10,                     # 0 turns punch-ins off
   "format": "source",                   # or "vertical" (1080x1920, crop on "focus_x")
@@ -258,6 +258,11 @@ def cue_retakes(words, cw, reason, sents, spec):
     return maybe
 
 
+def keeps(spec):
+    """edit.json "keep" -> [(a, b)]: each item is [a, b] or [a, b, "note"], like "cut" and "trim"."""
+    return [(float(it[0]), float(it[1])) for it in spec.get("keep", [])]
+
+
 def mark(words, spec):
     """A reason for every word that goes (None = keep), and possible retakes for a person."""
     reason = [None] * len(words)
@@ -312,7 +317,7 @@ def mark(words, spec):
         for i, w in enumerate(words):
             if w["start"] >= s - 0.02 and w["end"] <= e + 0.02:
                 reason[i] = "cut: " + (item[2] if len(item) > 2 else "by hand")
-    for s, e in spec.get("keep", []):
+    for s, e in keeps(spec):
         for i, w in enumerate(words):
             if w["start"] >= s - 0.02 and w["end"] <= e + 0.02:
                 reason[i] = None
@@ -352,7 +357,7 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
         if s0 - 1.0 < t < words[first]["start"] - 0.05:
             s0 = max(s0, t + 0.04)
     open_from = 0.0
-    for ks, ke in sorted((float(x), float(y)) for x, y in spec.get("keep", [])):
+    for ks, ke in sorted(keeps(spec)):
         if ke <= words[first]["start"] - 0.2 and ks < s0:  # a kept opening card before the first word
             spans.append((ks, ke))
             open_from = ke
@@ -396,8 +401,7 @@ def plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes):
             cur[1] = word_end(i)
             continue
         # a "keep" range inside the gap (a title card, a silent demo) stays, split out as its own piece
-        holds = sorted((max(cut_s, float(ks)), min(cut_e, float(ke))) for ks, ke in spec.get("keep", [])
-                       if float(ks) < cut_e and float(ke) > cut_s)
+        holds = sorted((max(cut_s, ks), min(cut_e, ke)) for ks, ke in keeps(spec) if ks < cut_e and ke > cut_s)
         for ks, ke in holds:
             if ks - cut_s >= 0.12:
                 cur[1] = snap(cut_s)

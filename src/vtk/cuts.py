@@ -17,7 +17,7 @@ breaks.
 edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,
 replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "cut":  [[a, b, "note"]]  removes the whole words inside the range (warning if it catches none)
-  "keep": [[a, b]]          keeps the words in the range (wins over the automatic cuts)
+  "keep": [[a, b, "note"]]  keeps the words in the range (wins over the automatic cuts; note optional)
   "replace": {"chat GPT": "ChatGPT"}  applied to each caption's text (keys may have more than one word)
   "trim": [[a, b, "note"]]  removes the raw range, with or without words (warning if it cuts part of a kept word)
   "zoom": [[t, z]]          "z" on the piece that contains time t (max 1.2; z <= 1 removes the zoom)

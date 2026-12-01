@@ -142,6 +142,15 @@ class Decide(unittest.TestCase):
         plan, _, _ = decide(self, ws, {"keep": [[0.8, 1.1]]}, total=2.5)
         self.assertEqual(text_of(plan), "Isso muda, né, tudo.")
 
+    def test_keep_takes_a_note_like_cut_and_trim(self):
+        ws = words(phrase("Isso muda, né, tudo."))
+        plan, _, _ = decide(self, ws, {"keep": [[0.8, 1.1, "the author's crutch word, on purpose"]]}, total=2.5)
+        self.assertEqual(text_of(plan), "Isso muda, né, tudo.")
+        # a kept range in a gap (a silent demo) with a note too
+        ws = words(phrase("Olha isso.", 0.0) + phrase("Pronto, funcionou.", 6.0))
+        plan, _, _ = decide(self, ws, {"keep": [[2.0, 4.0, "silent demo"]]}, total=8.0)
+        self.assertTrue(any(c["s"] <= 2.0 + 1e-6 and c["e"] >= 4.0 - 1e-6 for c in plan), plan)
+
     def test_manual_cut(self):
         ws = words(phrase("Primeiro isso.", 0.0) + phrase("Frase abandonada que.", 1.5) + phrase("Depois aquilo.", 3.5))
         plan, removed, _ = decide(self, ws, {"cut": [[1.5, 2.6, "abandonada"]]}, total=5.0)
