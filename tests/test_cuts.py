@@ -334,6 +334,21 @@ class Decide(unittest.TestCase):
         plan, _, _ = decide(self, ws, total=6.0, db=db, floor=-120.0)
         self.assertLessEqual(plan[0]["e"], 1.23 + 0.45 * 0.6 + 1 / 30)
 
+    def test_a_drawn_vowel_then_a_hum_ends_where_the_voice_first_dips(self):
+        # teste2 25.0: "não" drawn to 25.38, a breath-quiet dip, then a closed-lip hum: no quiet run inside the cap
+        # (the hum fills it), but the word's voice did end at the dip; the word end + 30 ms would chop the vowel
+        from vtk import engine
+        ws = words([("Uma", 0.3, 0.7), ("frase.", 0.8, 1.2), ("Outra", 4.0, 4.4), ("frase.", 4.5, 5.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.5, -40.0), (1.5, 1.55, -70.0), (1.55, 2.2, -30.0), (4.0, 5.0, None)])
+        self.assertAlmostEqual(engine.voice_ends(ws, [None] * 4, db, -120.0, 6.0)[1], 1.5)
+
+    def test_a_voice_that_runs_into_the_next_word_ends_at_it(self):
+        # no quiet before the next word (pre-roll included): the voice runs on into it, as before the cap rule
+        from vtk import engine
+        ws = words([("Uma", 0.3, 0.7), ("frase", 0.8, 1.2), ("longa.", 1.5, 2.0)])
+        db = room([(0.3, 1.2, None), (1.2, 1.5, -40.0), (1.5, 2.0, None)])
+        self.assertAlmostEqual(engine.voice_ends(ws, [None] * 3, db, -120.0, 3.0)[1], 1.4)
+
     def test_a_glued_hum_past_the_cap_refuses_the_hold(self):
         # the hum (1.2-1.85) outlasts the cap: from the cap (1.8) only 0.05 s of it was left for spoken() to see and
         # the hold went through, the hum heard; measured from the word end + 30 ms it is found and the hold refused

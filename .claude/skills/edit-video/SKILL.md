@@ -79,7 +79,8 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   Parakeet ends a drawn or final vowel early ("é que(eee)", the last "organizado."), so `cuts.py` pushes each piece's
   end out while the sound stays near speech level, up to 0.6 s, never into the next word. A drawn vowel that still
   sounds chopped is next to a removed word (the cut can't enter it) or longer than 0.6 s (a sound that doesn't fade
-  by then counts as a hum, not the word: the piece ends at the word end + 0.03 s): fix it with `keep`/`trim`.
+  by then counts as a hum, not the word: the word ends where its level first dips, or at its end + 0.03 s): fix it
+  with `keep`/`trim`.
 - **A piece that starts right after a hand `cut` can keep the tail of the cut word** (Parakeet's word end comes before the sound fades: a "-o" was audible on the "fluxo-de-trabalho" video). When the author hears a leftover syllable, measure the level around the join (RMS in 20 ms windows) and add a `trim` up to the silence before the next kept word, leaving ~0.05 s before its onset.
 - **Opening without speech (an entrance before the first word):** the engine drops everything before the first
   word. If `profile/recording.md` lists an entrance, look for it on every video. `"intro": t` in `edit.json` opens the video raw at `t`; leave ~0.3–0.4 s of empty frame before the

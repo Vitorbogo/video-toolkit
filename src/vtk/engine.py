@@ -73,7 +73,7 @@ VOICE_RUN = 0.10       # missed (spoken()). teste 45.25 "d-" at -26 dB and teste
 FADE_CAP = 0.6         # s: the voice runs on past the transcriber's end at most this. The longest drawn vowels on
 #                        the test videos were 0.48 s ("que(eee)", teste) and 0.58 s ("não", teste2); a sound that
 #                        doesn't fade within it (a hum, an untranscribed "ééé" glued to the word) is not the word:
-#                        the word then ends at Parakeet's end + 30 ms
+#                        the word then ends at its first dip, or at Parakeet's end + 30 ms (voice_ends())
 WARNINGS = []
 
 
@@ -211,8 +211,10 @@ def spoken(db, speech, a, b):
 def voice_ends(words, reason, db, floor, total, speech=None):
     """Where each word's voice ends: the transcriber's end pushed out to the first QUIET_RUN whose mean level is under
     the speech level - FADE_DB (or the noise floor + 6 dB, whichever is higher), up to FADE_CAP; never closer than
-    PRE_ROLL to the next kept word's start, nor into a removed word. Without audio, or when the voice doesn't fade
-    within FADE_CAP (a hum or an "ééé" glued to the word, which spoken() must then see in the pause), the end + 30 ms.
+    PRE_ROLL to the next kept word's start, nor into a removed word (loud right up to there: that stop). Without
+    audio, the end + 30 ms. No QUIET_RUN inside FADE_CAP (a hum or an "ééé" glued to the word, which spoken() must
+    then see in the pause): where the level first dips under that line (a drawn vowel, then the hum: teste2 "não",
+    25.4), or the end + 30 ms when it never does.
     Craft rule: a piece ends after the voice fades, not at the transcriber's word end. Parakeet's word end is early
     on a drawn or final vowel: cut there (plus the style's beat) the vowel is chopped (teste: "é que(eee) | a base",
     the voice 0.48 s past the word end; the last "organizado."; teste2 "Polônia.", 0.3 s)."""
@@ -223,16 +225,21 @@ def voice_ends(words, reason, db, floor, total, speech=None):
     for i, w in enumerate(words):
         e = w["end"]
         if not db: out.append(e + 0.03); continue
-        stop = total if i + 1 == len(words) else words[i + 1]["start"] - (PRE_ROLL if reason[i + 1] is None else 0.0)
-        stop = min(stop, e + FADE_CAP)
+        limit = total if i + 1 == len(words) else words[i + 1]["start"] - (PRE_ROLL if reason[i + 1] is None else 0.0)
+        stop = min(limit, e + FADE_CAP)
         k, end = int(round(e / WIN)), None
-        while k * WIN < stop:
-            win = [db[j] for j in range(k, min(k + run, int(round(stop / WIN)) + 1, len(db)))]
+        while k * WIN < stop:  # the fade starts inside the cap; its quiet run may reach past it (not past limit)
+            win = [db[j] for j in range(k, min(k + run, int(round(limit / WIN)) + 1, len(db)))]
             if not win or 10 * math.log10(sum(10 ** (x / 10) for x in win) / len(win)) < th:
                 end = k * WIN; break
             k += 1
-        # no fade inside the cap: a sound that never fades (a hum, an "ééé" glued to the word) is not the word's voice
-        out.append(max(e, end) if stop > e and end is not None else e + 0.03)
+        if stop <= e: out.append(e + 0.03)
+        elif end is not None: out.append(max(e, end))
+        elif stop < e + FADE_CAP - 1e-9: out.append(stop)  # loud up to the next word: the voice runs on into it
+        else:  # no fade inside the cap: what goes on (a hum, an "ééé" glued to the word) is not the word's voice;
+            # it ends where its level first dips under the line, or at the word end + 30 ms with no dip at all
+            k0, k1 = int(round(e / WIN)), min(len(db), int(round(stop / WIN)))
+            out.append(next((k * WIN for k in range(k0, k1) if db[k] < th), e + 0.03))
     return out
 
 
