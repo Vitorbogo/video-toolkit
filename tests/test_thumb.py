@@ -5,7 +5,8 @@
 import contextlib, copy, hashlib, io, os, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import preset, thumb
+from vtk import preset, thumb, video
+from unittest import mock
 
 P = preset.load("presets/thumbnail.json")
 F_T = os.path.join(thumb.ROOT, P["fonts"]["title"])
@@ -179,6 +180,26 @@ class Integration(unittest.TestCase):
                 thumb.run(video, {"time_s": 50, "title": "t"}, P, os.path.join(d, "c"))
             self.assertIn("t=50s", str(c.exception.code))
             self.assertFalse(os.path.exists(os.path.join(d, "c")))  # nothing written
+
+
+class Cli(unittest.TestCase):
+    def test_name_alone_reads_final_video_and_spec_of_that_folder(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            os.mkdir(os.path.join(d, "clip")); open(os.path.join(d, "clip", "final.mp4"), "w").close()
+            with self.assertRaises(SystemExit) as e:
+                thumb.main(["--name", "clip"])
+            self.assertIn(os.path.join(d, "clip", "thumb.json"), str(e.exception))
+
+    def test_name_alone_without_final_video_names_it(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            with self.assertRaises(SystemExit) as e:
+                thumb.main(["--name", "clip"])
+            self.assertIn(os.path.join(d, "clip", "final.mp4"), str(e.exception))
+
+    def test_spec_without_name_or_video_is_a_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            thumb.main(["--spec", "s.json"])
+        self.assertIn("--video or --name is required", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -6,7 +6,8 @@ import contextlib, io, json, math, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import face, thumb, publish
+from vtk import face, thumb, publish, video
+from unittest import mock
 
 WEIGHTS = face.DEFAULTS["weights"]
 
@@ -93,6 +94,19 @@ class ThumbAuto(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 thumb.read_face(os.path.join(d, "face.json"), "final.mp4")
             self.assertIn("face.py", str(e.exception))
+
+
+class Cli(unittest.TestCase):
+    def test_name_alone_reads_the_final_video_of_that_folder(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            with self.assertRaises(SystemExit) as e:
+                face.main(["--name", "clip"])
+            self.assertIn(os.path.join(d, "clip", "final.mp4"), str(e.exception))
+
+    def test_out_without_video_is_a_usage_error(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            face.main(["--out", "x"])
+        self.assertIn("--video or --name is required", err.getvalue())
 
 
 class PublishUsesActualTime(unittest.TestCase):

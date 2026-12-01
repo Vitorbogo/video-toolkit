@@ -104,17 +104,17 @@ python3 src/vtk/render.py --preset videos/<name>/preset.json --video RECORDING.m
 python3 src/vtk/postaudio.py --preset videos/<name>/preset.json --in videos/<name>/render/final.mov --out videos/<name>/final.mp4 \
   [--sfx videos/<name>/sfx.json]
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
-python3 src/vtk/face.py --video videos/<name>/final.mp4 --name <name>   # face.json + face_candidates.jpg (check it)
+python3 src/vtk/face.py --name <name>   # reads videos/<name>/final.mp4 -> face.json + face_candidates.jpg (check it)
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
 #    the 16:9 on the face. Score weights in presets/thumbnail.json ("neutral"). A fixed number in time_s still works.
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
-python3 src/vtk/thumb.py --video videos/<name>/final.mp4 --spec videos/<name>/thumb.json
-python3 src/vtk/thumb.py --video videos/<name>/final.mp4 --spec videos/<name>/thumb.json --sheet 5,20,40,62,95  # candidate sheet
+python3 src/vtk/thumb.py --name <name>   # videos/<name>/final.mp4 + thumb.json -> covers/
+python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 # 6. publishing: checks platform limits and generates videos/<name>/publish.md (titles, description, caption, hashtags, cover)
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover
 #    PROVISIONAL; after thumb.py, pick the cover and update it. On ERROR nothing is generated (the old one becomes .stale)
-python3 src/vtk/publish.py --name <name> --video videos/<name>/final.mp4   # covers read from videos/<name>/covers
+python3 src/vtk/publish.py --name <name>   # video videos/<name>/final.mp4, covers videos/<name>/covers
 ```
 
 Camera image: `--camera-filter off|natural` in `render.py` (default from the preset).

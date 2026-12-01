@@ -13,7 +13,7 @@ Output in videos/<name>/ (or --out):
 In thumb.json: "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...), "auto:3" the 3rd;
 "face_x": "auto" centres the 16:9 on the face in that frame. Same video + same weights = same result.
 
-  python3 src/vtk/face.py --video videos/<name>/final.mp4 --name <name>
+  python3 src/vtk/face.py --name <name>     # reads videos/<name>/final.mp4 (or --video)
 Requires: pip install mediapipe numpy Pillow, and the model at models/face_landmarker.task (see README).
 """
 import argparse, json, math, os, subprocess, sys
@@ -22,6 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset
+from vtk import video as workspace
 
 MODEL = os.path.join(ROOT, "models", "face_landmarker.task")
 DOWNLOAD = ("download it (3.7 MB) from https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/"
@@ -231,18 +232,19 @@ def frame_at(video, R, t):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--video", required=True, help="final video (the same one that goes to thumb.py)")
+    ap.add_argument("--video", help="final video, the same one that goes to thumb.py (default: videos/<name>/final.mp4)")
     g = ap.add_mutually_exclusive_group(required=True)
-    g.add_argument("--name", help="writes to videos/<name>/")
+    g.add_argument("--name", help="reads and writes in videos/<name>/")
     g.add_argument("--out", help="output folder")
     ap.add_argument("--preset", default="presets/thumbnail.json")
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--candidates", type=int, default=None, help="how many candidates (default: the preset's)")
     a = ap.parse_args(argv)
+    v = workspace.fill(ap, a, {"video": "final.mp4"})
     if not os.path.isfile(a.video): sys.exit("face: video not found: %s" % a.video)
     P = preset.load(a.preset)
     if a.candidates: P.setdefault("neutral", {})["candidates"] = a.candidates
-    out = a.out or os.path.join(ROOT, "videos", a.name)
+    out = a.out or v.dir
     os.makedirs(out, exist_ok=True)
     R = analyze(a.video, P, a.model)
     p = os.path.join(out, "face.json")

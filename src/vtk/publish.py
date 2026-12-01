@@ -9,12 +9,13 @@ Same inputs (meta.json, thumb.json, preset, video duration) = same publish.md, b
 Exits with code 1 on any ERROR: nothing is generated and an old publish.md becomes publish.md.stale.
 WARNINGS go at the top of publish.md.
 
-  python3 src/vtk/publish.py --name <name> --video <final mp4>   # covers: videos/<name>/covers (or --covers)
+  python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, shutil, subprocess, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import lang as lng
+from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -245,14 +246,14 @@ def read_json(path, label, errors):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Validates videos/<name>/meta.json and generates publish.md")
     ap.add_argument("--name", required=True, help="folder videos/<name>/ (or absolute path of the folder)")
-    ap.add_argument("--video", required=True, help="final mp4 (checks the duration)")
+    ap.add_argument("--video", help="final mp4, checks the duration (default: videos/<name>/final.mp4)")
     ap.add_argument("--covers", help="folder with the thumb.py covers (default: videos/<name>/covers)")
     ap.add_argument("--preset", default="presets/publish.json")
     ap.add_argument("--out", help="default: videos/<name>/publish.md")
     a = ap.parse_args(argv)
 
-    vdir = a.name if os.path.isabs(a.name) else os.path.join(ROOT, "videos", a.name)
-    name = os.path.basename(os.path.normpath(vdir))
+    v = workspace.fill(ap, a, {"video": "final.mp4"})
+    vdir, name = v.dir, v.name
     out = os.path.abspath(a.out) if a.out else os.path.join(vdir, "publish.md")
     covers = a.covers or os.path.join(vdir, "covers")
     mp, tp = os.path.join(vdir, "meta.json"), os.path.join(vdir, "thumb.json")

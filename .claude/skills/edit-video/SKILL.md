@@ -41,9 +41,9 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 6. **Final.** `render.py` without `--scale`, into `videos/<name>/render`. Then `postaudio.py --preset videos/<name>/preset.json --in videos/<name>/render/final.mov --out videos/<name>/final.mp4` (with `--sfx videos/<name>/sfx.json` if there are effects). **Done when** `postaudio.py` ends with `ok` (-14 LUFS, peak ≤ -1.5 dBTP, `normalization_type=linear`).
 
-7. **Cover.** `face.py --video videos/<name>/final.mp4 --name <name>` and look at `face_candidates.jpg`. Write `thumb.json` (following `profile/brand.md` "Covers", texts in the video's language, `"time_s": "auto"` and `"face_x": "auto"` in the variants) and run `thumb.py`. 👀 **Review 3:** show the covers in `videos/<name>/covers/` and wait for the variant choice: update `cover` in `meta.json` (without "PROVISIONAL"). **Done when** the cover is chosen.
+7. **Cover.** `face.py --name <name>` and look at `face_candidates.jpg`. Write `thumb.json` (following `profile/brand.md` "Covers", texts in the video's language, `"time_s": "auto"` and `"face_x": "auto"` in the variants) and run `thumb.py --name <name>`. 👀 **Review 3:** show the covers in `videos/<name>/covers/` and wait for the variant choice: update `cover` in `meta.json` (without "PROVISIONAL"). **Done when** the cover is chosen.
 
-8. **Publish.** Run `publish.py --name <name> --video videos/<name>/final.mp4` until it exits without `ERROR`. If `profile/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`.
+8. **Publish.** Run `publish.py --name <name>` until it exits without `ERROR`. If `profile/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`.
 
 ## Gotchas
 

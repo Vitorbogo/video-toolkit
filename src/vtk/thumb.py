@@ -21,9 +21,10 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
-  python3 src/vtk/thumb.py --video final.mp4 --spec videos/<name>/thumb.json          # -> videos/<name>/covers/
-  python3 src/vtk/thumb.py --video final.mp4 --spec videos/<name>/thumb.json --only youtube
-  python3 src/vtk/thumb.py --video final.mp4 --spec videos/<name>/thumb.json --sheet 3,20,48,75  # candidate sheet
+  python3 src/vtk/thumb.py --name <name>          # videos/<name>/final.mp4 + thumb.json -> videos/<name>/covers/
+  python3 src/vtk/thumb.py --name <name> --only youtube
+  python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
+  --video and --spec override the files of --name (and work without it).
   --face <face.json> (default: the one next to the spec) for the "auto" values.
 """
 import argparse, functools, glob, json, os, re, subprocess, sys, unicodedata
@@ -34,6 +35,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset
+from vtk import video as workspace
 
 TEXTS = ("title", "highlight", "kicker", "footer")
 OPTIONS = ("time_s", "face_x") + TEXTS
@@ -375,7 +377,9 @@ def run(video, S, P, out, only=None, time=None, face_x=None, face=None):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--video", required=True); ap.add_argument("--spec", required=True)
+    ap.add_argument("--name", help="video folder videos/<name>/: --video final.mp4, --spec thumb.json")
+    ap.add_argument("--video", help="final video (default: videos/<name>/final.mp4)")
+    ap.add_argument("--spec", help="default: videos/<name>/thumb.json")
     ap.add_argument("--out", default=None, help="covers folder (default: <spec folder>/covers)")
     ap.add_argument("--preset", default="presets/thumbnail.json")
     ap.add_argument("--only", choices=FORMATS, default=None, help="generate only one format")
@@ -384,6 +388,7 @@ def main(argv=None):
     ap.add_argument("--face", default=None, help="face.json from face.py (default: the one in the spec folder)")
     ap.add_argument("--sheet", default=None, help="list of times (e.g. 3,20,48,75) for a candidate sheet")
     a = ap.parse_args(argv)
+    workspace.fill(ap, a, {"video": "final.mp4", "spec": "thumb.json"})
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
     if a.face_x is not None and not 0 <= a.face_x <= 1: sys.exit("--face-x must be between 0 and 1")
     if not os.path.exists(a.video): sys.exit("video not found: %s" % a.video)
