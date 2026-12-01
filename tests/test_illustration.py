@@ -302,5 +302,50 @@ class Board(unittest.TestCase):
         self.assertIn('data-variant="black"', html)
 
 
+class Seam(unittest.TestCase):
+    BOX = {"x": 100, "y": 200, "w": 300, "h": 300}
+
+    def frame(self, bg, panel):
+        import numpy as np
+        f = np.zeros((600, 500, 3), np.uint8); f[:] = bg
+        b = self.BOX; f[b["y"]:b["y"] + b["h"], b["x"]:b["x"] + b["w"]] = panel
+        return f
+
+    def test_same_color_no_seam(self):
+        self.assertEqual(illustration.seam(self.frame((17, 25, 44), (17, 25, 44)), self.BOX), 0.0)
+
+    def test_box_measured_per_channel(self):
+        self.assertAlmostEqual(illustration.seam(self.frame((17, 25, 44), (20, 25, 44)), self.BOX), 3.0)
+
+    def test_content_away_from_edge_ignored(self):
+        f = self.frame((17, 25, 44), (17, 25, 44))
+        f[300:400, 200:300] = 255  # drawing in the middle of the panel
+        self.assertEqual(illustration.seam(f, self.BOX), 0.0)
+
+    def test_below_panel_ignored(self):
+        f = self.frame((17, 25, 44), (17, 25, 44))
+        f[500:, :] = 255  # captions under the panel
+        self.assertEqual(illustration.seam(f, self.BOX), 0.0)
+
+    def test_flat_panel_has_no_spread(self):
+        self.assertEqual(illustration.panel_spread(self.frame(0, (17, 25, 44)), self.BOX), 0.0)
+
+
+class CheckArgs(unittest.TestCase):
+    def run_main(self, *args):
+        with self.assertRaises(SystemExit) as c:
+            illustration.main(["check", *args])
+        return str(c.exception)
+
+    def test_variant_needs_style(self):
+        self.assertIn("--variant needs --style", self.run_main("--variant", "word"))
+
+    def test_unknown_style(self):
+        self.assertIn("unknown style", self.run_main("--style", "comic"))
+
+    def test_missing_preset(self):
+        self.assertIn("does not exist", self.run_main("--preset", "/nonexistent.json"))
+
+
 if __name__ == "__main__":
     unittest.main()

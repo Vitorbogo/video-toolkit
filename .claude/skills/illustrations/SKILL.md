@@ -91,5 +91,10 @@ touching `index.html`. No `style.json` (made before the catalog): it is `cards` 
 - **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).
+- **The panel must not show as a box.** `render.py` paints the frame in the preset's `canvas.bg` and lays the
+  panel on top, so the panel's background has to be that same color. `python3 src/vtk/illustration.py check`
+  renders every style x variant through `render.py --panel` and fails when the edge shows (or the panel is
+  blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, and with
+  `--preset videos/<name>/preset.json` when a video's preset changes `canvas.bg` or `layout.slide`.
 - **A lesson about one style** goes in that style's `style.md` → "Gotchas"; one that holds for every style goes
   here.

@@ -1,4 +1,4 @@
-"""Opt-in: the real `hyperframes lint` on every style x variant (needs Node and network for npx), and the GSAP
+"""Opt-in: the real `hyperframes lint` and `illustration.py check` on every style x variant (needs Node and network for npx), and the GSAP
 version our styles load matches the one HyperFrames vendors.
 
     VTK_HF_TESTS=1 .venv/bin/python -m unittest tests.test_styles_lint -v
@@ -21,6 +21,13 @@ class StylesLint(unittest.TestCase):
                     illustration.scaffold(project, style, variant, illustration.example_duration(style), b, "#141B2D")
                     r = subprocess.run(illustration.HF + ["lint"], cwd=project, capture_output=True, text=True)
                     self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_every_variant_fits_the_frame(self):
+        """illustration.py check: rendered and put through render.py --panel, no variant shows as a box."""
+        b = brand.load("/nonexistent.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            results = illustration.check(tmp, b, os.path.join(illustration.ROOT, "presets", "tiktok-vertical.json"))
+        self.assertEqual({n: p for n, p in results.items() if p}, {})
 
     def test_gsap_matches_hyperframes(self):
         hf_version = illustration.HF[1].split("@", 1)[1]

@@ -2,12 +2,16 @@
 
   python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
   python3 src/vtk/illustration.py previews [--out <repo>/work/previews]
+  python3 src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]]
   python3 src/vtk/illustration.py icons find <word>...
   python3 src/vtk/illustration.py icons add --name N <icon>...
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
-style x variant in the author's brand, one contact sheet each) renders them for review; `icons` finds
-Lucide icons by name or tag and copies them into a video's illustration/assets/ (flat-icons style).
+style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
+every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one segment,
+no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box) or the panel is
+blank; `icons` finds Lucide icons by name or tag and copies them into a video's illustration/assets/
+(flat-icons style).
 """
 import argparse, datetime, json, os, re, shutil, subprocess, sys
 
@@ -24,6 +28,10 @@ INKS = {"light": "#1A1A1A", "dark": "#F5F5F5"}
 ROOT_TAG = re.compile(r'<[^>]*(?<![\w-])id="root"[^>]*>')
 TIMED_TAG = re.compile(r'<[^>]*(?<![\w-])data-duration="[^"]*"[^>]*>')
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
+# check: the panel's edge against the frame around it. Both sides pass through the same yuv420 encode, so a panel
+# whose background is canvas.bg measures 0 (videos/grilling: 0.0 on every channel); 2 leaves room for the scaler.
+SEAM_MAX = 2.0
+SEAM_DEPTH, SEAM_SKIP = 4, 40
 
 
 def styles():
@@ -234,6 +242,122 @@ def previews(out, brand, ground, times=None):
     return sheets
 
 
+def seam(frame, box, depth=SEAM_DEPTH, skip=SEAM_SKIP):
+    """Largest per-channel difference (0-255) between the mean color just inside and just outside the panel's
+    top, left and right edges (not the bottom: the captions sit there). `frame` is an H x W x 3 array, `box` the
+    preset's layout.slide. The rings start 2 px from the edge (the scaler blurs the edge itself) and skip `skip` px
+    at the corners."""
+    import numpy as np
+    x, y, w, h = box["x"], box["y"], box["w"], box["h"]
+    a = frame.astype(float)
+    ring = lambda parts: np.concatenate([p.reshape(-1, 3) for p in parts]).mean(0)
+    inside = ring([a[y + 2:y + 2 + depth, x + skip:x + w - skip],
+                   a[y + skip:y + h - skip, x + 2:x + 2 + depth],
+                   a[y + skip:y + h - skip, x + w - 2 - depth:x + w - 2]])
+    outside = ring([a[y - 2 - depth:y - 2, x + skip:x + w - skip],
+                    a[y + skip:y + h - skip, x - 2 - depth:x - 2],
+                    a[y + skip:y + h - skip, x + w + 2:x + w + 2 + depth]])
+    return float(abs(inside - outside).max())
+
+
+def panel_spread(frame, box):
+    """Standard deviation of the panel's pixels: about 0 when the panel is one flat color (the illustration is
+    missing from the render)."""
+    x, y, w, h = box["x"], box["y"], box["w"], box["h"]
+    return float(frame[y:y + h, x:x + w].reshape(-1, 3).astype(float).std(0).max())
+
+
+def grab(video, t, w, h):
+    """One frame of `video` at `t` seconds as an h x w x 3 uint8 array (RGB)."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", video, "-frames:v", "1",
+                        "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True)
+    if r.returncode or len(r.stdout) != w * h * 3:
+        raise SystemExit(f"check: could not read a frame of {video} at {t:g}s: {r.stderr.decode()[-300:]}")
+    return np.frombuffer(r.stdout, np.uint8).reshape(h, w, 3)
+
+
+def video_size(video):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                        "-of", "csv=p=0:s=x", video], capture_output=True, text=True)
+    m = re.match(r"(\d+)x(\d+)", r.stdout.strip())
+    if r.returncode or not m:
+        raise SystemExit(f"check: could not read the size of {video}: {r.stderr.strip()[-300:]}")
+    return int(m.group(1)), int(m.group(2))
+
+
+def stand_in(path, P, duration):
+    """A stand-in recording for render.py: flat gray at the preset's source size (or just big enough for its crops),
+    with silent audio. The camera and slide windows show gray; only the panel matters here."""
+    S = P["source"]
+    w = S.get("w") or max(c[0] + c[2] for c in (S["camera_crop"], S["slide_crop"]))
+    h = S.get("h") or max(c[1] + c[3] for c in (S["camera_crop"], S["slide_crop"]))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:r={P['canvas']['fps']}",
+                    "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", f"{duration:g}",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "pcm_s16le", path], check=True)
+
+
+def check_one(work, style, variant, brand, preset_path, P):
+    """Scaffold one style x variant, render it with HyperFrames, put it in a video with render.py --panel (stand-in
+    recording, one segment, no captions) and measure it. Returns a list of problems (empty: it passed)."""
+    duration = example_duration(style)
+    project = os.path.join(work, "illustration")
+    panel = os.path.join(work, "illustration.mp4")
+    box = P["layout"]["slide"]
+    scaffold(project, style, variant, duration, brand, brand_mod.ground_from_preset(P), force=True)
+    run_hf(["render", "--output", panel], cwd=project)
+    size = video_size(panel)
+    if size != (box["w"], box["h"]):
+        return [f"panel is {size[0]}x{size[1]}, layout.slide is {box['w']}x{box['h']} (render.py would stretch it)"]
+    rec, plan = os.path.join(work, "recording.mov"), os.path.join(work, "plan.json")
+    stand_in(rec, P, duration)
+    with open(plan, "w", encoding="utf-8") as f:
+        json.dump([{"s": 0, "e": duration, "ev": [], "wt": []}], f)
+    out = os.path.join(work, "render")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "src", "vtk", "render.py"), "--preset", preset_path,
+                        "--video", rec, "--plan", plan, "--out", out, "--panel", panel], capture_output=True, text=True)
+    final = os.path.join(out, "final.mov")
+    if r.returncode or not os.path.exists(final):
+        return [f"render.py failed: {(r.stdout + r.stderr).strip()[-400:]}"]
+    problems, boxed, spreads = [], [], []
+    for t in [duration * (i + 1) / 5 for i in range(4)]:
+        frame = grab(final, t, P["canvas"]["w"], P["canvas"]["h"])
+        d = seam(frame, box)
+        if d > SEAM_MAX:
+            boxed.append((t, d))
+        spreads.append(panel_spread(frame, box))
+    if boxed:
+        problems.append(f"the panel shows as a box: its edge differs from the background by up to "
+                        f"{max(d for _, d in boxed):.1f} (max {SEAM_MAX:g}) at {', '.join(f'{t:g}s' for t, _ in boxed)}")
+    if max(spreads) < 1:
+        problems.append("the panel is one flat color in every sampled frame: the illustration is missing")
+    return problems
+
+
+def check(out, brand, preset_path, style=None, variant=None):
+    """check_one for every style x variant (or the one asked); prints `ok`/`FAIL` per line on stdout. Returns
+    {name: problems}."""
+    P = preset.load(preset_path)
+    results = {}
+    for s in ([style] if style else styles()):
+        vs = available_variants(s, brand)
+        if variant and variant not in vs:
+            raise SystemExit(f"unknown variant '{variant}' for style '{s}'; variants: {', '.join(vs)}")
+        for v in ([variant] if variant else vs):
+            name = f"{s}-{v}"
+            print(f"== {name}", file=sys.stderr, flush=True)
+            work = os.path.abspath(os.path.join(out, name))
+            os.makedirs(work, exist_ok=True)
+            try:
+                problems = check_one(work, s, v, brand, preset_path, P)
+            except subprocess.CalledProcessError as e:
+                cmd = " ".join(map(str, e.cmd)) if isinstance(e.cmd, (list, tuple)) else str(e.cmd)
+                problems = [f"`{cmd}` exited {e.returncode} (its output is above)"]
+            results[name] = problems
+            print(f"ok   {name}" if not problems else f"FAIL {name}: " + "; ".join(problems), flush=True)
+    return results
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -245,6 +369,12 @@ def main(argv=None):
     i.add_argument("--force", action="store_true")
     pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
     pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
+    ck = sub.add_parser("check", help="every style x variant through render.py --panel: does the panel show as a box?")
+    ck.add_argument("--out", default=os.path.join(ROOT, "work", "check"))
+    ck.add_argument("--preset", default=os.path.join(ROOT, "presets", "tiktok-vertical.json"),
+                    help="the video's preset (videos/<name>/preset.json) to check against its canvas.bg and layout")
+    ck.add_argument("--style")
+    ck.add_argument("--variant", help="needs --style")
     ic = sub.add_parser("icons", help="Lucide icons for flat-icons: find by name or tag, add to a video")
     isub = ic.add_subparsers(dest="icons_cmd", required=True)
     f = isub.add_parser("find", help="icon names matching any word (name or Lucide tag)")
@@ -264,6 +394,19 @@ def main(argv=None):
             raise SystemExit(f"illustration: {project} doesn't exist; run `init` first")
         for p in lucide.add(a.icons, os.path.join(project, "assets")):
             print(p)
+        return
+    if a.cmd == "check":
+        if a.variant and not a.style:
+            raise SystemExit("check: --variant needs --style")
+        if not os.path.exists(a.preset):
+            raise SystemExit(f"check: --preset {a.preset} does not exist")
+        if a.style:
+            variants(a.style)  # unknown style: the error lists them
+        results = check(a.out, brand_mod.load(), a.preset, a.style, a.variant)
+        failed = [n for n, p in results.items() if p]
+        print(f"{len(results) - len(failed)}/{len(results)} passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
+        if failed:
+            sys.exit(1)
         return
     if a.cmd == "previews":
         ground = brand_mod.ground_from_preset(preset.load(os.path.join(ROOT, "presets", "tiktok-vertical.json")))
