@@ -53,7 +53,8 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             edit-plan.md as for "jcut".
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
-at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins.
+at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
+sound still heard in a kept pause is listed under "Sound in kept pauses" in edit-plan.md, for review (pauses.stray).
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -256,7 +257,8 @@ def captions(ws, d, max_chars, rep, lp, line_chars=None):
 
 
 def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(), max_chars=60, zoom=0,
-           warnings=None, *, lang, mouth=None, jcuts=None, line_chars=None, jump=None, held=None):
+           warnings=None, *, lang, mouth=None, jcuts=None, line_chars=None, jump=None, held=None,
+           sounds=None):
     """Returns (plan, removed, possible_retakes). Times of 'removed' and 'possible_retakes' in the original recording.
     max_chars / line_chars = the preset's subtitles max_chars_per_event / max_chars_per_line: each caption event fits
     both (fits()). zoom > 1 turns on the skill's zoom suggestion (camera only, in render.py); 0 leaves every piece unzoomed.
@@ -267,7 +269,8 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     [(join, V, area, note)] and "candidates" [(join, time, V, area, why)] for edit-plan.md, and the same for L-cuts
     in "l_applied" and "l_candidates".
     jump = pauses.jump_meter(...) (None: not measured, only the short-piece test of the pause rule runs); 'held'
-    (list) gets [(recording time, seconds heard, why)] for each pause kept whole or held (edit-plan.md)."""
+    (list) gets [(recording time, seconds heard, why)] for each pause kept whole or held (edit-plan.md); 'sounds'
+    (list) gets pauses.stray(): the sounds at speech level heard in the kept pauses, for review (edit-plan.md)."""
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
@@ -321,6 +324,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         t = min(fr(float(spec["outro"]), fps), fr(total, fps, math.floor))
         if t > spans[-1][1]: spans[-1] = (spans[-1][0], round(t, 6))
         else: warnings.append(f"outro {t:.2f} s is not after the last piece ({spans[-1][1]:.2f} s): ignored")
+    if sounds is not None: sounds += pauses.stray(words, reason, spans, list(db), floor, total)
     removed = removals(words, reason, spans, total, spec.get("trim", []), fps)
     first = {w["start"]: i for i, w in reversed(list(enumerate(words)))}
     maybe = [m for m in maybe if not all(reason[first[m[0]]:first[m[0]] + len(m[1].split())])]
@@ -422,9 +426,10 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=()):
+def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=()):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
-    jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held."""
+    jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
+    sounds at speech level in the kept pauses."""
     dur = sum(c["e"] - c["s"] for c in plan)
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -463,6 +468,12 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
         o.append("## Pauses kept (inside the talking; recording time)\n")
         o += [f"- {mmss(t)}: {secs:.1f} s, " + ("" if why.startswith("held") else "pause kept: ") + why
               for t, secs, why in sorted(held)] + [""]
+    if sounds:
+        o.append("## Sound in kept pauses (listen; a stutter or stray sound -> \"trim\" in edit.json; the end of a "
+                 "word the transcript timed short stays; recording time)\n")
+        o += [f"- {a:.2f}-{b:.2f} ({mmss(a)}), between \"{x}\" and \"{y}\": peak {peak:.0f} dB, {abs(peak - sp):.0f} "
+              f"dB {'above' if peak >= sp else 'under'} the speech level ({sp:.1f} dB)"
+              for a, b, peak, sp, x, y in sounds] + [""]
     if maybe:
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")
         o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in maybe] + [""]
@@ -500,16 +511,17 @@ def main():
     db, floor = ev.audio_energy(a.video)
     blacks, scenes = ev.visual_events(a.video)
     if a.no_scenes: scenes = []
-    warnings, jcuts, held = [], {}, []
+    warnings, jcuts, held, sounds = [], {}, [], []
     mouth = jcut.mouth_meter(a.video, P["source"]["camera_crop"], warnings)
     jump = pauses.jump_meter(a.video, P["source"]["camera_crop"], warnings)
     plan, removed, maybe = decide(words, edit, total, fps, db, floor, blacks, scenes, P["subtitles"]["max_chars_per_event"],
                                   zoom=a.zoom, warnings=warnings, lang=lang, mouth=mouth, jcuts=jcuts,
-                                  line_chars=P["subtitles"].get("max_chars_per_line"), jump=jump, held=held)
+                                  line_chars=P["subtitles"].get("max_chars_per_line"), jump=jump, held=held,
+                                  sounds=sounds)
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
-    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held)
+    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds)
     write_text(os.path.join(vdir, "edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

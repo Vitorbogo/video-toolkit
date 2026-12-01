@@ -30,8 +30,15 @@ picture shows it's not"):
     win: an edit.json "trim" over the pause, and cuts that remove words (a filler, a retake), are never undone.
   - Without MediaPipe only the short-piece test runs (edit-plan.md warns).
 Each pause kept is listed in edit-plan.md with its reason.
+
+A sound at speech level in a pause the plan keeps (inside a piece, left by the style's cut, or held) is listed for
+review, not cut (stray(): "Sound in kept pauses" in edit-plan.md): a stutter the transcript missed is heard there
+(teste 45.2 "diferente, d-... delas"), but the engine can't tell it from the rest of a word Parakeet timed too short
+(teste2 "artísticos", 113.56-113.62, with the end of the word in the "gap"). The agent listens and trims a stutter.
 """
 import math
+
+from vtk import engine as ev
 
 HESITATION_GAP = 1.6  # s of spoken gap: up to it a pause inside a sentence is a hesitation (both test videos' were
 #                       0.6-1.4 s); keeping longer ones whole leaves dead air
@@ -44,6 +51,7 @@ ROUNDS = 10           # passes of the rule (each merge can make a neighbour shor
 MAX_HOLD = 1.5        # s: a "pause" with no length keeps the natural pause up to this. A held beat reads as intent
 #                       up to about the hesitation limit (HESITATION_GAP); longer it reads as a lost thread
 JOIN_WITHIN = 2.0     # an edit.json "pause" time must be this close to a pause (as jcut.JOIN_WITHIN)
+STRAY_GAP = 0.3       # s of spoken gap: a shorter pause is two words run together, with no room for a stray sound
 
 
 def parse(item):
@@ -87,6 +95,31 @@ def requested(words, reason, items, fps, trims=(), warnings=None):
             if min(b, float(x[1])) - max(a, float(x[0])) > 0:
                 warnings.append(f"pause at {t:.2f} s: the trim {float(x[0]):.2f}-{float(x[1]):.2f} over it wins")
         out[p] = (want, t, note)
+    return out
+
+
+def stray(words, reason, spans, db, floor, total):
+    """Sounds at speech level heard in the kept pauses: [(start, end, peak dB, speech dB, word before, word after)],
+    recording time. A pause is the gap between two consecutive kept words of at least STRAY_GAP, from where the first
+    word's voice fades (engine.voice_ends: its own drawn tail is no stray sound) to the next word's pre-roll; only
+    its parts inside the pieces count (what the style's cut or a trim removed is not heard)."""
+    if not db: return []
+    speech = ev.speech_level(db, words, reason)
+    ends = ev.voice_ends(words, reason, db, floor, total)
+    out = []
+    for p in range(len(words) - 1):
+        q = p + 1
+        if reason[p] is not None or reason[q] is not None: continue
+        if words[q]["start"] - words[p]["end"] < STRAY_GAP - 1e-6: continue
+        a, b = ends[p], words[q]["start"] - ev.PRE_ROLL
+        for s, e in spans:
+            if min(b, e) - max(a, s) <= 0: continue
+            snd = ev.spoken(db, speech, max(a, s), min(b, e))
+            if not snd: continue
+            k0 = int(round(snd[0] / ev.WIN))
+            peak = max(db[k0:max(k0 + 1, int(round(snd[1] / ev.WIN)))])
+            out.append((round(snd[0], 2), round(snd[1], 2), round(peak, 1), round(speech, 1), words[p]["w"],
+                        words[q]["w"]))
     return out
 
 

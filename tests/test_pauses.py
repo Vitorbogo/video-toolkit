@@ -227,5 +227,44 @@ class HeldByTheAuthor(unittest.TestCase):
         self.assertAlmostEqual(heard(plan, 4.5, 7.0), pauses.MAX_HOLD, delta=1 / 30 + 1e-6)
 
 
+class SoundInKeptPauses(unittest.TestCase):
+    """A pause the plan keeps (inside a piece) with a sound at speech level in it: a stutter the transcript missed
+    (teste 45.2 "diferente, d-... delas") is heard. The engine can't tell it from a word Parakeet timed too short
+    (teste2 "artísticos"), so it is listed for review, not cut."""
+    # "diferente" ends at 1.9; a 0.6 s pause (the style keeps it: the cut would be under its min_cut); "delas." 2.5
+    WS = words(phrase("Eu tive uma reação diferente", 0.0) + [("delas.", 2.5, 2.8)] + phrase("Uma frase depois.", 3.2))
+
+    def run_with(self, extra, edit=None, ws=None):
+        ws = ws or self.WS
+        db = room([(w["start"], w["end"], None) for w in ws] + extra)
+        found = []
+        plan, _, _ = decide(self, ws, edit, total=6.0, db=db, floor=-120.0, sounds=found)
+        return plan, found
+
+    def test_a_stutter_inside_a_piece_is_listed_with_its_place_and_level(self):
+        plan, found = self.run_with([(2.05, 2.25, -28.0)])
+        self.assertEqual(len(plan), 1)  # the pause is kept: the stutter is heard
+        (a, b, peak, speech, before, after), = found
+        self.assertAlmostEqual(a, 2.05, delta=0.03); self.assertAlmostEqual(b, 2.25, delta=0.03)
+        self.assertAlmostEqual(peak, -28.0, delta=0.5); self.assertAlmostEqual(speech, -30.0, delta=0.5)
+        self.assertEqual((before, after), ("diferente", "delas."))
+        md = cuts.report(plan, [], [], 6.0, sounds=found)
+        self.assertIn("## Sound in kept pauses", md)
+        self.assertRegex(md, r"- 2\.0\d-2\.2\d \(0:02\.0\)"); self.assertIn("\"diferente\" and \"delas.\"", md)
+        self.assertIn("2 dB above the speech level", md)
+        self.assertNotIn("Sound in kept pauses", cuts.report(plan, [], [], 6.0))
+
+    def test_not_listed_a_breath_a_word_tail_a_trimmed_or_a_cut_sound(self):
+        self.assertEqual(self.run_with([(2.0, 2.3, -52.0)])[1], [])  # a breath: the pause's own sound
+        self.assertEqual(self.run_with([(1.9, 2.15, -40.0)])[1], [])  # the drawn end of "diferente" (voice_ends)
+        plan, found = self.run_with([(2.05, 2.25, -28.0)], {"trim": [[2.0, 2.3]]})
+        self.assertEqual(found, [])  # the author's trim took it out
+        ws = words(phrase("Eu tive uma reação diferente", 0.0) + [("delas.", 4.5, 4.8)])
+        plan, found = self.run_with([(3.0, 3.2, -28.0)], ws=ws)
+        self.assertEqual(len(plan), 2); self.assertEqual(found, [])  # in the part of the pause the style cut
+        ws = words(phrase("Eu tive uma reação diferente", 0.0) + [("delas.", 2.15, 2.5)])
+        self.assertEqual(self.run_with([(1.92, 2.05, -28.0)], ws=ws)[1], [])  # a pause under 0.3 s: a joined word
+
+
 if __name__ == "__main__":
     unittest.main()
