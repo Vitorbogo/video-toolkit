@@ -55,8 +55,8 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 - the `edit-video` skill (`.claude/skills/edit-video/SKILL.md`): the step or gotcha that says when to use it (step
   4's key list only names it).
 
-**Look for:** that the skill says *when* to use the key, not only that it exists. That the key has a line in both
-files is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key missing from
-`cuts.EDIT_KEYS`, or when a key there is missing from either file. It sees `spec.get("k"`, `spec["k"]` and
-`"k" in spec` (or `edit.`); a key read another way (through another variable, a name built at run time) escapes
-it: add it to `EDIT_KEYS` by hand.
+**Look for:** that each new key has a real line in both files, saying *when* to use it, not only a mention. That
+the key is named in both is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key
+missing from `cuts.EDIT_KEYS`, or when a key there is not named (in quotes or backticks) in either file. It sees
+`spec.get("k"`, `spec["k"]` and `"k" in spec` (or `edit.`); a key read another way (through another variable, a
+name built at run time) escapes it: add it to `EDIT_KEYS` by hand.

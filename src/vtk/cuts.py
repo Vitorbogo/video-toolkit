@@ -44,7 +44,7 @@ edit.json (optional; times in seconds in the original recording). Every key is i
   "style": "tight"          the engine's pause limits and, with --zoom, how often the zoom alternates: "youtube"
                             (default), "tight" or "podcast" (engine.PRESETS)
   "pauses": {"max": 0.4}    "max": a pause longer than this (s) shrinks to a beat; overrides the style's
-  "stutters": false         turns off that automatic cut (repeated words); default on. So do "retakes": false
+  "stutters": false         turns off that automatic cut (a repeated word or two-word phrase); default on. So do "retakes": false
                             (restarted sentences, cue retakes included) and "voiced_gaps": false (a pause over
                             0.35 s but under "max" with sound in it)
   "intro": 6.2              the video opens at this time, raw (an opening without speech the engine would drop,
@@ -110,12 +110,11 @@ MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
 MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
 MAX_ZOOM = 1.2
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
-# edit.json's keys (CODING_STANDARDS rule 3): each one is in this docstring and in the edit-video skill, and nothing
-# here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
+# edit.json's top-level keys (CODING_STANDARDS rule 3): each one is named in this docstring and in the edit-video
+# skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
-PAUSES_KEYS = ("max",)  # inside "pauses"
 
 
 def fr(t, fps, how=round):

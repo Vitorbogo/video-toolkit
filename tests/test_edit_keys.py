@@ -13,6 +13,7 @@ SKILL = os.path.join(ROOT, ".claude", "skills", "edit-video", "SKILL.md")
 # keys the engine reads from its spec that never come from edit.json: cuts.decide sets "short_words" from the
 # language preset, and zoom_plan gets its own {"style", "punch_in"} (from --zoom)
 NOT_EDIT = {"short_words", "punch_in"}
+PAUSES_KEYS = ("max",)  # the keys inside "pauses" (engine.plan_spans reads only "max")
 
 
 def source(name):
@@ -44,12 +45,12 @@ class EditKeys(unittest.TestCase):
         read = read_keys(source("cuts.py")) | read_keys(source("engine.py")) | set(cuts.PRESET_LISTS)
         self.assertEqual(sorted(read - NOT_EDIT - set(cuts.EDIT_KEYS)), [],
                          "edit.json key read but not in cuts.EDIT_KEYS: add it there and document it (rule 3)")
-        nested = set(re.findall(r'spec\.get\("pauses", \{\}\)\.get\("(\w+)"', source("engine.py")))
+        nested = set(re.findall(r'spec\.get\(["\']pauses["\'], \{\}\)\.get\(["\'](\w+)["\']', source("engine.py")))
         self.assertTrue(nested)  # the pattern still finds engine.plan_spans' read
-        self.assertEqual(sorted(nested - set(cuts.PAUSES_KEYS)), [], "key inside \"pauses\" not in cuts.PAUSES_KEYS")
+        self.assertEqual(sorted(nested - set(PAUSES_KEYS)), [], "key inside \"pauses\" not in PAUSES_KEYS: add it and document it")
 
     def test_every_key_is_in_the_docstring_and_the_skill(self):
-        self.assertEqual(undocumented(cuts.EDIT_KEYS + cuts.PAUSES_KEYS, cuts.__doc__, self.skill), [],
+        self.assertEqual(undocumented(cuts.EDIT_KEYS + PAUSES_KEYS, cuts.__doc__, self.skill), [],
                          "edit.json key missing from the cuts.py docstring or .claude/skills/edit-video/SKILL.md")
 
     def test_the_checks_catch_a_new_key(self):

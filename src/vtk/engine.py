@@ -13,8 +13,9 @@ words = [{"w", "start", "end"}] (Parakeet, seconds on the recording's picture ti
 refuses a transcript from before that clock). spec = edit.json merged with the language preset (cuts.decide).
 Keys read here:
   "style"            "youtube" (default), "tight" or "podcast": PRESETS below (pause limits, punch-in)
-  "pauses"           overrides the style's pause limits ({"max": 0.5, ...})
-  "fillers", "extra_fillers"  always cut / cut only as a phrase or next to a comma
+  "pauses"           {"max": 0.5}: overrides the style's "max" (the only limit read from it)
+  "fillers", "extra_fillers"  single words cut wherever said (not when fused to both neighbours) / cut only as a
+                     phrase or next to a comma
   "stutters", "retakes", "voiced_gaps"  false turns that automatic cut off (default on)
   "retake_cues", "soft_retake_cues"     see cue_retakes
   "short_words"      a take ending on one is unfinished (retake detection); default FUNCTION_WORDS
