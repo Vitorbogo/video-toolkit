@@ -340,19 +340,9 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
 
 
 def resolve_lang(edit, transcript):
-    """Spoken language and why: edit.json "lang" > transcript.json "lang" > detected from the words.
-    Exits with a clear error when it is unsupported or can't be told."""
-    fix = "Set \"lang\" in videos/<name>/edit.json to one of: " + ", ".join(lng.supported()) + "."
-    for code, why in ((edit.get("lang"), "edit.json"), (transcript.get("lang"), "transcript.json")):
-        if code:
-            if code not in lng.supported():
-                sys.exit(f"cuts: language '{code}' (from {why}) is not supported: no presets/fillers-{code}.json. {fix}")
-            return code, why
-    words = transcript.get("words", [])
-    code = lng.detect(words)
-    if code is None:
-        sys.exit(f"cuts: could not tell the spoken language from the transcript ({lng.describe(words)}). {fix}")
-    return code, f"detected from the transcript: {lng.describe(words)}"
+    """lang.resolve (edit.json "lang" > transcript.json "lang" > detected from the words), exiting on error."""
+    try: return lng.resolve(edit, transcript)
+    except ValueError as e: sys.exit(f"cuts: {e}")
 
 
 def read_json(p):

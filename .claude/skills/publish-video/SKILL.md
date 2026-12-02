@@ -35,7 +35,7 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
 ```
 
 ## Content rules
-- **Language:** the video's spoken language (`"lang"` in `videos/<name>/transcript.json`, or the one set in `edit.json`), whatever language the author talks to you in. Put it in the optional `"lang"` (`"pt"`, `"en"`); `publish.md` shows it in the header.
+- **Language:** the video's spoken language (the `"lang"` set in `edit.json`, else the one in `videos/<name>/transcript.json`, else detected from its words, the same order as `cuts.py`), whatever language the author talks to you in. Put it in the optional `"lang"` (`"pt"`, `"en"`); `publish.md` shows it in the header.
 - **Source of truth:** what the video actually says (`plan.json`/captions) and the source material, if the author points to one (`profile/channel.md`). Don't promise what the video doesn't deliver.
 - **Audience:** follow the video's content. The default is the broadest audience the topic serves; the channel's default audience, if any, is in `profile/channel.md`. A **niche** video (a specific audience or field) only when the content only serves that audience or the author says so. Niche source material doesn't make the video niche: an example from one field in a video on a general topic is an example, not the audience. Say in `hashtags_reason` which audience you assumed.
 - **Tone:** the one in `profile/channel.md`; without one, an experienced colleague talking to a colleague. Always: no condescension, no shouted CAPITALS, no promise of results (financial, professional or other).

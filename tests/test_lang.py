@@ -77,5 +77,35 @@ class Detect(unittest.TestCase):
         self.assertEqual(lang.detect("Um, so, um, the thing is, uh, I think it works and um, that is it."), "en")
 
 
+def transcript(text, **over):
+    return dict({"words": [{"w": w, "start": 0, "end": 0} for w in text.split()]}, **over)
+
+
+class Resolve(unittest.TestCase):
+    T_PT = transcript("Hoje eu quero mostrar para vocês como isso é feito.")
+    T_EN = transcript("Today I want to show you how this is done and why it is free.")
+
+    def test_order_edit_transcript_detection(self):
+        both = dict(self.T_PT, lang="en")
+        self.assertEqual(lang.resolve({"lang": "pt"}, both), ("pt", "edit.json"))
+        self.assertEqual(lang.resolve({}, both), ("en", "transcript.json"))
+        code, why = lang.resolve({}, self.T_PT)
+        self.assertEqual(code, "pt"); self.assertIn("detected", why)
+        self.assertEqual(lang.resolve({}, dict(self.T_EN, lang=None))[0], "en")
+
+    def test_unsupported_language_says_how_to_fix(self):
+        for args in (({"lang": "es"}, self.T_PT), ({}, dict(self.T_PT, lang="es"))):
+            with self.assertRaises(ValueError) as e:
+                lang.resolve(*args)
+            self.assertNotIsInstance(e.exception, lang.Undetected)
+            self.assertIn("'es'", str(e.exception)); self.assertIn("\"lang\" in videos/<name>/edit.json", str(e.exception))
+
+    def test_undetectable_language_says_how_to_fix(self):
+        for t in (transcript("Primeira frase. Segunda frase."), {}):
+            with self.assertRaises(lang.Undetected) as e:
+                lang.resolve({}, t)
+            self.assertIn("could not tell", str(e.exception)); self.assertIn("edit.json", str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

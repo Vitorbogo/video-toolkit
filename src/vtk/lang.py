@@ -84,3 +84,26 @@ def describe(text):
     """'pt 41, en 3 function words out of 120' for messages."""
     sc, n = scores(text)
     return ", ".join(f"{c} {k}" for c, k in sorted(sc.items(), key=lambda kv: -kv[1])) + f" function words out of {n}"
+
+
+class Undetected(ValueError):
+    """resolve() could not tell the language (no "lang" set and too little or mixed text), as opposed to an
+    unsupported code: publish.py only warns for this one."""
+
+
+def resolve(edit, transcript):
+    """Spoken language and why: edit.json "lang" > transcript.json "lang" > detected from the words.
+    edit, transcript: the parsed files ({} when missing). ValueError, with the edit.json fix, when the language
+    is unsupported; Undetected (a ValueError) when it can't be told. cuts.py and publish.py both use it, so they
+    agree on the language."""
+    fix = "Set \"lang\" in videos/<name>/edit.json to one of: " + ", ".join(supported()) + "."
+    for code, why in ((edit.get("lang"), "edit.json"), (transcript.get("lang"), "transcript.json")):
+        if code:
+            if code not in supported():
+                raise ValueError(f"language '{code}' (from {why}) is not supported: no presets/fillers-{code}.json. {fix}")
+            return code, why
+    words = transcript.get("words", [])
+    code = detect(words)
+    if code is None:
+        raise Undetected(f"could not tell the spoken language from the transcript ({describe(words)}). {fix}")
+    return code, f"detected from the transcript: {describe(words)}"

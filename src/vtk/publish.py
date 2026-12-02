@@ -88,7 +88,7 @@ def duration(video):
 def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: file names in covers/ or None;
-    spoken: the video's language from transcript.json/edit.json, or None (not checked)."""
+    spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None (not checked)."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -124,7 +124,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
     if "lang" in M and M["lang"] not in lng.supported():
         errors.append(f"lang must be one of {', '.join(lng.supported())} (got {M['lang']!r})")
     elif "lang" in M and spoken and M["lang"] != spoken:
-        errors.append(f"lang is {M['lang']!r} but the video is spoken in {spoken!r} (transcript.json/edit.json): "
+        errors.append(f"lang is {M['lang']!r} but the video is spoken in {spoken!r} (edit.json, transcript.json or detected from its words): "
                       "titles, description and caption must be in the spoken language")
     for k in sorted(set(M) - set(FIELDS) - set(OPTIONAL)): warnings.append(f"unknown field in meta.json (ignored): {k}")
     if errors:
@@ -266,15 +266,22 @@ def main(argv=None):
     dur = None
     try: dur = duration(a.video)
     except ValueError as e: errors.append(str(e))
-    spoken = None
-    for f in ("edit.json", "transcript.json"):  # same order as cuts.py
-        fp = v.path(f)
-        if not spoken and os.path.exists(fp):
-            spoken = (read_json(fp, f, errors) or {}).get("lang")
+    def optional_json(f):
+        return (read_json(v.path(f), f, errors) if os.path.exists(v.path(f)) else None) or {}
+    edit, transcript = optional_json("edit.json"), optional_json("transcript.json")
+    spoken = why_unchecked = None
+    try: spoken, _ = lng.resolve(edit, transcript)  # the language cuts.py used
+    except lng.Undetected as e:  # too little text to tell: warn (issue #20's decision)
+        why_unchecked = str(e) if os.path.exists(v.path("transcript.json")) else \
+            "no transcript.json and no \"lang\" in edit.json"
+    except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
+        errors.append(str(e))
     if M is not None and P is not None:
         M = nfc(M)
         e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken)
         errors += e2
+        if why_unchecked and isinstance(M, dict) and M.get("lang"):
+            warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
 
     stale = out + ".stale"
     if errors:
