@@ -5,7 +5,9 @@
 import os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vtk import transitions as tr
+from timeline_fixtures import many, two
 
 
 def plan(j=None, z=None):
@@ -33,6 +35,14 @@ class At(unittest.TestCase):
     def test_join_span_runs_from_the_sound_cut_to_the_picture_cut(self):
         self.assertEqual(tr.spans(plan(j=[0.5, "both"])), [(0, 4.0, 4.5)])
         self.assertEqual(tr.spans(plan(j=[-0.5, "both"])), [(0, 3.5, 4.0)])
+
+    def test_spans_are_the_renders_final_time(self):
+        # off-grid pieces (66.08 frames each): the 19th join is at 19 * 66 frames, where render cuts, not at the
+        # 41.85 s the sum of e - s says; an off-grid lead lands on a whole frame
+        p = many()
+        self.assertEqual(tr.spans(p, 30)[-1], (18, 41.8, 41.8))
+        self.assertEqual(tr.spans(two([0.51, "both"]), 30), [(0, 2.0, 2.5)])
+        self.assertEqual(tr.spans(two([0.5, "slide"]), 30), [(0, 2.0, 2.5)])
         # a whoosh on the picture cut of an L-cut (before the sound cut) is on that join
         self.assertEqual(tr.at(plan(j=[-0.5, "both"]), [{"t": 3.4, "sound": "whoosh-short"}])[0][1], ("whoosh", 0))
 

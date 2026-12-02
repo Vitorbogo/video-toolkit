@@ -435,7 +435,7 @@ def main():
     ep = a.edit or os.path.join(vdir, "edit.json")
     edit = read_json(ep) if a.edit or os.path.exists(ep) else {}
     P = preset.load(a.preset or workspace.Video(vdir).preset_path())
-    fps = float(P.get("canvas", {}).get("fps", 30))
+    fps = preset.fps(P)
     transcript = read_json(a.transcript or os.path.join(vdir, "transcript.json"))
     why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or os.path.join(vdir, "transcript.json"), ROOT))
     if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))

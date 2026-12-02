@@ -88,11 +88,6 @@ def snap_lead(v, pre, vmax, fps):
     return min(math.ceil(round((v + pre) * fps, 6) - 0.05) / fps, snap(vmax + pre, fps, math.floor))
 
 
-def join_times(plan, fps):
-    """Final time of each join plan[n] | plan[n+1] (where the sound cuts): [t0, t1, ...]."""
-    return [j.sound for j in timeline.Timeline(plan, fps).joins()]
-
-
 def nearest_join(plan, t, within=JOIN_WITHIN):
     """Index n of the join plan[n] | plan[n+1] closest to recording time t (inside the removed gap = 0), or None."""
     best = None
@@ -277,7 +272,7 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         if not sentence_end(plan[n]):
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the piece before it does not end a sentence "
                             f"({transitions.article(kind.name)} reads as a new thought)"); continue
-        other = transitions.at(plan[n:n + 2]).get(0)
+        other = transitions.at(plan[n:n + 2], fps=fps).get(0)
         if other:
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the join already has "
                             f"{transitions.article(transitions.names(other))} (one "
@@ -297,7 +292,7 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         plan[n + 1]["j"] = [round(kind.sign * lead, 6), area]
         done.append((n, round(lead - pad, 3), area, why + (f"; {note}" if note else "")))
     mine = {n for n, *_ in done}
-    at = join_times(plan, fps)
+    at = [j.sound for j in timeline.Timeline(plan, fps).joins()]  # final time of each join
     split = sorted((at[n], n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1]))
     for (a, m), (b, k) in zip(split, split[1:]):
         if b - a < MIN_SPACING and (m in mine or k in mine):
@@ -327,9 +322,9 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
     any J/L-cut or other candidate."""
     pointing = pointing if kind.pointing else ()
     out = []
-    at = join_times(plan, fps)
+    at = [j.sound for j in timeline.Timeline(plan, fps).joins()]  # final time of each join
     taken = [at[n] for n in range(len(plan) - 1) if "j" in plan[n + 1]]
-    busy = transitions.at(plan)  # one transition per join: a join that has one takes no J/L-cut
+    busy = transitions.at(plan, fps=fps)  # one transition per join: a join that has one takes no J/L-cut
     for n in range(len(plan) - 1):
         if "j" in plan[n + 1] or n in busy or not sentence_end(plan[n]): continue
         if any(abs(at[n] - x) < MIN_SPACING for x in taken): continue

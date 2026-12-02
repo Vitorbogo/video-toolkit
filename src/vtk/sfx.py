@@ -99,16 +99,16 @@ def marks(plan, fps):
         line = f"piece {n:02d}  {u:7.2f}s - {v:7.2f}s"
         if j and j.lead_frames:
             kind = "J-cut" if j.lead_frames > 0 else "L-cut"
-            at = j.camera if timeline.moves(j.area, "camera") else j.slide
-            line += f"   {kind}: picture changes at {at:.2f}s ({j.area})"
+            line += f"   {kind}: picture changes at {j.picture:.2f}s ({j.area})"
         out.append(line)
         out += [f"    {x.x0:7.2f}s  {x.text}" for x in caps if x.piece == n]
     return out
 
 
-def check(cues, duration=None, plan=None):
+def check(cues, duration=None, plan=None, fps=30.0):
     """List of problems (empty = ok): unknown sound, outside the video, effects too close together and, with the
-    plan, a whoosh on a join that already has a transition (one transition per join: transitions.py)."""
+    plan (rendered at fps), a whoosh on a join that already has a transition (one transition per join:
+    transitions.py). Raises timeline.TimelineError."""
     errors = []
     for i, c in enumerate(cues):
         if "som" in c:
@@ -122,7 +122,7 @@ def check(cues, duration=None, plan=None):
         v = c.get("vol")
         if v is not None and not (0 < v <= 1):
             errors.append(f"#{i}: vol={v} outside (0, 1]")
-    for n, a, b, got in transitions.conflicts(plan or [], cues):
+    for n, a, b, got in (transitions.conflicts(plan, cues, fps) if plan else []):
         for k, i in got:
             if i is not None:
                 errors.append(f"#{i}: {k} at {cues[i]['t']:.1f}s on the join {a:.2f}s-{b:.2f}s, which has "
@@ -157,8 +157,8 @@ PRESET_HELP = "default: preset.json next to the plan, if it exists, or presets/t
 def plan_fps(preset_path, plan_path):
     """The canvas fps the plan renders at: --preset, else preset.json next to the plan, else the base preset (the
     same fallback as cuts.py; plan.json stores no fps)."""
-    path = preset_path or workspace.Video(os.path.dirname(os.path.abspath(plan_path))).preset_path()
-    return float(preset.load(path).get("canvas", {}).get("fps", 30))
+    folder = workspace.Video(os.path.dirname(os.path.abspath(plan_path)))
+    return preset.fps(preset.load(preset_path or folder.preset_path()))
 
 
 def main(argv=None):
@@ -185,9 +185,9 @@ def main(argv=None):
     if v and a.plan is None: a.plan = v.path(workspace.PLAN)  # under --name the plan is required (issue #21)
     cues = workspace.load(a.sfx)
     plan = workspace.load_plan(a.plan, v) if a.plan else None
-    try: dur = timeline.Timeline(plan, plan_fps(a.preset, a.plan)).duration if plan else None
+    fps = plan_fps(a.preset, a.plan) if plan else None
+    try: errors = check(cues, timeline.Timeline(plan, fps).duration if plan else None, plan, fps)
     except timeline.TimelineError as e: sys.exit(f"sfx: {e}")
-    errors = check(cues, dur, plan)
     for e in errors: print("ERROR", e)
     if errors: sys.exit(1)
     print(f"ok: {len(cues)} effects")

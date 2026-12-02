@@ -27,6 +27,11 @@ def resolve(path):
     return os.path.join(ROOT, path)
 
 
+def fps(P):
+    """The preset's canvas fps (30 when it has none): the frame grid cuts.py and sfx.py put times on."""
+    return float(P.get("canvas", {}).get("fps", 30))
+
+
 def load(path, _seen=None):
     path = resolve(path)
     seen = _seen or set()

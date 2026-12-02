@@ -22,6 +22,7 @@ Rules: a piece is frames[i] = round((e - s) * fps) frames, at least one; start(i
 is always on the frame grid, also for an old plan off it); a lead is round(j[0] * fps) frames; the clips cover
 [0, total frames) with no gap or overlap; the picture switches of each area strictly increase. Captions and word
 starts follow the sound; an event past its piece's frames (old plans) is clamped to them. Pure: no ffmpeg, no files.
+A "j" without an area moves "both": the split edit's plain form, the neutral default (why: src/vtk/jcut.py).
 """
 import copy
 from typing import NamedTuple, Optional
@@ -45,6 +46,11 @@ class Join(NamedTuple):
     slide: float        # final time the slide switches
     area: Optional[str]  # the split edit's area, None without one
     lead_frames: int    # picture switch minus sound cut, in frames: > 0 J-cut, < 0 L-cut
+
+    @property
+    def picture(self):
+        """Final time the picture visibly switches: the camera's, unless only the slide moves."""
+        return self.slide if self.area == "slide" else self.camera
 
 
 class Caption(NamedTuple):
@@ -151,13 +157,9 @@ class Timeline:
 
     def picture_extent(self, i):
         """(a, b): the recording time piece i's picture covers, camera or slide, borrowed footage included."""
-        a = b = None
-        for c in self._clips:
-            for who, src in ((c.cam, c.cam_src), (c.sl, c.sl_src)):
-                if who != i: continue
-                a = src if a is None else min(a, src)
-                b = round(src + c.n / self.fps, 6) if b is None else max(b, round(src + c.n / self.fps, 6))
-        return a, b
+        spans = [(src, round(src + c.n / self.fps, 6)) for c in self._clips
+                 for who, src in ((c.cam, c.cam_src), (c.sl, c.sl_src)) if who == i]
+        return min(a for a, _ in spans), max(b for _, b in spans)
 
     def blur_in(self, r0, d):
         """Blur boxes of the recording window [r0, r0 + d], relative to r0, from every piece's "blur" (it may sit in

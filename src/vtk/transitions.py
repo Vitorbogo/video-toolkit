@@ -1,7 +1,7 @@
 """One transition per join: the single check of that craft rule (issue #12), for cuts.py (through jcut.py) and
 sfx.py check.
 
-A join is plan[n] | plan[n+1]. Its transitions, in final-video time:
+A join is plan[n] | plan[n+1]. Its transitions, in final time (src/vtk/timeline.py, the render's own times):
   - "zoom":   the zoom ("z") changes across the join (a punch-in or punch-out);
   - "J-cut":  "j" on plan[n+1] with a positive lead (voice before picture, jcut.py);
   - "L-cut":  "j" with a negative lead (picture before voice);
@@ -15,6 +15,8 @@ A new transition type = one entry in ON_PLAN (read from the two pieces) or ON_CU
 """
 
 import re
+
+from vtk import timeline
 
 PAD = 0.5  # s around a join's span where a whoosh counts as on it
 
@@ -37,20 +39,17 @@ ON_CUES = {
 }
 
 
-def spans(plan):
-    """[(n, a, b)]: final-video span of each join, from the sound cut to the picture cut, whichever comes first."""
-    out, t = [], 0.0
-    for n, (A, B) in enumerate(zip(plan, plan[1:])):
-        t += A["e"] - A["s"]
-        u, p = round(t, 3), round(t + lead(B), 3)
-        out.append((n, min(u, p), max(u, p)))
-    return out
+def spans(plan, fps=30.0):
+    """[(n, a, b)]: final-time span of each join, from the sound cut to the picture cut, whichever comes first.
+    Raises timeline.TimelineError."""
+    return [(j.n, round(min(j.sound, j.picture), 3), round(max(j.sound, j.picture), 3))
+            for j in timeline.Timeline(plan, fps).joins()]
 
 
-def at(plan, cues=()):
+def at(plan, cues=(), fps=30.0):
     """{n: [(name, cue index or None)]}: the transitions at each join (joins with none left out)."""
     out = {}
-    for n, a, b in spans(plan):
+    for n, a, b in spans(plan, fps):
         A, B = plan[n], plan[n + 1]
         got = [(k, None) for k, test in ON_PLAN.items() if test(A, B)]
         got += [(k, i) for i, c in enumerate(cues) for k, test in ON_CUES.items()
@@ -59,11 +58,11 @@ def at(plan, cues=()):
     return out
 
 
-def conflicts(plan, cues=()):
+def conflicts(plan, cues=(), fps=30.0):
     """[(n, a, b, [(name, cue index or None)])]: the joins with more than one kind of transition (empty = ok).
     The same kind twice (two whooshes on one join) is not a second device: sfx.py's MIN_GAP_S check reports it."""
-    found = at(plan, cues)
-    return [(n, a, b, found[n]) for n, a, b in spans(plan) if len({k for k, _ in found.get(n, ())}) > 1]
+    found = at(plan, cues, fps)
+    return [(n, a, b, found[n]) for n, a, b in spans(plan, fps) if len({k for k, _ in found.get(n, ())}) > 1]
 
 
 def article(text):
