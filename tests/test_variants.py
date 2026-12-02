@@ -226,6 +226,12 @@ class Name(unittest.TestCase):
         out = os.path.join(self.tmp.name, "o")
         self.assertEqual(self.main(["--name", "clip", "--out", out])["out"], os.path.join(out, "work", "hard"))
 
+    def test_a_missing_plan_says_to_run_cuts(self):
+        os.remove(os.path.join(self.dir, "plan.json"))
+        with self.assertRaises(SystemExit) as e:
+            variants.main(["--name", "clip", "--video", "rec.mov", "--join", "0"])
+        self.assertIn("plan.json not found: run cuts.py --name clip", str(e.exception.code))
+
     def test_without_name_the_flags_are_still_required(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             variants.main(["--video", "rec.mov", "--plan", "p.json", "--out", "o", "--join", "0"])

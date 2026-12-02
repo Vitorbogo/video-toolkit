@@ -186,6 +186,11 @@ class Name(unittest.TestCase):
         inp, out, _, _ = self.main(["--name", "clip", "--in", other, "--out", "o.mp4"])
         self.assertEqual((inp, out), (other, "o.mp4"))
 
+    def test_a_missing_sfx_file_is_a_clean_error(self):
+        with self.assertRaises(SystemExit) as e:
+            self.main(["--name", "clip", "--sfx", os.path.join(self.tmp.name, "nope.json")])
+        self.assertIn("nope.json not found", str(e.exception.code))
+
     def test_without_name_the_flags_are_still_required(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             pa.main(["--preset", "presets/tiktok-vertical.json", "--out", "o.mp4"])

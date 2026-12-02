@@ -4,12 +4,13 @@
   v = Video("my-video")          # plain name under videos/, or an absolute folder (tests, other disks)
   v.dir, v.name, v.path("covers")
   fill(ap, a, {"video": FINAL})  # --video given wins; else videos/<name>/final.mp4; else usage error
-  fill(ap, a, {"preset": preset}) # a callable default: preset(v) picks the file
+  fill(ap, a, {"preset": Video.preset_path})  # a callable default: called with the Video, picks the file
+  load(path), load_plan(path, v)  # JSON file -> content; missing or invalid: an exit naming the file
 
 This is the part of issue #25 that the --name defaults need; #25 adds the readers (edit, transcript, plan, preset,
 lang).
 """
-import os
+import json, os
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VIDEOS = os.path.join(ROOT, "videos")  # the single seam tests patch
@@ -38,11 +39,25 @@ class Video:
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
 
+    def preset_path(self):
+        """videos/<name>/preset.json if it exists, else the base preset."""
+        p = self.path("preset.json")
+        return p if os.path.exists(p) else BASE_PRESET
 
-def preset(v):
-    """The video's preset: videos/<name>/preset.json if it exists, else the base preset (as cuts.py picks it)."""
-    p = v.path("preset.json")
-    return p if os.path.exists(p) else BASE_PRESET
+
+def load(path, fix=None):
+    """A JSON file -> its content. Missing or invalid: SystemExit naming the file (and fix: what makes it)."""
+    try:
+        with open(path, encoding="utf-8") as f: return json.load(f)
+    except FileNotFoundError:
+        raise SystemExit(f"{path} not found" + (f": {fix}" if fix else ""))
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"{path} is not valid JSON: {e}")
+
+
+def load_plan(path, v=None):
+    """plan.json; when it is the --name folder's own and missing, the exit says to run cuts.py."""
+    return load(path, f"run cuts.py --name {v.name}" if v and os.path.abspath(path) == os.path.abspath(v.path(PLAN)) else None)
 
 
 def fill(ap, a, defaults):

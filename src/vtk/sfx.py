@@ -3,8 +3,8 @@
 
   python3 src/vtk/sfx.py generate                               # (re)generates sfx/*.wav, deterministic
   python3 src/vtk/sfx.py marks --name <name>   # times in the final video (videos/<name>/plan.json): segments, captions, J/L-cuts
-  python3 src/vtk/sfx.py check --name <name>   # videos/<name>/sfx.json against videos/<name>/plan.json (if it exists)
-  --plan and --sfx override the files of --name (and work without it; check without a plan skips the plan checks).
+  python3 src/vtk/sfx.py check --name <name>   # videos/<name>/sfx.json against videos/<name>/plan.json (required)
+  --plan and --sfx override the files of --name. Without --name, check's --plan is optional (no plan: no plan checks).
 
 sfx.json: [{"t": 11.0, "sound": "whoosh-short"}, {"t": 7.5, "sound": "pop-blip", "vol": 0.25}, ...]
   t   = moment in the FINAL video (after the cuts) where the effect "hits". The sound starts a little earlier
@@ -12,7 +12,7 @@ sfx.json: [{"t": 11.0, "sound": "whoosh-short"}, {"t": 7.5, "sound": "pop-blip",
   vol = optional, CATALOG default. Mixing is done by postaudio.py --sfx, before loudnorm.
 Usage rules (where each sound goes): .claude/skills/sound-effects/SKILL.md.
 """
-import argparse, json, os, sys, wave
+import argparse, os, sys, wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -149,13 +149,6 @@ def path(sound):
     return os.path.join(SFX_DIR, sound + ".wav")
 
 
-def read(path):
-    try:
-        with open(path, encoding="utf-8") as f: return json.load(f)
-    except FileNotFoundError:
-        sys.exit(f"sfx: {path} not found")
-
-
 def main(argv=None):
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("generate")
@@ -169,12 +162,12 @@ def main(argv=None):
     if a.cmd == "generate":
         generate(); return
     if a.cmd == "marks":
-        workspace.fill(m, a, {"plan": workspace.PLAN})
-        print("\n".join(marks(read(a.plan)))); return
+        v = workspace.fill(m, a, {"plan": workspace.PLAN})
+        print("\n".join(marks(workspace.load_plan(a.plan, v)))); return
     v = workspace.fill(c, a, {"sfx": workspace.SFX})
-    if v and a.plan is None and os.path.exists(v.path(workspace.PLAN)): a.plan = v.path(workspace.PLAN)
-    cues = read(a.sfx)
-    plan = read(a.plan) if a.plan else None
+    if v and a.plan is None: a.plan = v.path(workspace.PLAN)  # under --name the plan is required (issue #21)
+    cues = workspace.load(a.sfx)
+    plan = workspace.load_plan(a.plan, v) if a.plan else None
     dur = timeline(plan)[-1][1] if plan else None
     errors = check(cues, dur, plan)
     for e in errors: print("ERROR", e)

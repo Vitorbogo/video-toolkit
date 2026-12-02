@@ -192,10 +192,10 @@ def main(argv=None):
     ap.add_argument("--tag", help="file name prefix (default j<N> or r<T0>-<T1>)")
     ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--crf", default="20")
     a = ap.parse_args(argv)
-    workspace.fill(ap, a, {"preset": workspace.preset, "plan": workspace.PLAN, "out": "variants"})
+    v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": "variants"})
 
     P = preset.load(a.preset); fps = P["canvas"]["fps"]
-    with open(a.plan, encoding="utf-8") as f: plan = json.load(f)
+    plan = workspace.load_plan(a.plan, v)
     vs = load_variants(a.variants)
     if a.join is not None:
         t0, t1 = join_range(plan, a.join, a.ctx); target = a.join + 1

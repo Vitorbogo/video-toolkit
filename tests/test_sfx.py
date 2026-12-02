@@ -99,14 +99,21 @@ class Name(unittest.TestCase):
         self.assertEqual(self.main(["check", "--name", "clip", "--sfx", other]), "ok: 1 effects\n")
 
     def test_a_missing_file_is_a_clean_error_naming_it(self):
-        for argv, f in ((["check", "--name", "clip"], "sfx.json"), (["marks", "--name", "nothing"], "plan.json")):
+        for argv, msg in ((["check", "--name", "clip"], "sfx.json not found"),
+                          (["marks", "--name", "nothing"], "plan.json not found: run cuts.py --name nothing")):
             with self.subTest(argv=argv), self.assertRaises(SystemExit) as e:
                 sfx.main(argv)
-            self.assertIn(f + " not found", str(e.exception.code))
+            self.assertIn(msg, str(e.exception.code))
 
-    def test_check_name_without_a_plan_skips_the_plan_checks(self):
+    def test_check_name_without_a_plan_refuses(self):
         os.remove(os.path.join(self.dir, "plan.json")); self.write("sfx.json", [{"t": 8.0, "sound": "click"}])
-        self.assertEqual(self.main(["check", "--name", "clip"]), "ok: 1 effects\n")
+        with self.assertRaises(SystemExit) as e:
+            sfx.main(["check", "--name", "clip"])
+        self.assertIn("plan.json not found: run cuts.py --name clip", str(e.exception.code))
+
+    def test_check_without_name_or_plan_runs_the_basic_check(self):
+        self.write("sfx.json", [{"t": 8.0, "sound": "click"}])
+        self.assertEqual(self.main(["check", "--sfx", os.path.join(self.dir, "sfx.json")]), "ok: 1 effects\n")
 
     def test_without_name_the_flags_are_still_required(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):

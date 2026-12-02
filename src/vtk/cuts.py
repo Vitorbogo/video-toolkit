@@ -448,7 +448,7 @@ def main():
     if os.path.exists(pp) and not a.force: sys.exit(f"ERROR: {os.path.relpath(pp, ROOT)} already exists (reviewed captions?). Use --force to overwrite.")
     ep = a.edit or os.path.join(vdir, "edit.json")
     edit = read_json(ep) if a.edit or os.path.exists(ep) else {}
-    P = preset.load(a.preset or workspace.preset(workspace.Video(vdir)))
+    P = preset.load(a.preset or workspace.Video(vdir).preset_path())
     fps = float(P.get("canvas", {}).get("fps", 30))
     transcript = read_json(a.transcript or os.path.join(vdir, "transcript.json"))
     why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or os.path.join(vdir, "transcript.json"), ROOT))

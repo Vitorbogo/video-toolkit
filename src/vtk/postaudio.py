@@ -217,7 +217,7 @@ def main(argv=None):
     g.add_argument("--sfx", help="sound effects (skill sound-effects); default: videos/<name>/sfx.json, if it exists")
     g.add_argument("--no-sfx", action="store_true", help="mix no effects, even with videos/<name>/sfx.json")
     a = ap.parse_args(argv)
-    v = workspace.fill(ap, a, {"preset": workspace.preset, "inp": os.path.join(workspace.RENDER, "final.mov"),
+    v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "inp": os.path.join(workspace.RENDER, "final.mov"),
                                "out": workspace.FINAL})
     if v and a.sfx is None and not a.no_sfx and os.path.exists(v.path(workspace.SFX)):
         a.sfx = v.path(workspace.SFX)
@@ -225,7 +225,7 @@ def main(argv=None):
     if os.path.abspath(a.inp) == os.path.abspath(a.out): sys.exit("--out must be different from --in")
     cues = []
     if a.sfx:
-        with open(a.sfx, encoding="utf-8") as f: cues = json.load(f)
+        cues = workspace.load(a.sfx)
     return run(a.inp, a.out, preset.load(a.preset)["audio"], cues)
 
 

@@ -380,6 +380,12 @@ class Name(unittest.TestCase):
         c = self.main(["--name", "clip", "--video", "rec.mov", "--preview", "--plan", other, "--out", "o", "--crf", "24"])
         self.assertEqual((c["plan"], c["out"], c["scale"], c["crf"]), ([{"s": 5, "e": 6}], "o", 0.5, "24"))
 
+    def test_a_missing_plan_says_to_run_cuts(self):
+        os.remove(os.path.join(self.dir, "plan.json"))
+        with self.assertRaises(SystemExit) as e:
+            render.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertIn("plan.json not found: run cuts.py --name clip", str(e.exception.code))
+
     def test_without_name_the_flags_are_still_required(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             render.main(["--video", "rec.mov", "--plan", "p.json", "--out", "o"])
