@@ -19,7 +19,7 @@ import argparse, datetime, json, os, re, shutil, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, ff, lucide, preset  # noqa: E402
+from vtk import brand as brand_mod, ff, lucide, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -189,23 +189,20 @@ def scaffold(project, style, variant, duration, brand, ground, force=False):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def check_name(name):
-    """--name is a plain folder name under videos/: not empty, no separators, not '.' or '..', not absolute."""
-    if not name or name in (".", "..") or "/" in name or "\\" in name or os.path.isabs(name):
-        raise SystemExit(f"--name must be a plain folder name (no '/', '\\', '..'), got '{name}'")
+def video_of(name):
+    """--name as a Video: a plain folder name under videos/, or an absolute folder (src/vtk/video.py)."""
+    try:
+        return workspace.Video(name)
+    except ValueError as e:
+        raise SystemExit(f"--name {e}")
 
 
-def init(name, style, variant, duration, force=False, videos_dir=None):
-    check_name(name)
+def init(name, style, variant, duration, force=False):
+    v = video_of(name).require()  # a mistyped --name exits listing the folders, instead of starting a new one
     if not duration > 0:
         raise SystemExit(f"--duration must be greater than 0 (seconds), got {duration:g}")
-    videos_dir = videos_dir or os.path.join(ROOT, "videos")
-    vdir = os.path.join(videos_dir, name)
-    project = os.path.join(vdir, "illustration")
-    p = os.path.join(vdir, "preset.json")
-    if not os.path.exists(p):
-        p = os.path.join(ROOT, "presets", "tiktok-vertical.json")
-    ground = brand_mod.ground_from_preset(preset.load(p))
+    project = v.path("illustration")
+    ground = brand_mod.ground_from_preset(v.preset())
     scaffold(project, style, variant, duration, brand_mod.load(), ground, force)
     with open(os.path.join(project, "style.json"), "w", encoding="utf-8") as f:
         json.dump({"style": style, "variant": variant,
@@ -369,7 +366,7 @@ def main(argv=None):
     pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
     ck = sub.add_parser("check", help="every style x variant through render.py --panel: does the panel show as a box?")
     ck.add_argument("--out", default=os.path.join(ROOT, "work", "check"))
-    ck.add_argument("--preset", default=os.path.join(ROOT, "presets", "tiktok-vertical.json"),
+    ck.add_argument("--preset", default=workspace.BASE_PRESET,
                     help="the video's preset (videos/<name>/preset.json) to check against its canvas.bg and layout")
     ck.add_argument("--style")
     ck.add_argument("--variant", help="needs --style")
@@ -386,8 +383,7 @@ def main(argv=None):
             for n in lucide.find(a.words):
                 print(n)
             return
-        check_name(a.name)
-        project = os.path.join(ROOT, "videos", a.name, "illustration")
+        project = video_of(a.name).path("illustration")
         if not os.path.isdir(project):
             raise SystemExit(f"illustration: {project} doesn't exist; run `init` first")
         for p in lucide.add(a.icons, os.path.join(project, "assets")):
@@ -407,7 +403,7 @@ def main(argv=None):
             sys.exit(1)
         return
     if a.cmd == "previews":
-        ground = brand_mod.ground_from_preset(preset.load(os.path.join(ROOT, "presets", "tiktok-vertical.json")))
+        ground = brand_mod.ground_from_preset(preset.load(workspace.BASE_PRESET))
         for p in previews(a.out, brand_mod.load(), ground):
             print(p)
         return
