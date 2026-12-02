@@ -15,6 +15,7 @@ picture timeline, rendered as one file).
     t.clips()                      # [Clip(f0, n, cam, sl, cam_src, sl_src)]: the picture timeline
     t.picture_extent(i)            # (a, b) recording time piece i's picture covers, borrowed footage included
     t.blur_in(r0, d)               # recording window -> blur boxes relative to r0, from every piece
+    blur_boxes(plan)               # every blur box in recording time ("blur_rec"; an old plan's "blur" converted)
     excerpt(plan, t0, t1, fps)     # the plan clipped to a recording range snapped to the frame grid
     snap(t, fps, how=round)        # the one frame rule
 
@@ -23,6 +24,11 @@ is always on the frame grid, also for an old plan off it); a lead is round(j[0] 
 [0, total frames) with no gap or overlap; the picture switches of each area strictly increase. Captions and word
 starts follow the sound; an event past its piece's frames (old plans) is clamped to them. Pure: no ffmpeg, no files.
 A "j" without an area moves "both": the split edit's plain form, the neutral default (why: src/vtk/jcut.py).
+
+Blur (issue #32): a piece's "blur_rec" = [[t0, t1, x, y, w, h]] in recording time, unclipped, as edit.json writes
+it; any piece may carry a box (cuts.py puts it on the piece whose picture is nearest), blur_in reads them all. Nothing
+rebases it: a J-cut or an excerpt made later still finds every box. An old plan's "blur" (relative to its piece's s)
+is read by moving it by s; cuts.py --force rewrites it as "blur_rec".
 """
 import copy
 from typing import NamedTuple, Optional
@@ -80,6 +86,20 @@ def moves(area, which):
     return area == "both" or area == which
 
 
+def blur_boxes(plan):
+    """Every blur box of the plan in recording time, [t0, t1, x, y, w, h], in plan order, deduplicated: each piece's
+    "blur_rec" as it is, an old plan's piece-relative "blur" moved by the piece's s."""
+    out = []
+    for c in plan:
+        for b in c.get("blur_rec") or []:
+            box = [float(b[0]), float(b[1])] + list(b[2:6])
+            if box not in out: out.append(box)
+        for b in c.get("blur") or []:
+            box = [round(c["s"] + b[0], 6), round(c["s"] + b[1], 6)] + list(b[2:6])
+            if box not in out: out.append(box)
+    return out
+
+
 def _frames(c, fps, n):
     s, e = float(c["s"]), float(c["e"])
     if e <= s:
@@ -116,6 +136,7 @@ class Timeline:
         self._joins = joins
         cuts = sorted(set(sw["cam"]) | set(sw["sl"]) | {F[-1]})
         owner = lambda key, p: max(i for i, x in enumerate(sw[key]) if x <= p)
+        self._blur = blur_boxes(self._plan)
         self._clips = []
         for p, q in zip(cuts, cuts[1:]):
             cam, sl = owner("cam", p), owner("sl", p)
@@ -168,34 +189,33 @@ class Timeline:
         return min(a for a, _ in spans), max(b for _, b in spans)
 
     def blur_in(self, r0, d):
-        """Blur boxes of the recording window [r0, r0 + d], relative to r0, from every piece's "blur" (it may sit in
-        footage another piece borrows), deduplicated."""
+        """Blur boxes of the recording window [r0, r0 + d], relative to r0 and clipped to it, from every piece (a box
+        may sit in footage another piece borrows), deduplicated."""
         out = []
-        for c in self._plan:
-            for b in c.get("blur", []):
-                a, z = c["s"] + b[0], c["s"] + b[1]
-                box = [round(max(0.0, a - r0), 3), round(min(d, z - r0), 3)] + list(b[2:6])
-                if min(z, r0 + d) - max(a, r0) > 0.001 and box not in out: out.append(box)
+        for a, z, *rect in self._blur:
+            box = [round(max(0.0, a - r0), 3), round(min(d, z - r0), 3)] + rect
+            if min(z, r0 + d) - max(a, r0) > 0.001 and box not in out: out.append(box)
         return out
 
 
 def excerpt(plan, t0, t1, fps):
     """The plan's pieces clipped to the recording range [t0, t1], both snapped to the frame grid (they move at most
     half a frame; the excerpt then renders exactly like the same stretch of the full plan). Captions and word starts
-    are rebased on each piece's new start; blur boxes are clipped to the range and rebased, the ones in another
-    piece's borrowed footage included, and so are those of pieces outside the range (the first piece carries them):
-    over any window inside the range, blur_in reads what it reads on the full plan. Each piece keeps "_i" = its index in the full plan. The first piece loses its
-    "j" (the join before it is not in the excerpt). Raises TimelineError when no piece falls in the range."""
+    are rebased on each piece's new start. Blur stays in recording time ("blur_rec", an old plan's "blur" converted):
+    each piece keeps its boxes that touch the range, and those of pieces outside the range go on the first piece, so
+    over any window inside the range blur_in reads what it reads on the full plan. Each piece keeps "_i" = its index
+    in the full plan. The first piece loses its "j" (the join before it is not in the excerpt). Raises TimelineError
+    when no piece falls in the range."""
     t0, t1 = snap(t0, fps), snap(t1, fps)
-    clip = lambda c, b: (max(c["s"] + b[0], t0), min(c["s"] + b[1], t1))  # a box in recording time, inside the range
-    out, stray = [], []  # stray: boxes of pieces outside the range, in recording time
+    inside = lambda c: [b for b in blur_boxes([c]) if min(b[1], t1) - max(b[0], t0) > 1e-6]
+    out, stray = [], []  # stray: boxes of pieces outside the range
     for i, c in enumerate(plan):
         s, e = max(c["s"], t0), min(c["e"], t1)
         if e - s < 1e-6:
-            stray += [[*clip(c, b), *b[2:]] for b in c.get("blur") or [] if clip(c, b)[1] - clip(c, b)[0] > 1e-6]
+            stray += inside(c)
             continue
         sh, d = s - c["s"], e - s
-        x = {k: copy.deepcopy(v) for k, v in c.items() if k not in ("ev", "wt", "blur")}
+        x = {k: copy.deepcopy(v) for k, v in c.items() if k not in ("ev", "wt", "blur", "blur_rec")}
         x.update(s=round(s, 6), e=round(e, 6), _i=i)
         ev, wt, wts = [], [], c.get("wt") or []
         for k, (x0, x1, text) in enumerate(c.get("ev") or []):
@@ -206,14 +226,11 @@ def excerpt(plan, t0, t1, fps):
             wt.append([round(y - sh, 4) for y in w] if w else None)
         x["ev"] = ev
         if c.get("wt") is not None: x["wt"] = wt
-        blur = [[round(a - s, 4), round(z - s, 4)] + list(b[2:])
-                for b in c.get("blur") or [] for a, z in [clip(c, b)] if z - a > 1e-6]
-        if blur: x["blur"] = blur
+        if boxes := inside(c): x["blur_rec"] = boxes
         out.append(x)
     if not out:
         raise TimelineError(f"no piece of the plan in {t0:g}-{t1:g} s of the recording")
     out[0].pop("j", None)
-    if stray:  # blur_in reads every piece's boxes by recording time: the first piece can carry them
-        s = out[0]["s"]
-        out[0].setdefault("blur", []).extend([round(a - s, 4), round(z - s, 4)] + list(rest) for a, z, *rest in stray)
+    if stray:  # blur_in reads every piece's boxes: the first piece can carry them
+        out[0].setdefault("blur_rec", []).extend(stray)
     return out

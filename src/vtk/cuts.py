@@ -85,9 +85,10 @@ Automatic zoom is optional and OFF: use --zoom only when the jump cuts feel abru
 (alternate zoom/no zoom at cuts of 1 s or more, or after 4 s on the same framing) sets "z" on the pieces; edit.json's
 "zoom" goes on top.
 
-plan.json: [{"s", "e", "ev": [[x0, x1, "text"]], "wt": [[start of each word]], "z"?, "blur"?: [[t0, t1, x, y, w, h]],
-"j"?: [lead, area]}]; s/e on the frame, ev and blur relative to s (blur may start before 0 on an L-cut's borrowed
-footage). "j" = J-cut (lead > 0) or L-cut (lead < 0) into this piece (render.py).
+plan.json: [{"s", "e", "ev": [[x0, x1, "text"]], "wt": [[start of each word]], "z"?, "blur_rec"?: [[t0, t1, x, y, w,
+h]], "j"?: [lead, area]}]; s/e on the frame, ev relative to s; blur_rec in recording time, unclipped, as edit.json has
+it (src/vtk/timeline.py; an old plan's piece-relative "blur" is still read). "j" = J-cut (lead > 0) or L-cut
+(lead < 0) into this piece (render.py).
 """
 import argparse, json, math, os, shutil, sys
 
@@ -340,17 +341,16 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
         jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,
                                                                               kind=jcut.LCUT)
-    # a piece's picture can show footage past its end (a J-cut after it) or before its start (an L-cut into it):
-    # its blur covers all the footage its picture shows
+    # blur stays in recording time, unclipped (timeline.py): a J-cut or an excerpt made later still finds the whole
+    # box. It goes on the piece whose picture (borrowed footage included) is nearest, the first one on a tie
     tl = timeline.Timeline(plan, fps)
     extent = [tl.picture_extent(i) for i in range(len(plan))]
     for it in spec.get("blur", []):
         t0, t1, box = float(it[0]), float(it[1]), list(it[2:6])
-        hit = [(c, a, e) for c, (a, e) in zip(plan, extent) if min(t1, e) - max(t0, a) > 0.001]
-        if not hit: warnings.append(f"blur {t0}-{t1}: outside the kept pieces")
-        for c, a, e in hit:
-            d = round(e - c["s"], 6)
-            c.setdefault("blur", []).append([max(round(t0 - c["s"], 3), round(a - c["s"], 6)), min(round(t1 - c["s"], 3), d)] + box)
+        gap = [max(a - t1, t0 - e, 0.0) for a, e in extent]
+        if min(gap) > 0:
+            warnings.append(f"blur {t0}-{t1}: outside the footage of the kept pieces (kept for a later J/L-cut)")
+        plan[gap.index(min(gap))].setdefault("blur_rec", []).append([t0, t1] + box)
     return plan, removed, maybe
 
 
