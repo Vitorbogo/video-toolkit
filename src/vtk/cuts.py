@@ -101,7 +101,8 @@ from vtk import jcut
 from vtk import lang as lng
 from vtk import pauses
 from vtk import preset
-from vtk import transitions
+from vtk import timeline
+from vtk.timeline import snap
 from vtk import video as workspace
 
 PRE_ROLL = 0.10   # same as the skill's PRE_ROLL: a piece never opens less than this before a word
@@ -116,11 +117,6 @@ REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edi
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
-
-
-def fr(t, fps, how=round):
-    """Time on the frame (round, math.floor or math.ceil), without floating point noise."""
-    return how(round(t * fps, 6)) / fps
 
 
 def inside(w, a, b):
@@ -150,11 +146,11 @@ def exclude(words, reason, spans, fps):
         has_speech = lambda x, y: any(overlap(x, y, k) > 0.01 for k in kept)
         prv = [k["end"] for k in kept if k["end"] <= w["start"]]
         nxt = [k["start"] for k in kept if k["start"] >= w["end"]]
-        lo = fr(max(prv) + TAIL, fps, math.ceil) if prv else 0.0
-        hi = fr(min(nxt) - PRE_ROLL, fps, math.floor) if nxt else math.inf
-        a, b = max(lo, fr(w["start"], fps, math.floor)), min(hi, fr(w["end"], fps, math.ceil))
-        if b - a < MIN_GAP: b = min(hi, fr(a + MIN_GAP, fps, math.ceil))  # short word: takes the pause with it
-        if b - a < MIN_GAP: a = max(lo, fr(b - MIN_GAP, fps, math.floor))
+        lo = snap(max(prv) + TAIL, fps, math.ceil) if prv else 0.0
+        hi = snap(min(nxt) - PRE_ROLL, fps, math.floor) if nxt else math.inf
+        a, b = max(lo, snap(w["start"], fps, math.floor)), min(hi, snap(w["end"], fps, math.ceil))
+        if b - a < MIN_GAP: b = min(hi, snap(a + MIN_GAP, fps, math.ceil))  # short word: takes the pause with it
+        if b - a < MIN_GAP: a = max(lo, snap(b - MIN_GAP, fps, math.floor))
         out, ok = [], b - a >= MIN_GAP
         for s, e in (spans if ok else ()):
             if e <= a or s >= b: out.append((s, e)); continue
@@ -173,7 +169,7 @@ def exclude(words, reason, spans, fps):
 def trim(words, reason, spans, ranges, fps, warnings):
     """edit.json's 'trim': removes the raw range from the pieces (on the nearest frame)."""
     for it in ranges:
-        a, b = fr(float(it[0]), fps), fr(float(it[1]), fps)
+        a, b = snap(float(it[0]), fps), snap(float(it[1]), fps)
         for w, r in zip(words, reason):
             if r is None and overlap(a, b, w) > 0:
                 warnings.append(f"trim {a:.2f}-{b:.2f} cuts part of \"{w['w']}\" ({w['start']:.2f}-{w['end']:.2f}), a kept word")
@@ -187,9 +183,9 @@ def finish(words, reason, spans, fps, total, warnings):
     kept = kept_words(words, reason)
     out = []
     for s, e in sorted(spans):
-        s2, e2 = max(0.0, fr(s, fps)), min(fr(e, fps), fr(total, fps, math.floor))
-        if s2 < s and any(s2 < k["end"] <= s for k in kept): s2 = fr(s, fps, math.ceil)
-        if e2 > e and any(e <= k["start"] < e2 for k in kept): e2 = fr(e, fps, math.floor)
+        s2, e2 = max(0.0, snap(s, fps)), min(snap(e, fps), snap(total, fps, math.floor))
+        if s2 < s and any(s2 < k["end"] <= s for k in kept): s2 = snap(s, fps, math.ceil)
+        if e2 > e and any(e <= k["start"] < e2 for k in kept): e2 = snap(e, fps, math.floor)
         if out and s2 <= out[-1][1] + 1e-6: out[-1] = (out[-1][0], max(out[-1][1], e2))
         elif e2 > s2: out.append((s2, e2))
     final = []
@@ -285,11 +281,11 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if isinstance(log.get(p), str): warnings.append(f"pause at {a:.2f} s not kept whole ({why}): {log[p]}"); continue
         held.append((a, round(pauses.heard(spans, a, b), 3), why))
     if "intro" in spec:
-        t = max(0.0, fr(float(spec["intro"]), fps))
+        t = max(0.0, snap(float(spec["intro"]), fps))
         if t < spans[0][0]: spans[0] = (round(t, 6), spans[0][1])
         else: warnings.append(f"intro {t:.2f} s is not before the first piece ({spans[0][0]:.2f} s): ignored")
     if "outro" in spec:
-        t = min(fr(float(spec["outro"]), fps), fr(total, fps, math.floor))
+        t = min(snap(float(spec["outro"]), fps), snap(total, fps, math.floor))
         if t > spans[-1][1]: spans[-1] = (spans[-1][0], round(t, 6))
         else: warnings.append(f"outro {t:.2f} s is not after the last piece ({spans[-1][1]:.2f} s): ignored")
     if sounds is not None: sounds += pauses.stray(words, reason, spans, list(db), floor, total, vends, speech)
@@ -339,18 +335,18 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
     applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
     l_applied = jcut.apply(plan, litems, removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
-    applied, l_applied = jcut.skip_too_close(plan, warnings, applied, l_applied)  # the later one goes
+    applied, l_applied = jcut.skip_too_close(plan, fps, warnings, applied, l_applied)  # the later one goes
     if jcuts is not None:
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
         jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,
                                                                               kind=jcut.LCUT)
-    # a piece followed by a J-cut shows footage past its end, a piece with an L-cut footage before its start: its
-    # blur covers that too
-    starts = [c["s"] + min(0.0, transitions.lead(c)) for c in plan]
-    ends = [c["e"] + max(0.0, transitions.lead(nx)) for c, nx in zip(plan, plan[1:] + [{}])]
+    # a piece's picture can show footage past its end (a J-cut after it) or before its start (an L-cut into it):
+    # its blur covers all the footage its picture shows
+    tl = timeline.Timeline(plan, fps)
+    extent = [tl.picture_extent(i) for i in range(len(plan))]
     for it in spec.get("blur", []):
         t0, t1, box = float(it[0]), float(it[1]), list(it[2:6])
-        hit = [(c, a, e) for c, a, e in zip(plan, starts, ends) if min(t1, e) - max(t0, a) > 0.001]
+        hit = [(c, a, e) for c, (a, e) in zip(plan, extent) if min(t1, e) - max(t0, a) > 0.001]
         if not hit: warnings.append(f"blur {t0}-{t1}: outside the kept pieces")
         for c, a, e in hit:
             d = round(e - c["s"], 6)
@@ -381,11 +377,11 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=()):
+def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), *, fps):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
-    sounds at speech level in the kept pauses."""
-    dur = sum(c["e"] - c["s"] for c in plan)
+    sounds at speech level in the kept pauses. fps: the duration is the render's (timeline.py)."""
+    dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
          f"{len(plan) - 1} cuts, {wpm:.0f} words per minute.\n"]
@@ -458,7 +454,7 @@ def main():
     ep = a.edit or v.path(workspace.EDIT)
     edit = workspace.load(a.edit) if a.edit else v.edit()
     P = preset.load(a.preset) if a.preset else v.preset()
-    fps = float(P.get("canvas", {}).get("fps", 30))
+    fps = preset.fps(P)
     why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or v.path(workspace.TRANSCRIPT), ROOT))
     if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))
     words = transcript["words"]
@@ -474,14 +470,17 @@ def main():
     warnings, jcuts, held, sounds = [], {}, [], []
     mouth = jcut.mouth_meter(a.video, P["source"]["camera_crop"], warnings)
     jump = pauses.jump_meter(a.video, P["source"]["camera_crop"], warnings)
-    plan, removed, maybe = decide(words, edit, total, fps, db, floor, blacks, scenes, P["subtitles"]["max_chars_per_event"],
-                                  zoom=a.zoom, warnings=warnings, lang=lang, mouth=mouth, jcuts=jcuts,
-                                  line_chars=P["subtitles"].get("max_chars_per_line"), jump=jump, held=held,
-                                  sounds=sounds)
+    try:
+        plan, removed, maybe = decide(words, edit, total, fps, db, floor, blacks, scenes,
+                                      P["subtitles"]["max_chars_per_event"], zoom=a.zoom, warnings=warnings, lang=lang,
+                                      mouth=mouth, jcuts=jcuts, line_chars=P["subtitles"].get("max_chars_per_line"),
+                                      jump=jump, held=held, sounds=sounds)
+    except timeline.TimelineError as e:
+        sys.exit(f"cuts: {e}")
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
-    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds)
+    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, fps=fps)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

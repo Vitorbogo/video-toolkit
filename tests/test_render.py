@@ -21,23 +21,20 @@ def read(path):
 SEG = {"s": 1.0, "e": 2.5, "ev": [[0.1, 1.2, "Oi, tudo bem?"]]}
 
 
-class Frames(unittest.TestCase):
-    def test_frames_on_the_grid(self):
-        self.assertEqual(render.frames({"s": 0, "e": 1.0}, 30), 30)
-        self.assertEqual(render.frames({"s": 0.864, "e": 8.114}, 30), round(7.25 * 30))
-        self.assertEqual(render.frames({"s": 5.66, "e": 8.511}, 30), 86)  # old plan, off the grid
+class CheckPlan(unittest.TestCase):
+    """The frame rule itself: tests/test_timeline.py. Here: render's own checks and its error message."""
 
     def test_end_before_start_is_a_clear_error(self):
         with self.assertRaises(render.RenderError) as e:
-            render.frames({"s": 2, "e": 2}, 30, 3)
-        self.assertIn("segment 3", str(e.exception))
+            render.check_plan([dict(SEG)] * 3 + [{"s": 2, "e": 2, "ev": []}], 30)
+        self.assertEqual(str(e.exception), "render: piece 3 with end (2) <= start (2). Fix plan.json.")
         with self.assertRaises(render.RenderError):
-            render.frames({"s": 2, "e": 2.01}, 30)
+            render.check_plan([{"s": 2, "e": 2.01, "ev": []}], 30)
 
     def test_plan_zoom_capped_and_blur_validated(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            info = render.check_plan([dict(SEG), dict(SEG, z=1.5), dict(SEG, z=1.1)], 30)
-        self.assertEqual(info, [(45, 1.0), (45, 1.2), (45, 1.1)])
+            tl, zooms = render.check_plan([dict(SEG), dict(SEG, z=1.5), dict(SEG, z=1.1)], 30)
+        self.assertEqual((tl.frames, zooms), ((45, 45, 45), [1.0, 1.2, 1.1]))
         with self.assertRaises(render.RenderError):
             render.check_plan([dict(SEG, blur=[[0.5, 0.2, 0, 0, 10, 10]])], 30)
         with self.assertRaises(render.RenderError):
@@ -199,7 +196,7 @@ class RealRender(Rendered):
     N = [12, 12, 17]
 
     def test_frames_on_the_grid(self):
-        self.assertEqual([render.frames(c, 30) for c in self.PLAN], self.N)
+        self.assertEqual(list(render.check_plan(self.PLAN, 30)[0].frames), self.N)
         self.assertEqual((self.result.clips, self.result.rendered, self.result.final),
                          (3, [0, 1, 2], self.path("final.mov")))
         fr = ff.frames(self.path("final.mov"))
@@ -322,7 +319,7 @@ class Errors(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 render.main(["--preset", os.path.join(ROOT, "presets/tiktok-vertical.json"), "--video", plan,
                              "--plan", plan, "--out", d])
-        self.assertIn("segment 0", str(e.exception.code))
+        self.assertIn("piece 0", str(e.exception.code))
 
 
 @media.skip_without_ffmpeg

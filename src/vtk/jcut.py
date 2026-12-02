@@ -9,8 +9,9 @@ picture starts with the raw footage before B's start. In plan.json it is written
     {"s": .., "e": .., "ev": .., "j": [lead, "both"]}     lead in seconds, on the frame grid: > 0 J-cut, < 0 L-cut
                                                            area: "both" (camera and slide), "slide", "camera"
 
-Here: the picture timeline render.py draws (pure), the craft rules that decide whether a join can take a J-cut or an
-L-cut (cuts.py), and the mouth measurement those rules need (MediaPipe, local).
+Here: the edit-time decisions, the craft rules that decide whether a join can take a J-cut or an L-cut (cuts.py,
+variants.py), and the mouth measurement those rules need (MediaPipe, local). The picture timeline render.py draws
+from "j" (and every final time) is src/vtk/timeline.py's.
 
 Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
   - the gap removed at the join must be silence: over a removed filler or retake the borrowed footage shows the
@@ -50,9 +51,8 @@ asks for it.
 """
 import math
 
-from vtk import transitions
-
-AREAS = ("both", "slide", "camera")
+from vtk import timeline, transitions
+from vtk.timeline import AREAS, moves, snap
 SHORT_V = 0.25      # V (s): voice over the other piece's picture, at a sentence-end join
 LONG_V = 0.6        # at a topic change
 TOPIC_GAP = 3.0     # speech gap (s, last word of A to first of B) that makes a topic change: engine.py's long_gap
@@ -72,11 +72,6 @@ NO_MOUTH = "mouth not measured (MediaPipe or the face model missing)"
 NO_FACE = "face not found"
 
 
-def moves(area, which):
-    """Does `area` move the camera ("camera") or the slide ("slide")?"""
-    return area == "both" or area == which
-
-
 def parse(item):
     """edit.json "jcut"/"lcut" item -> (t, V or None, area or None, note). [t], [t, V], [t, V, area], [t, "slide", "note"]..."""
     t, v, area, note = float(item[0]), None, None, ""
@@ -87,33 +82,16 @@ def parse(item):
     return t, v, area, note
 
 
-def floor_frame(x, fps):
-    """x seconds rounded down to the frame grid."""
-    return math.floor(round(x * fps, 6)) / fps
-
-
 def snap_lead(v, pre, vmax, fps):
     """Picture lead (s, from the piece's sound start) for voice-before-picture v, with `pre` s of silence before
     the first word: next frame up (V never less than asked; 0.05 frame of slack for "wt" kept to 3 decimals),
     never past what the footage allows (vmax)."""
-    return min(math.ceil(round((v + pre) * fps, 6) - 0.05) / fps, floor_frame(vmax + pre, fps))
+    return min(math.ceil(round((v + pre) * fps, 6) - 0.05) / fps, snap(vmax + pre, fps, math.floor))
 
 
 def too_close(a, b):
     """Are two split edits at final-video times a and b closer than the spacing rule allows (MIN_SPACING)?"""
     return abs(a - b) < MIN_SPACING - 1e-6
-
-
-def frame_starts(nframes):
-    """First frame of each piece in the final video, plus the total: [0, n0, n0+n1, ...]."""
-    F = [0]
-    for q in nframes: F.append(F[-1] + q)
-    return F
-
-
-def join_time(plan, n):
-    """Final-video time of the join plan[n] | plan[n+1] (the sound timeline)."""
-    return sum(c["e"] - c["s"] for c in plan[:n + 1])
 
 
 def nearest_join(plan, t, within=JOIN_WITHIN):
@@ -132,6 +110,12 @@ def onset(seg):
     if wt: return seg["s"] + max(0.0, min(wt))
     ev = seg.get("ev") or []
     return seg["s"] + ev[0][0] if ev else None
+
+
+def silent_footage(A, B):
+    """Seconds of footage after A's end that are still before B's first word, minus SPEECH_MARGIN: the most a J-cut
+    into B can borrow before the mouth check (cuts.py and variants.py)."""
+    return onset(B) - SPEECH_MARGIN - A["e"]
 
 
 def gap_reasons(removed, a, b):
@@ -166,7 +150,7 @@ def check(plan, n, removed, fps, area="both", mouth=None):
     w = onset(B)
     if w is None: return None, "the next piece has no word"
     pre = w - B["s"]
-    end = w - SPEECH_MARGIN  # borrowed footage stays before B's first word
+    end = A["e"] + silent_footage(A, B)  # borrowed footage stays before B's first word
     why = "silence"
     if moves(area, "camera"):
         if mouth is None: return None, NO_MOUTH
@@ -174,7 +158,7 @@ def check(plan, n, removed, fps, area="both", mouth=None):
         if m is not None and m < end: end, why = m, what
     after = plan[n + 2] if n + 2 < len(plan) else {}
     own = B["e"] - B["s"] - max(0.0, -transitions.lead(after))  # B's own picture, before its own L-cut if any
-    lead = min(floor_frame(end - A["e"], fps), floor_frame(own - MIN_PICTURE, fps))
+    lead = min(snap(end - A["e"], fps, math.floor), snap(own - MIN_PICTURE, fps, math.floor))
     v = round(lead - pre, 3)
     if v < MIN_V - 1e-6:
         return None, f"only {max(0.0, v):.2f} s of voice before picture fits ({why} {end - A['e']:.2f} s after the cut)"
@@ -199,7 +183,7 @@ def check_l(plan, n, removed, fps, area="both", mouth=None, kept=()):
             start, why = m, (f"mouth closed only {max(0.0, B['s'] - m):.2f} s before the cut" if what != NO_FACE
                              else f"{NO_FACE} until {max(0.0, B['s'] - m):.2f} s before the cut")
     own = A["e"] - A["s"] - max(0.0, transitions.lead(A))  # A's own picture, after its own J-cut if any
-    lead, keep = floor_frame(B["s"] - start, fps), floor_frame(own - MIN_PICTURE, fps)
+    lead, keep = snap(B["s"] - start, fps, math.floor), snap(own - MIN_PICTURE, fps, math.floor)
     if keep < lead: lead, why = keep, f"the piece before keeps {MIN_PICTURE:g} s of its own picture"
     v = round(lead - post, 3)
     if v < MIN_V - 1e-6:
@@ -295,7 +279,7 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         if not sentence_end(plan[n]):
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the piece before it does not end a sentence "
                             f"({transitions.article(kind.name)} reads as a new thought)"); continue
-        other = transitions.at(plan[n:n + 2]).get(0)
+        other = transitions.at(timeline.Timeline(plan, fps)).get(n)
         if other:
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the join already has "
                             f"{transitions.article(transitions.names(other))} (one "
@@ -317,15 +301,16 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
     return done
 
 
-def skip_too_close(plan, warnings, applied, l_applied):
+def skip_too_close(plan, fps, warnings, applied, l_applied):
     """The spacing rule, once every split edit is placed: walking the plan's J/L-cuts in final-video order, one
     too_close() to the last one kept is skipped (its "j" removed, the reason in warnings), whatever its kind: no
     craft rule ranks two split edits, so the later one goes and the author who wants it drops the earlier in
     edit.json. applied, l_applied = apply()'s results for the J-cuts and the L-cuts -> the same lists without the
     skipped joins. A split edit skipped here gives back footage the other checks counted as taken: the ones kept may
     be shorter than the footage now allows, never longer."""
+    at = [j.sound for j in timeline.Timeline(plan, fps).joins()]  # final time of each join (no "j" moves it)
     last = None  # final-video time and join of the last split edit kept
-    for t, n in [(join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1])]:
+    for t, n in [(at[n], n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1])]:
         if last is None or not too_close(t, last[0]): last = (t, n); continue
         warnings.append(f"{split_name(plan[n + 1])} at {t:.1f} s of the final video (join {plan[n]['e']:.2f}|"
                         f"{plan[n + 1]['s']:.2f}) skipped: {t - last[0]:.1f} s after the {split_name(plan[last[1] + 1])}"
@@ -357,17 +342,19 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
     any J/L-cut or other candidate."""
     pointing = pointing if kind.pointing else ()
     out = []
-    taken = [join_time(plan, n) for n in range(len(plan) - 1) if "j" in plan[n + 1]]
-    busy = transitions.at(plan)  # one transition per join: a join that has one takes no J/L-cut
+    tl = timeline.Timeline(plan, fps)
+    at = [j.sound for j in tl.joins()]  # final time of each join
+    taken = [at[n] for n in range(len(plan) - 1) if "j" in plan[n + 1]]
+    busy = transitions.at(tl)  # one transition per join: a join that has one takes no J/L-cut
     for n in range(len(plan) - 1):
         if "j" in plan[n + 1] or n in busy or not sentence_end(plan[n]): continue
-        if any(too_close(join_time(plan, n), x) for x in taken): continue
+        if any(too_close(at[n], x) for x in taken): continue
         area, v, why = choose(plan, n, kept, scenes, pointing)
         vmax, limit = kind.check(plan, n, removed, fps, area, mouth, kept)
         if vmax is None: continue
         v, why = fallback(v, vmax, limit, why)
         out.append((n, plan[n]["e"], round(min(v, vmax), 3), area, why))
-        taken.append(join_time(plan, n))
+        taken.append(at[n])
     return out
 
 
@@ -423,55 +410,3 @@ def mouth_meter(video, crop, warnings=None):
                 if states[-1] is not False and not last: break
         return scan(states, t0, t1, last)
     return mouth
-
-
-# ---------- picture timeline (render.py) ----------
-
-def picture(plan, nframes, fps):
-    """Pieces of the PICTURE timeline. nframes = frames of each plan piece (render.frames).
-    -> [{"f0": first frame in the final video, "n": frames, "cam": piece the camera comes from, "sl": slide's}].
-    Without "j" it is one clip per piece, like before. A J-cut on piece B moves the camera and/or slide switch
-    from A to B `lead` frames later; a negative lead (L-cut) moves it earlier."""
-    F = frame_starts(nframes)
-    sw = {"cam": [0], "sl": [0]}
-    for i in range(1, len(plan)):
-        j = plan[i].get("j")
-        k = round(float(j[0]) * fps) if j else 0
-        area = j[1] if j and len(j) > 1 else "both"
-        for key, which in (("cam", "camera"), ("sl", "slide")):
-            p = F[i] + (k if j and moves(area, which) else 0)
-            if not sw[key][-1] < p < F[i + 1]:
-                raise SystemExit(f"render: piece {i}: J-cut lead {j} leaves no picture for it or the piece before.")
-            sw[key].append(p)
-    cuts = sorted(set(sw["cam"]) | set(sw["sl"]) | {F[-1]})
-    owner = lambda key, p: max(i for i, x in enumerate(sw[key]) if x <= p)
-    return [{"f0": p, "n": q - p, "cam": owner("cam", p), "sl": owner("sl", p)} for p, q in zip(cuts, cuts[1:])]
-
-
-def source(plan, F, i, f0, fps):
-    """Recording time shown at final frame f0 by piece i's picture (it runs on past the piece's own ends)."""
-    return round(plan[i]["s"] + (f0 - F[i]) / fps, 6)
-
-
-def caption_events(plan, nframes, fps):
-    """Captions in FINAL time (they follow the sound): [(x0, x1, text, word starts or None)], each event kept inside
-    its own piece's frames (an old plan's event may end past them by a fraction of a frame)."""
-    out, t = [], 0.0
-    for c, q in zip(plan, nframes):
-        wts, d = c.get("wt") or [], q / fps
-        for k, e in enumerate(c.get("ev", [])):
-            x0, x1 = max(0.0, e[0]), min(d, e[1])
-            if x1 - x0 < 1e-6: continue
-            out.append((t + x0, t + x1, e[2], [t + x for x in wts[k]] if k < len(wts) and wts[k] else None))
-        t += d
-    return out
-
-
-def slice_captions(events, t0, t1):
-    """The events that fall in [t0, t1] (final time), relative to t0: (ev, wt) for a render clip."""
-    ev, wt = [], []
-    for a, b, text, w in events:
-        if b <= t0 + 1e-6 or a >= t1 - 1e-6: continue
-        ev.append([round(max(a, t0) - t0, 4), round(min(b, t1) - t0, 4), text])
-        wt.append([round(x - t0, 4) for x in w] if w else None)
-    return ev, wt

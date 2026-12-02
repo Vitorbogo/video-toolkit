@@ -51,7 +51,7 @@ class ZoomInPlan(unittest.TestCase):
         plan, removed, maybe = cuts.decide(WS, {}, total=10.0, zoom=1.1, lang="pt")
         invariants(self, plan)
         self.assertEqual([c.get("z", 1) for c in plan], [1, 1.1, 1])
-        self.assertIn("Camera zoom", cuts.report(plan, removed, maybe, 10.0))
+        self.assertIn("Camera zoom", cuts.report(plan, removed, maybe, 10.0, fps=30))
 
 
 if __name__ == "__main__":

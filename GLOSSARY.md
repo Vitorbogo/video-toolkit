@@ -52,10 +52,42 @@ _Avoid_: channel language
 A documented way of drawing an illustration (technique, structure, motion rules), the same for every author, with no colors or fonts of its own. The catalog: `presets/illustration/styles/`.
 _Avoid_: theme, template
 
-**Variant**:
-One of a style's fixed, named looks (a whiteboard's `white` or `black` board). Chosen with the style, never at random.
-_Avoid_: theme, template
+**Style variant**:
+One of a style's fixed, named looks (a whiteboard's `white` or `black` board). Chosen with the style, never at random. The illustration commands call it `--variant`.
+_Avoid_: theme, template, variant (alone)
 
 **Brand slots**:
 The fixed names every style draws with: seven colors (surface, line, ink, muted, accent, success, danger) and two fonts (title, text). Their values are the author's brand.
 _Avoid_: theme, template
+
+## Timeline
+
+**Recording time**:
+Seconds in the original recording. edit.json, the transcript and plan.json's `s`/`e` speak it.
+_Avoid_: raw time, source time
+
+**Final time**:
+Seconds in the finished video, after the cuts. sfx.json, the illustration and `sfx.py marks` speak it. Always on the frame grid (`src/vtk/timeline.py`).
+_Avoid_: output time, video time
+
+**Piece**:
+One kept stretch of the recording, `s` to `e`. plan.json is the list of pieces in order.
+_Avoid_: segment, cut
+
+**Join**:
+Where one piece's sound ends and the next begins.
+_Avoid_: cut (alone), transition
+
+**Lead**:
+How much later than the join the picture switches, in whole frames. Negative is an L-cut.
+
+**Borrowed footage**:
+Recording the picture shows that no piece's sound covers: what a J-cut or an L-cut uses.
+
+**Clip**:
+One stretch of the picture timeline, rendered as one file.
+_Avoid_: segment
+
+**Render variant**:
+One excerpt of a plan rendered one of N ways by `variants.py` (hard cut, punch-in, a J-cut length), to compare side by side. Not a style variant.
+_Avoid_: variant (alone)

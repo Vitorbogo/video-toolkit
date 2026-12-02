@@ -7,7 +7,7 @@ import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import cuts
+from vtk import cuts, timeline
 
 
 def words(spec):
@@ -21,8 +21,9 @@ def text_of(plan):
 
 def invariants(tc, plan, fps=30.0):
     """What render.py expects from any plan.json: increasing pieces, no overlap, on the frame, at least 0.4 s long,
-    and captions/blurs inside the piece."""
+    and captions inside the piece, blurs inside the footage its picture shows."""
     tc.assertTrue(plan, "empty plan")
+    tl = timeline.Timeline(plan, fps)
     for k, c in enumerate(plan):
         d = c["e"] - c["s"]
         tc.assertGreaterEqual(c["s"], 0, c)
@@ -34,10 +35,9 @@ def invariants(tc, plan, fps=30.0):
         for x0, x1, t in c["ev"]:
             tc.assertTrue(0 <= x0 < x1 <= d + 1e-6, (x0, x1, t, d))
         tc.assertLessEqual(c.get("z", 1), 1.2)
-        lead = lambda i: plan[i]["j"][0] if i < len(plan) and plan[i].get("j") else 0.0
-        after, before = max(0.0, lead(k + 1)), min(0.0, lead(k))  # footage a J-cut / an L-cut borrows
+        a, z = tl.picture_extent(k)  # the footage its picture shows, borrowed footage included
         for b in c.get("blur", []):
-            tc.assertTrue(before - 1e-6 <= b[0] < b[1] <= d + after + 1e-6 and len(b) == 6, (b, d))
+            tc.assertTrue(a - c["s"] - 1e-6 <= b[0] < b[1] <= z - c["s"] + 1e-6 and len(b) == 6, (b, (a, z)))
 
 
 def decide(tc, ws, edit=None, lang="pt", **kw):
@@ -172,7 +172,7 @@ class Decide(unittest.TestCase):
         self.assertEqual(len(maybe), 1)
         plan, removed, maybe = decide(self, ws, {"cut": [[0.0, 1.5]]}, total=4.5)
         self.assertEqual(maybe, [])
-        self.assertNotIn("Possible retakes", cuts.report(plan, removed, maybe, 4.5))
+        self.assertNotIn("Possible retakes", cuts.report(plan, removed, maybe, 4.5, fps=30))
 
     def test_trim_removes_range_without_words_and_warns_on_words(self):
         # 0.45 s pause inside the sentence: the skill keeps it; trim removes it
@@ -238,7 +238,7 @@ class Decide(unittest.TestCase):
         gaps = [(0.0, plan[0]["s"])] + [(p["e"], q["s"]) for p, q in zip(plan, plan[1:])] + [(plan[-1]["e"], 10.0)]
         self.assertEqual([(a, b) for a, b, _, _ in removed], [(a, b) for a, b in gaps if b - a >= 0.05 - 1e-6])
         self.assertAlmostEqual(sum(b - a for a, b, _, _ in removed) + sum(c["e"] - c["s"] for c in plan), 10.0, places=6)
-        md = cuts.report(plan, removed, maybe, 10.0)
+        md = cuts.report(plan, removed, maybe, 10.0, fps=30)
         self.assertEqual(md.count("\n| "), len(removed) + 1)
 
     def test_a_removal_that_shows_as_0_0_s_is_no_row(self):
@@ -248,7 +248,7 @@ class Decide(unittest.TestCase):
         for s0 in (0.02, 1 / 30):
             rows = cuts.removals(ws, reason, [(s0, 1.0), (1.0 + 2 / 30, 2.0)], 2.01, fps=30.0)
             self.assertEqual([(round(a, 3), round(b, 3)) for a, b, _, _ in rows], [(1.0, round(1 + 2 / 30, 3))])
-            self.assertNotIn(" 0.0 s |", cuts.report([{"s": s0, "e": 2.0, "ev": []}], rows, [], 2.01))
+            self.assertNotIn(" 0.0 s |", cuts.report([{"s": s0, "e": 2.0, "ev": []}], rows, [], 2.01, fps=30))
 
     def test_audio_energy_extends_the_edges(self):
         # the sound of "frase." lasts until 1.35 s, past Parakeet's end (1.2 s); "Outra" starts sounding 0.12 s earlier
@@ -375,7 +375,7 @@ class Language(unittest.TestCase):
 
     def test_report_shows_the_language(self):
         plan, removed, maybe = decide(self, self.T_EN["words"], total=6.0, lang="en")
-        md = cuts.report(plan, removed, maybe, 6.0, lang=("en", "transcript.json"))
+        md = cuts.report(plan, removed, maybe, 6.0, lang=("en", "transcript.json"), fps=30)
         self.assertIn("Language: en (transcript.json)", md)
         self.assertIn("presets/fillers-en.json", md)
 

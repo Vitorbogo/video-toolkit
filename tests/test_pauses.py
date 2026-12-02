@@ -51,7 +51,7 @@ class Hesitation(unittest.TestCase):
         (t, secs, why), = held
         self.assertAlmostEqual(t, 4.2); self.assertAlmostEqual(secs, 1.0)
         self.assertIn("inside a sentence, would leave a 0.", why)
-        md = cuts.report(plan, [], [], 12.0, held=held)
+        md = cuts.report(plan, [], [], 12.0, held=held, fps=30)
         self.assertIn("pause kept: inside a sentence, would leave a 0.", md)
 
     def test_over_the_limit_or_at_a_sentence_end_the_pause_still_shrinks(self):
@@ -248,11 +248,11 @@ class SoundInKeptPauses(unittest.TestCase):
         self.assertAlmostEqual(a, 2.05, delta=0.03); self.assertAlmostEqual(b, 2.25, delta=0.03)
         self.assertAlmostEqual(peak, -28.0, delta=0.5); self.assertAlmostEqual(speech, -30.0, delta=0.5)
         self.assertEqual((before, after), ("diferente", "delas."))
-        md = cuts.report(plan, [], [], 6.0, sounds=found)
+        md = cuts.report(plan, [], [], 6.0, sounds=found, fps=30)
         self.assertIn("## Sound in kept pauses", md)
         self.assertRegex(md, r"- 2\.0\d-2\.2\d \(0:02\.0\)"); self.assertIn("\"diferente\" and \"delas.\"", md)
         self.assertIn("2 dB above the speech level", md)
-        self.assertNotIn("Sound in kept pauses", cuts.report(plan, [], [], 6.0))
+        self.assertNotIn("Sound in kept pauses", cuts.report(plan, [], [], 6.0, fps=30))
 
     def test_not_listed_a_breath_a_word_tail_a_trimmed_or_a_cut_sound(self):
         self.assertEqual(self.run_with([(2.0, 2.3, -52.0)])[1], [])  # a breath: the pause's own sound

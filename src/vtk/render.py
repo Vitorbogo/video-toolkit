@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renders each plan segment in 9:16 (face + slide + captions), from a preset, and joins them all.
+"""Renders each plan piece in 9:16 (face + slide + captions), from a preset, and joins them all.
 
 Usage:
   python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
@@ -10,26 +10,28 @@ Outputs in --out: c00.mov, c01.mov... (picture only, one clip per piece of the P
 whole sound track, PCM 48 kHz), list.txt and, when all clips are ready, final.mov (clips joined without re-encoding,
 plus sound.wav). Then: vtk/postaudio.py --in <out>/final.mov.
 
-Sound and picture are built apart. The plan's segments are the sound timeline: sound.wav is each segment's audio,
+Sound and picture are built apart. The plan's pieces are the sound timeline: sound.wav is each piece's audio,
 exactly round((e - s) * fps) frames long, with a short fade at each end, joined. The picture timeline has the same
-total length; it is one clip per segment unless a segment has a J-cut or an L-cut ("j": [lead, area],
-src/vtk/jcut.py): then the camera and/or slide switch to that segment `lead` seconds after its sound starts (before
-it, for an L-cut's negative lead), and the clips are cut at those picture edit points. Captions follow the sound (sliced from the sound timeline into each clip). Frame grid: every
-clip and every sound piece is a whole number of frames, so nothing drifts at the joins.
+total length; it is one clip per piece unless a piece has a J-cut or an L-cut ("j": [lead, area],
+src/vtk/jcut.py): then the camera and/or slide switch to that piece `lead` seconds after its sound starts (before
+it, for an L-cut's negative lead), and the clips are cut at those picture edit points. Captions follow the sound
+(sliced from the sound timeline into each clip). Frame grid: every clip and every sound piece is a whole number of
+frames, so nothing drifts at the joins. Every time here comes from src/vtk/timeline.py, the rule sfx.py and the
+illustrations read too.
 
-Resumes where it stopped: each clip has a cNN.json with the hash of everything that affects it (segment, preset
+Resumes where it stopped: each clip has a cNN.json with the hash of everything that affects it (piece, preset
 blocks, camera filter, --scale, --crf, recording file). If anything changed, the clip is redone. --budget limits the
-time per run (s). Clips of segments no longer in the plan are deleted.
+time per run (s). Clips of pieces no longer in the plan are deleted.
 
-Zoom (optional): a plan.json segment with "z": 1.1 zooms only the camera window (slide and captions don't change).
+Zoom (optional): a plan.json piece with "z": 1.1 zooms only the camera window (slide and captions don't change).
 Without "z", or "z": 1, no zoom. Maximum 1.2 (skill rule).
 
 Illustration (optional, skill illustrations): --panel videos/<name>/illustration.mp4 puts that video in place of the
 cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.slide; slide_crop is not used (but is
 still checked). Panel shorter than the video: freezes on the last frame.
 
-Blur (optional): "blur": [[t0, t1, x, y, w, h], ...] in the segment blurs the x/y/w/h box (pixels of the original
-recording) between t0 and t1 (seconds from the segment start, may go past its end or before 0: footage a J-cut or an L-cut borrows), before
+Blur (optional): "blur": [[t0, t1, x, y, w, h], ...] in the piece blurs the x/y/w/h box (pixels of the original
+recording) between t0 and t1 (seconds from the piece start, may go past its end or before 0: footage a J-cut or an L-cut borrows), before
 cropping camera and slide.
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
@@ -48,7 +50,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import captions, ff, jcut, transitions
+from vtk import captions, ff, timeline, transitions
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
@@ -88,30 +90,21 @@ def zoom_crop(crop, z, eye=EYE_LINE):
 
 def zoom_of(c, n):
     z = float(c.get("z", 1.0))
-    if z > MAX_ZOOM: print(f"warning: segment {n} with zoom {z:g}, capped at {MAX_ZOOM:g}"); z = MAX_ZOOM
+    if z > MAX_ZOOM: print(f"warning: piece {n} with zoom {z:g}, capped at {MAX_ZOOM:g}"); z = MAX_ZOOM
     return 1.0 if z <= 1.001 else z
 
 
-def frames(c, fps, n=0):
-    """Clip frames: round((e - s) * fps). Clear error if the segment is inverted or too short."""
-    s, e = float(c["s"]), float(c["e"])
-    if e <= s:
-        raise RenderError(f"render: segment {n} with end ({e:g}) <= start ({s:g}). Fix plan.json.")
-    k = round((e - s) * fps)
-    if k < 1:
-        raise RenderError(f"render: segment {n} too short ({e - s:.3f} s, less than 1 frame at {fps} fps).")
-    return k
-
-
 def check_plan(plan, fps):
-    """Validates the whole plan before rendering; returns [(frames, zoom)] per segment."""
-    out = []
+    """Validates the whole plan before rendering -> (Timeline, zoom of each piece). Raises RenderError."""
     for n, c in enumerate(plan):
         for b in c.get("blur", []):
             if len(b) != 6 or b[1] <= b[0] or b[4] <= 0 or b[5] <= 0:
-                raise RenderError(f"render: segment {n}, blur {b}: expected [t0, t1, x, y, w, h] with t1 > t0, w and h > 0.")
-        out.append((frames(c, fps, n), zoom_of(c, n)))
-    return out
+                raise RenderError(f"render: piece {n}, blur {b}: expected [t0, t1, x, y, w, h] with t1 > t0, w and h > 0.")
+    try:
+        tl = timeline.Timeline(plan, fps)
+    except timeline.TimelineError as e:
+        raise RenderError(f"render: {e}")
+    return tl, [zoom_of(c, n) for n, c in enumerate(plan)]
 
 
 def check_source(S, size, plan):
@@ -122,7 +115,7 @@ def check_source(S, size, plan):
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
     boxes = [("camera_crop", S["camera_crop"]), ("slide_crop", S["slide_crop"])]
     for n, c in enumerate(plan):
-        boxes += [(f"segment {n} blur {b}", [b[4], b[5], b[2], b[3]]) for b in c.get("blur", [])]
+        boxes += [(f"piece {n} blur {b}", [b[4], b[5], b[2], b[3]]) for b in c.get("blur", [])]
     for name, (w, h, x, y) in boxes:
         if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > W or y + h > H:
             errs.append(f"{name} = {w}x{h} at ({x}, {y}) goes outside the {W}x{H} frame.")
@@ -162,7 +155,7 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None):
             "subtitles": clean(P["subtitles"]),
             "cam": cam_extra, "scale": scale, "crf": str(crf),
             "video": [video, st.st_size, int(st.st_mtime)]}
-    if panel:  # (file, start in the final video): the illustration changed or the segment moved in the timeline
+    if panel:  # (file, start in the final video): the illustration changed or the piece moved in the timeline
         pt = os.stat(panel[0]); data["panel"] = [panel[0], pt.st_size, int(pt.st_mtime), round(panel[1], 4)]
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -207,7 +200,7 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
 
 
 def sound_cmd(plan, nframes, P, video, out):
-    """ff.run arguments of the whole sound track: each segment's audio, exactly nq/fps long, faded in/out, joined (PCM 48 kHz).
+    """ff.run arguments of the whole sound track: each piece's audio, exactly nq/fps long, faded in/out, joined (PCM 48 kHz).
     first_pts=0 keeps each piece on the picture's clock: one that starts before the audio stream does (the audio
     starts later than the picture, src/vtk/clock.py) gets silence there, not its audio pulled early."""
     fps, cut = P["canvas"]["fps"], P["cut"]
@@ -223,40 +216,27 @@ def sound_cmd(plan, nframes, P, video, out):
             "-c:a", "pcm_s16le", "-ar", str(AR), "-f", "wav", out]
 
 
-def blur_at(plan, t0, D):
-    """Blur boxes of the recording window [t0, t0 + D], relative to t0 (from every segment's "blur", deduplicated)."""
+def clips(tl, zooms):
+    """check_plan's (Timeline, zooms) -> the picture clips: [(piece-like dict, frames, zoom, start in the final video)].
+    The dict is what clip_cmd and clip_hash read: camera source "s"/"e", captions "ev"/"wt" relative to the clip,
+    blur of that recording window and, when the slide comes from another piece, "ss"/"bs"."""
     out = []
-    for c in plan:
-        for b in c.get("blur", []):
-            a, z = c["s"] + b[0], c["s"] + b[1]
-            box = [round(max(0.0, a - t0), 3), round(min(D, z - t0), 3)] + list(b[2:6])
-            if min(z, t0 + D) - max(a, t0) > 0.001 and box not in out: out.append(box)
-    return out
-
-
-def clips(plan, info, fps):
-    """plan + check_plan's info -> the picture clips: [(segment-like dict, frames, zoom, start in the final video)]."""
-    nframes = [q for q, _ in info]
-    F = jcut.frame_starts(nframes)
-    events = jcut.caption_events(plan, nframes, fps)
-    out = []
-    for p in jcut.picture(plan, nframes, fps):
-        t0, D = p["f0"] / fps, p["n"] / fps
-        s, ss = jcut.source(plan, F, p["cam"], p["f0"], fps), jcut.source(plan, F, p["sl"], p["f0"], fps)
-        ev, wt = jcut.slice_captions(events, t0, t0 + D)
-        c = {"s": s, "e": round(s + D, 6), "ev": ev, "wt": wt, "blur": blur_at(plan, s, D)}
-        if p["sl"] != p["cam"]: c["ss"], c["bs"] = ss, blur_at(plan, ss, D)
-        out.append((c, p["n"], info[p["cam"]][1], t0))
+    for p in tl.clips():
+        t0, D = p.f0 / tl.fps, p.n / tl.fps
+        ev, wt = tl.captions_in(t0, t0 + D)
+        c = {"s": p.cam_src, "e": round(p.cam_src + D, 6), "ev": ev, "wt": wt, "blur": tl.blur_in(p.cam_src, D)}
+        if p.sl != p.cam: c["ss"], c["bs"] = p.sl_src, tl.blur_in(p.sl_src, D)
+        out.append((c, p.n, zooms[p.cam], t0))
     return out
 
 
 def clean(outdir, total):
-    """Deletes clips/sidecars of segments that left the plan, leftovers of an interrupted render and old .mp4/.z files."""
+    """Deletes clips/sidecars of pieces that left the plan, leftovers of an interrupted render and old .mp4/.z files."""
     for f in os.listdir(outdir):
         m = CLIP_RE.match(f)
         if m and (int(m.group(1)) >= total or m.group(2) in ("mov.part", "mp4", "z", "ass")):
             os.remove(os.path.join(outdir, f))
-        m = CAPTION_RE.match(f)  # caption images (captions.overlay) of segments that left the plan
+        m = CAPTION_RE.match(f)  # caption images (captions.overlay) of pieces that left the plan
         if m and int(m.group(1)) >= total:
             os.remove(os.path.join(outdir, f))
 
@@ -287,9 +267,8 @@ def concat(outdir, total):
     os.replace(tmp, os.path.join(outdir, "final.mov"))
 
 
-def sound(outdir, plan, info, P, video):
-    """sound.wav, redone only when the segments, fades or recording change (sound.json keeps the hash)."""
-    nframes = [q for q, _ in info]
+def sound(outdir, plan, nframes, P, video):
+    """sound.wav, redone only when the pieces, fades or recording change (sound.json keeps the hash)."""
     st = os.stat(video)
     h = hashlib.sha256(json.dumps({"v": VERSION, "clock": "pts", "seg": [[c["s"], q] for c, q in zip(plan, nframes)], "cut": P["cut"],
                                    "fps": P["canvas"]["fps"], "video": [video, st.st_size, int(st.st_mtime)]},
@@ -319,7 +298,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         panel = os.path.abspath(panel)
         if not os.path.exists(panel): raise RenderError(f"render: --panel {panel} does not exist")
     fps = P["canvas"]["fps"]
-    info = check_plan(plan, fps)
+    tl, zooms = check_plan(plan, fps)
     try:
         p = ff.probe(video); size = (p.w, p.h)
     except ff.FFmpegError as e:
@@ -337,9 +316,9 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     cf = P["camera_filter"][cf_mode]
     cam_extra = ("," + cf) if cf else ""
     os.makedirs(out, exist_ok=True)
-    pics = clips(plan, info, fps)
+    pics = clips(tl, zooms)
     clean(out, len(pics))
-    sound(out, plan, info, P, video)
+    sound(out, plan, tl.frames, P, video)
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
                        lcuts=sum(1 for c in plan if transitions.lead(c) < 0))

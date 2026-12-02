@@ -56,7 +56,7 @@ is fine. A `rejected` style or variant is never proposed.
 
    👀 Wait for confirmation: approve, cut or change. **Done when** the style, the variant and the list are approved.
 2. **Project.** `python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
-   where `D` is the final video's duration (the end of the last segment in `marks`). It creates
+   where `D` is the final video's duration (the end of the last piece in `marks`). It creates
    `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
    `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
    unknown style or variant stops it with the list of valid ones. A contrast warning (whiteboard): say it to the author and follow

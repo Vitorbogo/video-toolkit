@@ -20,7 +20,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 2. **Video preset.** Extract frames from the recording (e.g. 5 s, 30 s, middle, end) and look at each one. Measure the camera window and the slide/screen panel (`width, height, x, y` in recording pixels) and the resolution. Write `videos/<name>/preset.json` with only what changes:
    `{"base": "presets/tiktok-vertical.json", "source": {"w": .., "h": .., "camera_crop": [..], "slide_crop": [..]}}`.
    An old preset copied whole (with `fontsdir` `/usr/share/...`) no longer runs: convert it to this format.
-   **Voice treatment** (`profile/voice.md` gives one, or the author asks about the voice): read `voice.md` before writing `audio` in the preset. **Done when** a 1-segment preview (step 5) shows face and screen whole, with no black border or crop.
+   **Voice treatment** (`profile/voice.md` gives one, or the author asks about the voice): read `voice.md` before writing `audio` in the preset. **Done when** a 1-piece preview (step 5) shows face and screen whole, with no black border or crop.
 
 3. **Transcribe** (`transcribe_words.py --video ... --name <name>`) and read the whole `transcript.txt`. Note wrong terms (Parakeet turns "IA" into "Ya", tool names). Check the detected language (printed as `language: ...` and in `"lang"` of `transcript.json`): if it is wrong or missing (`null`: short text, mixed speech), set `"lang"` in `edit.json`. **Done when** you read everything, the language is right, and you have the list of fixes and of words you didn't understand.
 
@@ -63,7 +63,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 ## Gotchas
 
 - **A script error is to be read and its cause fixed**, not worked around. Crop outside the frame, resolution different from the preset's, missing font, audio off target, unsupported or undetected language: all stop the script on purpose.
-- **Redoing is running the same command.** `render.py` resumes where it stopped and redoes only the clips whose segment, preset or option changed. If the shell kills long processes, run in stages with `--budget`.
+- **Redoing is running the same command.** `render.py` resumes where it stopped and redoes only the clips whose piece, preset or option changed. If the shell kills long processes, run in stages with `--budget`.
 - **The original `.mov` stays until the video is published** (the hook blocks deleting it or moving it to the trash). Your own test files: use `.mp4` or `.mkv`.
 - **`plan.json` is generated.** Hand edits to it are lost on the next `--force` (the previous one goes to `plan.json.bak`). Every decision goes in `edit.json`.
 - **A short hesitation inside a sentence stays whole** (craft rule, `src/vtk/pauses.py`): `cuts.py` doesn't cut a

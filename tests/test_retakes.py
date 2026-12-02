@@ -154,7 +154,7 @@ class ThroughCuts(unittest.TestCase):
 
     def test_unconfirmed_cue_reaches_edit_plan(self):
         text, removed, maybe = self.decide("O plano está pronto. Pera aí. Isso não faz sentido.")
-        md = cuts.report([{"s": 0.0, "e": 5.0, "ev": []}], removed, maybe, 5.5)
+        md = cuts.report([{"s": 0.0, "e": 5.0, "ev": []}], removed, maybe, 5.5, fps=30)
         self.assertIn("Possible retakes", md)
         self.assertIn("\"O plano está pronto. Pera aí.\" then \"Isso não faz sentido.\"", md)
 

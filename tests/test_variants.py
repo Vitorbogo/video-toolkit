@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from vtk import ff, preset, render, variants, video
+from vtk import ff, preset, render, timeline, variants, video
 
 PLAN = [{"s": 0.0, "e": 5.0, "ev": [[0.5, 2.0, "Primeira."], [3.0, 4.8, "Segunda ideia."]],
          "wt": [[0.5, 1.0], [3.0, 3.6]], "blur": [[1.0, 4.5, 0, 0, 10, 10]]},
@@ -18,43 +18,16 @@ PLAN = [{"s": 0.0, "e": 5.0, "ev": [[0.5, 2.0, "Primeira."], [3.0, 4.8, "Segunda
          "wt": [[0.4, 1.1], [4.0]], "z": 1.1, "j": [0.6, "both"]}]
 
 
-class Excerpt(unittest.TestCase):
+class JoinRange(unittest.TestCase):
+    """The excerpt itself (clipping, rebasing, snapping): tests/test_timeline.py."""
+
     def test_join_range_takes_ctx_on_each_side(self):
         self.assertEqual(variants.join_range(PLAN, 0, 3.0), (2.0, 9.0))
-
-    def test_clips_the_pieces_and_rebases_captions_and_blur(self):
-        ex = variants.excerpt(PLAN, 2.0, 9.0)
-        A, B = ex
-        self.assertEqual((A["s"], A["e"], A["_i"]), (2.0, 5.0, 0))
-        self.assertEqual(A["ev"], [[1.0, 2.8, "Segunda ideia."]])  # "Primeira." ends where the range starts
-        self.assertEqual(A["wt"], [[1.0, 1.6]])
-        self.assertEqual(A["blur"], [[0.0, 2.5, 0, 0, 10, 10]])
-        self.assertEqual((B["s"], B["e"], B["_i"]), (6.0, 9.0, 1))
-        self.assertEqual(B["ev"], [[0.4, 2.0, "Agora outra."]])
-        self.assertEqual(B["j"], [0.6, "both"])  # the plan as it is: the variant decides
-
-    def test_a_sentence_cut_in_the_middle_keeps_its_visible_part(self):
-        A = variants.excerpt(PLAN, 1.5, 5.0)[0]
-        self.assertEqual(A["ev"][0], [0.0, 0.5, "Primeira."])
-        self.assertEqual(A["wt"][0], [-1.0, -0.5])
-
-    def test_first_piece_loses_its_jcut(self):
-        B = variants.excerpt(PLAN, 7.0, 12.0)[0]
-        self.assertNotIn("j", B)
-        self.assertEqual(B["ev"], [[0.0, 1.0, "Agora outra."], [3.0, 4.9, "Fim."]])
-
-    def test_blur_after_the_clipped_end_is_dropped(self):
-        A = variants.excerpt(PLAN, 0.0, 0.9)[0]
-        self.assertNotIn("blur", A)
-
-    def test_nothing_in_the_range_is_an_error(self):
-        with self.assertRaises(SystemExit):
-            variants.excerpt(PLAN, 5.2, 5.8)
 
 
 class Apply(unittest.TestCase):
     def ex(self):
-        return variants.excerpt(PLAN, 2.0, 9.0)
+        return timeline.excerpt(PLAN, 2.0, 9.0, 30)
 
     def test_hard_cut_removes_keys_set_to_null(self):
         plan, info = variants.apply(self.ex(), {"name": "hard", "j": None, "z": None}, 1, 30)
@@ -103,11 +76,24 @@ class Apply(unittest.TestCase):
         # would switch to piece 2 before piece 1's picture even appears
         plan = [{"s": 0.0, "e": 2.0, "ev": [[0.1, 1.9, "Um."]]}, {"s": 3.0, "e": 4.0, "ev": [[0.1, 0.9, "Dois."]], "j": [0.5, "both"]},
                 {"s": 5.0, "e": 8.0, "ev": [[0.2, 2.0, "Três."]]}]
-        ex = variants.excerpt(plan, 0.0, 8.0)
+        ex = timeline.excerpt(plan, 0.0, 8.0, 30)
         _, info = variants.apply(ex, {"name": "L", "j": [-0.6, "both"]}, 2, 30)
         self.assertIn("picture", info["skipped"])
         _, info = variants.apply(ex, {"name": "L", "j": [-0.3, "both"]}, 2, 30)
         self.assertIsNone(info.get("skipped"))
+
+    def test_a_range_that_shortens_a_piece_with_a_plan_jcut_skips_every_variant(self):
+        # A = 0-2 s, B = 3-6 s with a 0.5 s J-cut; --range 0,3.4 leaves B 0.4 s: the plan's own J-cut can't render.
+        # Every variant is skipped before anything renders (it used to pass, then render.py exited mid-run)
+        plan = [{"s": 0.0, "e": 2.0, "ev": [[0.1, 1.8, "Um."]]},
+                {"s": 3.0, "e": 6.0, "ev": [[0.3, 1.5, "Dois."]], "j": [0.5, "both"]}]
+        ex = timeline.excerpt(plan, 0.0, 3.4, 30)
+        for v, k in (({"name": "as-is"}, None), ({"name": "punch", "piece": 0, "z": 1.1}, 0)):
+            with self.subTest(v["name"]):
+                _, info = variants.apply(ex, v, k, 30)
+                self.assertIn("leaves no picture", info["skipped"])
+        _, info = variants.apply(timeline.excerpt(plan, 0.0, 6.0, 30), {"name": "as-is"}, None, 30)
+        self.assertNotIn("skipped", info)
 
     def test_a_variant_without_changes_needs_no_target(self):
         plan, info = variants.apply(self.ex(), {"name": "as-is"}, None, 30)
@@ -221,6 +207,13 @@ class Name(unittest.TestCase):
         self.assertEqual(c["plan"][0]["e"], PLAN[0]["e"])
         self.assertEqual(c["P"], preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json")))
         self.assertEqual(c["out"], os.path.join(self.dir, "variants", "work", "hard"))
+
+    def test_the_report_says_the_snapped_range_it_rendered(self):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):  # the one variant is skipped
+            variants.main(["--name", "clip", "--video", "rec.mov", "--range", "0.01,8.02",
+                           "--variants", '[{"name": "L", "piece": 1, "j": [-5.0, "both"]}]'])
+        with open(os.path.join(self.dir, "variants", "r0.01-8.02_report.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["range"], [0.0, 8.033])  # 0.3 and 240.6 frames at 30 fps
 
     def test_explicit_out_wins(self):
         out = os.path.join(self.tmp.name, "o")
