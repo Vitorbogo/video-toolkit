@@ -169,16 +169,16 @@ class Name(unittest.TestCase):
         with open(os.path.join(self.dir, "sfx.json"), "w") as f: f.write(cues)
 
     def test_name_fills_in_out_and_the_preset_and_no_sfx_json_means_no_cues(self):
-        inp, out, audio, cues, plan, fps = self.main(["--name", "clip"])
+        inp, out, audio, cues, tl = self.main(["--name", "clip"])
         self.assertEqual((inp, out), (os.path.join(self.dir, "render", "final.mov"), os.path.join(self.dir, "final.mp4")))
         self.assertEqual(audio, A)
         self.assertEqual(list(cues), [])
-        self.assertEqual((plan, fps), (None, 30.0))  # no cues: no plan needed
+        self.assertIsNone(tl)  # no cues: no plan needed
 
     def test_name_mixes_sfx_json_when_it_exists(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
-        _, _, _, cues, plan, _ = self.main(["--name", "clip"])
-        self.assertEqual((cues, plan), ([{"t": 1.0, "sound": "click"}], [{"s": 0.0, "e": 9.0, "ev": []}]))
+        _, _, _, cues, tl = self.main(["--name", "clip"])
+        self.assertEqual((cues, tl.plan, tl.fps), ([{"t": 1.0, "sound": "click"}], [{"s": 0.0, "e": 9.0, "ev": []}], 30.0))
 
     def test_no_sfx_skips_an_existing_sfx_json(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
@@ -299,7 +299,12 @@ class PlanCheck(unittest.TestCase):
         msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 2.0, "sound": "click"}]))
         self.assertIn("plan.json: piece 1: J-cut lead", msg)
 
-    def test_no_plan_runs_only_the_basic_check(self):
+    def test_no_plan_while_the_plan_exists_refuses(self):
+        msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 4.2, "sound": "whoosh-short"}]), "--no-plan")
+        self.assertIn("--no-plan, but " + os.path.join(self.dir, "plan.json") + " exists", msg)
+
+    def test_no_plan_without_a_plan_runs_only_the_basic_check(self):
+        os.remove(os.path.join(self.dir, "plan.json"))
         sfx_json = self.write("sfx.json", [{"t": 4.2, "sound": "whoosh-short"}])
         res, out = self.main("--sfx", sfx_json, "--no-plan")
         self.assertIsInstance(res, Mixed); self.assertIn("basic check only", out)

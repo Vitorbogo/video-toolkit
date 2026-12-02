@@ -41,18 +41,10 @@ class Check(unittest.TestCase):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("apart", errors[0])
 
-    def test_check_plan_gives_the_verdict_of_check_with_the_plans_timeline(self):
-        plan = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": [], "j": [0.5, "both"]}]  # 8 s video
-        cues = [{"t": 4.2, "sound": "whoosh-short"}, {"t": 8.5, "sound": "click"}]
-        errors = sfx.check_plan(cues, plan, 30)
-        self.assertEqual(errors, sfx.check(cues, 8.0, T(plan)))
-        self.assertTrue(any("#0: whoosh at 4.2s" in e and "one transition per join" in e for e in errors), errors)
-        self.assertIn("#1: t=8.5 outside the video", errors)
-        self.assertEqual(sfx.check_plan([{"t": 2.0, "sound": "click"}], plan, 30), [])
-
-    def test_check_plan_raises_on_a_plan_render_would_refuse(self):
-        with self.assertRaises(timeline.TimelineError):
-            sfx.check_plan([], [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": [], "j": [5.0, "both"]}], 30)
+    def test_with_the_timeline_the_duration_is_the_plans(self):
+        plan = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": []}]  # 8 s video
+        self.assertEqual(sfx.check([{"t": 8.5, "sound": "click"}], tl=T(plan)), ["#0: t=8.5 outside the video"])
+        self.assertEqual(sfx.check([{"t": 7.9, "sound": "click"}], tl=T(plan)), [])
 
     def test_effects_too_close(self):
         errors = sfx.check([{"t": 1.0, "sound": "click"}, {"t": 3.0, "sound": "pop-blip"}])

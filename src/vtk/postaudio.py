@@ -18,9 +18,9 @@ exits with an error.
 Sound effects (optional): --sfx videos/<name>/sfx.json (taken by --name when it exists) mixes the effects from sfx/ (src/vtk/sfx.py, skill
 sound-effects) into an intermediate PCM file before the chain; the final loudness stays on target. They go through
 the compressor together with the voice (2:1, gentle: doesn't change their sound audibly).
-Before any ffmpeg call the effects are checked against plan.json (sfx.check_plan: a whoosh on a J/L-cut join, a cue
-past the end): --plan, default videos/<name>/plan.json with --name, else plan.json next to --sfx. With cues and no
-plan found it refuses (--no-plan: the basic check only). It also refuses an --in whose duration differs from the
+Before any ffmpeg call the effects are checked against plan.json's timeline.Timeline (sfx.check, as sfx.py check: a
+whoosh on a J/L-cut join, a cue past the end): --plan, default videos/<name>/plan.json with --name, else plan.json
+next to --sfx. With cues and no plan found it refuses (--no-plan, only when there is no plan: the basic check only). It also refuses an --in whose duration differs from the
 plan's by more than one frame (a render made from another plan), and warns when plan.json is newer than sfx.json
 (the effect times may be stale after a re-cut).
 
@@ -181,15 +181,14 @@ def check_duration(inp, tl):
                  f"Run render.py again (or check --plan)")
 
 
-def mix_sfx(inp, cues, tmp, plan=None, fps=None):
+def mix_sfx(inp, cues, tmp, tl=None):
     """Mixes the effects into the audio track (PCM, video copied) and returns the path of the intermediate file.
-    With plan (plan.json's list, at the preset's fps), the cues get sfx.check_plan (a whoosh on a J/L-cut join, a cue
-    past the end), not only the basic check. Every refusal comes before any ffmpeg call."""
-    fps = fps or preset.fps({})
-    try: errors = sfx.check_plan(cues, plan, fps) if plan is not None else sfx.check(cues)
-    except timeline.TimelineError as e: sys.exit(f"plan.json: {e}")
+    With tl (plan.json's timeline.Timeline), the cues get sfx.check against it (a whoosh on a J/L-cut join, a cue
+    past the end) and inp must last as long as the plan; without it, only the basic check. Every refusal comes
+    before any ffmpeg call."""
+    errors = sfx.check(cues, tl=tl)
     if errors: sys.exit("sfx.json has problems:\n  " + "\n  ".join(errors))
-    if plan is not None: check_duration(inp, timeline.Timeline(plan, fps))  # check_plan built it already: no error
+    if tl is not None: check_duration(inp, tl)
     missing = sorted({c["sound"] for c in cues if not os.path.exists(sfx.path(c["sound"]))})
     if missing: sys.exit("missing files in sfx/: %s (run src/vtk/sfx.py generate)" % missing)
     ins = [x for c in cues for x in ("-i", sfx.path(c["sound"]))]
@@ -201,10 +200,10 @@ def mix_sfx(inp, cues, tmp, plan=None, fps=None):
     return tmp
 
 
-def run(inp, out, A, cues=(), plan=None, fps=None):
+def run(inp, out, A, cues=(), tl=None):
     check_preset(A)
     if cues:
-        inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", plan, fps)
+        inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", tl)
     ln = A["loudnorm"]; base = f"I={ln['I']}:TP={ln['TP']}:LRA={ln['LRA']}"
     root, ext = os.path.splitext(out); tmp = root + ".tmp" + ext
     margin = float(A.get("tp_margin_db", 1.0))
@@ -228,6 +227,34 @@ def run(inp, out, A, cues=(), plan=None, fps=None):
     return {"I": k["input_i"], "TP": k["input_tp"], "normalization_type": nt, "pre_limit_db": pre, "margin_db": margin}
 
 
+def plan_timeline(a, v, cues):
+    """The timeline.Timeline of the plan the effects are checked against, or None (no effects, or --no-plan with no
+    plan to find). --plan, else videos/<name>/plan.json with --name, else plan.json next to --sfx; the fps is
+    sfx.py check's (sfx.plan_fps), so both give the same verdict. Exits: an explicit --plan missing, effects with no
+    plan found, --no-plan while the plan exists (a checkable rule refuses: fix sfx.json), a plan render would
+    refuse. Warns when plan.json is newer than sfx.json (the effect times may be stale after a re-cut)."""
+    if a.plan:
+        path = a.plan
+    elif cues:
+        path = v.path(workspace.PLAN) if v else os.path.join(os.path.dirname(os.path.abspath(a.sfx)), workspace.PLAN)
+    else:
+        return None
+    if a.no_plan:
+        if os.path.exists(path):
+            sys.exit(f"--no-plan, but {path} exists: the effects are checked against it. Fix sfx.json instead")
+        print("--no-plan: effects get the basic check only (no J-cut joins, no video duration)")
+        return None
+    if a.plan is None and not os.path.exists(path):
+        sys.exit(f"{path} not found: the effects are checked against the plan (J-cut joins, the video's end). "
+                 f"Pass --plan, or --no-plan for the basic check only")
+    plan = workspace.load_plan(path, v)
+    if cues and os.path.getmtime(path) > os.path.getmtime(a.sfx):
+        print(f"warning: {path} is newer than {a.sfx}: after a re-cut the effect times may be stale "
+              f"(check them with sfx.py marks)")
+    try: return timeline.Timeline(plan, sfx.plan_fps(a.preset, path))
+    except timeline.TimelineError as e: sys.exit(f"{path}: {e}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --in, --out and --sfx")
@@ -240,8 +267,8 @@ def main(argv=None):
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--plan", help="plan.json the effects are checked against; default: videos/<name>/plan.json, "
                                   "or plan.json next to --sfx")
-    g.add_argument("--no-plan", action="store_true", help="only the basic check of the effects (no J-cut joins, "
-                                                         "no video duration)")
+    g.add_argument("--no-plan", action="store_true", help="when there is no plan.json: only the basic check of the "
+                                                         "effects (no J-cut joins, no video duration)")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "inp": os.path.join(workspace.RENDER, "final.mov"),
                                "out": workspace.FINAL})
@@ -250,20 +277,8 @@ def main(argv=None):
     if not os.path.exists(a.inp): sys.exit("%s not found" % a.inp)
     if os.path.abspath(a.inp) == os.path.abspath(a.out): sys.exit("--out must be different from --in")
     cues = workspace.load(a.sfx) if a.sfx else []
-    plan_path = a.plan
-    if plan_path is None and not a.no_plan and cues:
-        plan_path = v.path(workspace.PLAN) if v else os.path.join(os.path.dirname(os.path.abspath(a.sfx)), workspace.PLAN)
-        if not os.path.exists(plan_path):
-            sys.exit(f"{plan_path} not found: the effects are checked against the plan (J-cut joins, the video's "
-                     f"end). Pass --plan, or --no-plan for the basic check only")
-    plan = workspace.load_plan(plan_path, v) if plan_path else None
-    if cues and a.no_plan:
-        print("--no-plan: effects get the basic check only (no J-cut joins, no video duration)")
-    if cues and plan is not None and os.path.getmtime(plan_path) > os.path.getmtime(a.sfx):
-        print(f"warning: {plan_path} is newer than {a.sfx}: after a re-cut the effect times may be stale "
-              f"(check them with sfx.py marks)")
-    P = preset.load(a.preset)
-    return run(a.inp, a.out, P["audio"], cues, plan, preset.fps(P))
+    tl = plan_timeline(a, v, cues)
+    return run(a.inp, a.out, preset.load(a.preset)["audio"], cues, tl)
 
 
 if __name__ == "__main__":
