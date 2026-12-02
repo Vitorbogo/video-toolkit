@@ -15,18 +15,23 @@ Final peak: planned for TP - tp_margin_db (headroom for AAC, which raises the pe
 peak exceeds the target, it redoes it with more headroom. Off target (|I - target| > 0.5 LU or peak > TP):
 exits with an error.
 
-Sound effects (optional): --sfx videos/<name>/sfx.json mixes the effects from sfx/ (src/vtk/sfx.py, skill
+Sound effects (optional): --sfx videos/<name>/sfx.json (taken by --name when it exists) mixes the effects from sfx/ (src/vtk/sfx.py, skill
 sound-effects) into an intermediate PCM file before the chain; the final loudness stays on target. They go through
 the compressor together with the voice (2:1, gentle: doesn't change their sound audibly).
 
-Usage: python3 src/vtk/postaudio.py --preset presets/tiktok-vertical.json --in final.mov --out final.mp4 [--sfx sfx.json]
+Usage:
+  python3 src/vtk/postaudio.py --name <name>   # videos/<name>/render/final.mov -> videos/<name>/final.mp4
+  python3 src/vtk/postaudio.py --preset presets/tiktok-vertical.json --in final.mov --out final.mp4 [--sfx sfx.json]
+--name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none), --in,
+--out and --sfx (videos/<name>/sfx.json when it exists: no file, or [], mixes nothing; --no-sfx skips it). Each
+flag given wins; without --name, --preset, --in and --out are required.
 """
 import argparse, json, math, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset, sfx
+from vtk import ff, preset, sfx, video as workspace
 
 EQ_TYPES = {"lowshelf": "lowshelf", "highshelf": "highshelf", "peak": "equalizer"}  # audio.eq: [type, Hz, dB, q]
 TOL_I = 0.5           # LU tolerance on the integrated loudness of the result
@@ -204,15 +209,23 @@ def run(inp, out, A, cues=()):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--preset", required=True); ap.add_argument("--in", dest="inp", required=True)
-    ap.add_argument("--out", required=True, help="output video (.mp4)")
-    ap.add_argument("--sfx", help="videos/<name>/sfx.json (sound effects, skill sound-effects)")
+    ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --in, --out and --sfx")
+    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--in", dest="inp", help="default: videos/<name>/render/final.mov")
+    ap.add_argument("--out", help="output video (.mp4); default: videos/<name>/final.mp4")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--sfx", help="sound effects (skill sound-effects); default: videos/<name>/sfx.json, if it exists")
+    g.add_argument("--no-sfx", action="store_true", help="mix no effects, even with videos/<name>/sfx.json")
     a = ap.parse_args(argv)
+    v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "inp": os.path.join(workspace.RENDER, "final.mov"),
+                               "out": workspace.FINAL})
+    if v and a.sfx is None and not a.no_sfx and os.path.exists(v.path(workspace.SFX)):
+        a.sfx = v.path(workspace.SFX)
     if not os.path.exists(a.inp): sys.exit("%s not found" % a.inp)
     if os.path.abspath(a.inp) == os.path.abspath(a.out): sys.exit("--out must be different from --in")
     cues = []
     if a.sfx:
-        with open(a.sfx, encoding="utf-8") as f: cues = json.load(f)
+        cues = workspace.load(a.sfx)
     return run(a.inp, a.out, preset.load(a.preset)["audio"], cues)
 
 

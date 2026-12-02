@@ -4,8 +4,9 @@ watch them side by side BEFORE a new cut technique gets code (issue #10). This s
 caught two design bugs before any code.
 
 Usage:
-  python3 src/vtk/variants.py --preset videos/<name>/preset.json --video REC.mov \
-      --plan videos/<name>/plan.json --join 2 --variants variants.json --out videos/<name>/variants
+  python3 src/vtk/variants.py --name <name> --video REC.mov --join 2 --variants variants.json
+  # --name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none),
+  # --plan (videos/<name>/plan.json) and --out (videos/<name>/variants); each flag given wins
   # --join N: the join plan[N] | plan[N+1], --ctx seconds of each piece around it (default 3)
   # --range T0,T1: any range of the RECORDING instead (the plan's pieces clipped to it)
 
@@ -31,7 +32,7 @@ import argparse, copy, json, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, jcut, preset, render
+from vtk import ff, jcut, preset, render, video as workspace
 
 CTX = 3.0  # seconds of each piece around a join
 DEFAULT = [{"name": "hard", "j": None, "z": None}, {"name": "punch-in", "j": None, "z": 1.1},
@@ -178,7 +179,11 @@ def load_variants(arg):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Render one excerpt of a plan N ways, to compare side by side.")
-    for k in ("--preset", "--video", "--plan", "--out"): ap.add_argument(k, required=True)
+    ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
+    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--video", required=True)
+    ap.add_argument("--plan", help="default: videos/<name>/plan.json")
+    ap.add_argument("--out", help="default: videos/<name>/variants")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--join", type=int, help="the join plan[N] | plan[N+1]")
     g.add_argument("--range", help="T0,T1 in recording seconds")
@@ -187,9 +192,10 @@ def main(argv=None):
     ap.add_argument("--tag", help="file name prefix (default j<N> or r<T0>-<T1>)")
     ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--crf", default="20")
     a = ap.parse_args(argv)
+    v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": "variants"})
 
     P = preset.load(a.preset); fps = P["canvas"]["fps"]
-    with open(a.plan, encoding="utf-8") as f: plan = json.load(f)
+    plan = workspace.load_plan(a.plan, v)
     vs = load_variants(a.variants)
     if a.join is not None:
         t0, t1 = join_range(plan, a.join, a.ctx); target = a.join + 1

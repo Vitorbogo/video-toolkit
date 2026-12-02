@@ -3,13 +3,14 @@
     python3 -m unittest discover tests
 """
 import contextlib, io, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from vtk import ff, variants
+from vtk import ff, preset, render, variants, video
 
 PLAN = [{"s": 0.0, "e": 5.0, "ev": [[0.5, 2.0, "Primeira."], [3.0, 4.8, "Segunda ideia."]],
          "wt": [[0.5, 1.0], [3.0, 3.6]], "blur": [[1.0, 4.5, 0, 0, 10, 10]]},
@@ -194,6 +195,47 @@ class RealRender(unittest.TestCase):
         with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
             variants.main(["--preset", self.preset, "--video", self.video, "--plan", self.plan, "--join", "0",
                            "--variants", '[{"name": "J1", "V": 1.0}]', "--out", self.out])
+
+
+class Name(unittest.TestCase):
+    """--name fills --preset (cuts' fallback), --plan and --out (videos/<name>/variants); explicit flags win."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.dir = os.path.join(self.tmp.name, "clip"); os.mkdir(self.dir)
+        dump(PLAN, os.path.join(self.dir, "plan.json"))
+        p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
+
+    def main(self, argv):
+        calls = []
+        def fake(plan, P, vid, out, **kw):
+            calls.append(dict(plan=plan, P=P, out=out))
+            return render.RenderResult(out=out, final=None, clips=1)
+        with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()), \
+                self.assertRaises(SystemExit):  # the fake render leaves no final.mov
+            variants.main(argv + ["--video", "rec.mov", "--join", "0", "--variants", '[{"name": "hard"}]'])
+        return calls[0]
+
+    def test_name_fills_plan_preset_and_out(self):
+        c = self.main(["--name", "clip"])
+        self.assertEqual(c["plan"][0]["e"], PLAN[0]["e"])
+        self.assertEqual(c["P"], preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json")))
+        self.assertEqual(c["out"], os.path.join(self.dir, "variants", "work", "hard"))
+
+    def test_explicit_out_wins(self):
+        out = os.path.join(self.tmp.name, "o")
+        self.assertEqual(self.main(["--name", "clip", "--out", out])["out"], os.path.join(out, "work", "hard"))
+
+    def test_a_missing_plan_says_to_run_cuts(self):
+        os.remove(os.path.join(self.dir, "plan.json"))
+        with self.assertRaises(SystemExit) as e:
+            variants.main(["--name", "clip", "--video", "rec.mov", "--join", "0"])
+        self.assertIn("plan.json not found: run cuts.py --name clip", str(e.exception.code))
+
+    def test_without_name_the_flags_are_still_required(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            variants.main(["--video", "rec.mov", "--plan", "p.json", "--out", "o", "--join", "0"])
+        self.assertIn("--preset or --name is required", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -2,10 +2,11 @@
 
     python3 -m unittest discover tests
 """
-import os, sys, unittest
+import contextlib, io, json, os, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import sfx
+from vtk import sfx, video
 
 
 class Timeline(unittest.TestCase):
@@ -59,6 +60,65 @@ class Mix(unittest.TestCase):
     def test_catalog_has_a_file_for_each_sound(self):
         for sound in sfx.CATALOG:
             self.assertTrue(os.path.exists(sfx.path(sound)), sound)
+
+
+class Name(unittest.TestCase):
+    """marks|check --name read videos/<name>/plan.json and sfx.json; explicit flags win."""
+    PLAN = [{"s": 0.0, "e": 4.0, "ev": [[0.5, 2.0, "Oi."]]}, {"s": 6.0, "e": 9.0, "ev": [[0.2, 1.5, "Fim."]]}]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.dir = os.path.join(self.tmp.name, "clip"); os.mkdir(self.dir)
+        self.write("plan.json", self.PLAN)
+        p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
+
+    def write(self, name, data):
+        with open(os.path.join(self.dir, name), "w") as f: json.dump(data, f)
+
+    def main(self, argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try: sfx.main(argv)
+            except SystemExit: pass
+        return out.getvalue()
+
+    def test_marks_name_prints_the_marks_of_the_folders_plan(self):
+        self.assertEqual(self.main(["marks", "--name", "clip"]),
+                         self.main(["marks", "--plan", os.path.join(self.dir, "plan.json")]))
+        self.assertIn("segment 01     4.00s -    7.00s", self.main(["marks", "--name", "clip"]))
+
+    def test_check_name_checks_sfx_json_against_the_plan(self):
+        self.write("sfx.json", [{"t": 2.0, "sound": "click"}, {"t": 8.0, "sound": "click"}])  # the video is 7 s
+        out = self.main(["check", "--name", "clip"])
+        self.assertIn("#1: t=8.0 outside the video", out)
+
+    def test_check_explicit_sfx_wins(self):
+        self.write("sfx.json", [{"t": 8.0, "sound": "click"}])
+        other = os.path.join(self.tmp.name, "other.json")
+        with open(other, "w") as f: json.dump([{"t": 2.0, "sound": "click"}], f)
+        self.assertEqual(self.main(["check", "--name", "clip", "--sfx", other]), "ok: 1 effects\n")
+
+    def test_a_missing_file_is_a_clean_error_naming_it(self):
+        for argv, msg in ((["check", "--name", "clip"], "sfx.json not found"),
+                          (["marks", "--name", "nothing"], "plan.json not found: run cuts.py --name nothing")):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit) as e:
+                sfx.main(argv)
+            self.assertIn(msg, str(e.exception.code))
+
+    def test_check_name_without_a_plan_refuses(self):
+        os.remove(os.path.join(self.dir, "plan.json")); self.write("sfx.json", [{"t": 8.0, "sound": "click"}])
+        with self.assertRaises(SystemExit) as e:
+            sfx.main(["check", "--name", "clip"])
+        self.assertIn("plan.json not found: run cuts.py --name clip", str(e.exception.code))
+
+    def test_check_without_name_or_plan_runs_the_basic_check(self):
+        self.write("sfx.json", [{"t": 8.0, "sound": "click"}])
+        self.assertEqual(self.main(["check", "--sfx", os.path.join(self.dir, "sfx.json")]), "ok: 1 effects\n")
+
+    def test_without_name_the_flags_are_still_required(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            sfx.main(["check"])
+        self.assertIn("--sfx or --name is required", err.getvalue())
 
 
 if __name__ == "__main__":

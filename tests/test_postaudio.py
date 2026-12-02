@@ -5,7 +5,7 @@
 import contextlib, io, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import postaudio as pa, preset
+from vtk import postaudio as pa, preset, video
 
 STDERR = """[Parsed_loudnorm_3 @ 0x1] \n{
 \t"input_i" : "-26.49",
@@ -147,6 +147,54 @@ class Integration(unittest.TestCase):
                                            capture_output=True, text=True, check=True).stdout
             self.assertEqual(md5(inp), md5(out))
             self.assertEqual(sorted(os.listdir(d)), ["final.mov", "final.mp4"])  # no leftover .tmp
+
+
+class Name(unittest.TestCase):
+    """--name: in = render/final.mov, out = final.mp4, the video's preset, sfx.json when it exists."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.dir = os.path.join(self.tmp.name, "clip"); os.makedirs(os.path.join(self.dir, "render"))
+        open(os.path.join(self.dir, "render", "final.mov"), "w").close()
+        p = unittest.mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
+
+    def main(self, argv):
+        calls = []
+        with unittest.mock.patch.object(pa, "run", lambda *a: calls.append(a)):
+            pa.main(argv)
+        return calls[0]
+
+    def sfx(self, cues):
+        with open(os.path.join(self.dir, "sfx.json"), "w") as f: f.write(cues)
+
+    def test_name_fills_in_out_and_the_preset_and_no_sfx_json_means_no_cues(self):
+        inp, out, audio, cues = self.main(["--name", "clip"])
+        self.assertEqual((inp, out), (os.path.join(self.dir, "render", "final.mov"), os.path.join(self.dir, "final.mp4")))
+        self.assertEqual(audio, A)
+        self.assertEqual(list(cues), [])
+
+    def test_name_mixes_sfx_json_when_it_exists(self):
+        self.sfx('[{"t": 1.0, "sound": "click"}]')
+        self.assertEqual(self.main(["--name", "clip"])[3], [{"t": 1.0, "sound": "click"}])
+
+    def test_no_sfx_skips_an_existing_sfx_json(self):
+        self.sfx('[{"t": 1.0, "sound": "click"}]')
+        self.assertEqual(list(self.main(["--name", "clip", "--no-sfx"])[3]), [])
+
+    def test_explicit_flags_win(self):
+        other = os.path.join(self.tmp.name, "x.mov"); open(other, "w").close()
+        inp, out, _, _ = self.main(["--name", "clip", "--in", other, "--out", "o.mp4"])
+        self.assertEqual((inp, out), (other, "o.mp4"))
+
+    def test_a_missing_sfx_file_is_a_clean_error(self):
+        with self.assertRaises(SystemExit) as e:
+            self.main(["--name", "clip", "--sfx", os.path.join(self.tmp.name, "nope.json")])
+        self.assertIn("nope.json not found", str(e.exception.code))
+
+    def test_without_name_the_flags_are_still_required(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            pa.main(["--preset", "presets/tiktok-vertical.json", "--out", "o.mp4"])
+        self.assertIn("--in or --name is required", err.getvalue())
 
 
 if __name__ == "__main__":

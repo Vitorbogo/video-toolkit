@@ -28,6 +28,22 @@ class Paths(unittest.TestCase):
         v = video.Video(d + os.sep)
         self.assertEqual((v.name, v.dir), ("clip", d))
 
+    def test_preset_path_is_the_folders_preset_else_the_base(self):
+        v = video.Video("clip"); os.makedirs(v.dir)
+        self.assertEqual(v.preset_path(), video.BASE_PRESET)
+        open(v.path("preset.json"), "w").close()
+        self.assertEqual(v.preset_path(), v.path("preset.json"))
+
+    def test_load_names_a_missing_or_invalid_file(self):
+        v = video.Video("clip"); os.makedirs(v.dir)
+        with self.assertRaises(SystemExit) as e: video.load_plan(v.path("plan.json"), v)
+        self.assertEqual(str(e.exception.code), v.path("plan.json") + " not found: run cuts.py --name clip")
+        with self.assertRaises(SystemExit) as e: video.load_plan(v.path("other.json"), v)  # not the folder's own plan
+        self.assertEqual(str(e.exception.code), v.path("other.json") + " not found")
+        with open(v.path("plan.json"), "w") as f: f.write("[{")
+        with self.assertRaises(SystemExit) as e: video.load(v.path("plan.json"))
+        self.assertIn("is not valid JSON", str(e.exception.code))
+
     def test_bad_names_are_rejected(self):
         for bad in ("", ".", "..", "../x", "a/b", "a\\b", "/"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

@@ -47,7 +47,7 @@ is fine. A `rejected` style or variant is never proposed.
 ## Steps
 
 1. **Proposal** (together with the cuts review, step 4 of `edit-video`). Run
-   `python3 src/vtk/sfx.py marks --plan videos/<name>/plan.json` to get the times in the final video. Write:
+   `python3 src/vtk/sfx.py marks --name <name>` to get the times in the final video. Write:
    - **Style + variant + a one-line reason** tied to what the video says (e.g. "`whiteboard` `white`: he explains a
      three-step process, drawn one box at a time").
    - The list: spoken sentence (with its time), what appears, how it comes in. Text, numbers and values on screen are
@@ -73,7 +73,7 @@ is fine. A `rejected` style or variant is never proposed.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video).
-6. **Assemble.** `render.py ... --panel videos/<name>/illustration.mp4` (preview and final). Camera-only video: the
+6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
    video preset measures `camera_crop` around the face. `slide_crop` is not used with `--panel`, but must fit in
    the frame. 👀 The preview goes to review as always.
 
