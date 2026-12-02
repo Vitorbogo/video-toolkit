@@ -41,6 +41,11 @@ class Check(unittest.TestCase):
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("apart", errors[0])
 
+    def test_with_the_timeline_the_duration_is_the_plans(self):
+        plan = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": []}]  # 8 s video
+        self.assertEqual(sfx.check([{"t": 8.5, "sound": "click"}], tl=T(plan)), ["#0: t=8.5 outside the video"])
+        self.assertEqual(sfx.check([{"t": 7.9, "sound": "click"}], tl=T(plan)), [])
+
     def test_effects_too_close(self):
         errors = sfx.check([{"t": 1.0, "sound": "click"}, {"t": 3.0, "sound": "pop-blip"}])
         self.assertTrue(any("less than" in e for e in errors))

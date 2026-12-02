@@ -11,7 +11,8 @@
 sfx.json: [{"t": 11.0, "sound": "whoosh-short"}, {"t": 7.5, "sound": "pop-blip", "vol": 0.25}, ...]
   t   = moment in the FINAL video (after the cuts) where the effect "hits". The sound starts a little earlier
         (each sound's "hit" is in CATALOG), so the whoosh passes exactly on the cut.
-  vol = optional, CATALOG default. Mixing is done by postaudio.py --sfx, before loudnorm.
+  vol = optional, CATALOG default. Mixing is done by postaudio.py --sfx, before loudnorm, which checks the list
+        against plan.json again (`check` with the plan's Timeline at plan_fps, the same verdict as `sfx.py check`).
 Usage rules (where each sound goes): .claude/skills/sound-effects/SKILL.md.
 """
 import argparse, os, sys, wave
