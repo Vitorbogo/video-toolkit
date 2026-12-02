@@ -364,10 +364,6 @@ def resolve_lang(edit, transcript):
     except ValueError as e: sys.exit(f"cuts: {e}")
 
 
-def read_json(p):
-    with open(p, encoding="utf-8") as f: return json.load(f)
-
-
 def write_text(p, txt):
     with open(p, "w", encoding="utf-8") as f: f.write(txt)
 
@@ -452,8 +448,7 @@ def main():
     ap.add_argument("--no-scenes", action="store_true", help="ignore slide changes when placing cuts")
     ap.add_argument("--force", action="store_true", help="rebuild an existing plan.json (the previous one goes to plan.json.bak)")
     a = ap.parse_args()
-    try: v = workspace.Video(a.name).ensure()
-    except ValueError as e: ap.error(f"--name {e}")
+    v = workspace.named(ap, a.name)
     pp = v.path(workspace.PLAN)
     if os.path.exists(pp) and not a.force: sys.exit(f"ERROR: {os.path.relpath(pp, ROOT)} already exists (reviewed captions?). Use --force to overwrite.")
     ep = a.edit or v.path(workspace.EDIT)
@@ -464,6 +459,7 @@ def main():
     why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or v.path(workspace.TRANSCRIPT), ROOT))
     if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))
     words = transcript["words"]
+    v.ensure()  # after the readers: a mistyped --name exits listing the existing folders, creating none
     lang, why = resolve_lang(edit, transcript)
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()

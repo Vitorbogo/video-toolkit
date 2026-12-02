@@ -113,6 +113,15 @@ class Readers(unittest.TestCase):
         self.write(v, "edit.json", json.dumps({"lang": "en"}))
         self.assertEqual(video.Video("clip").lang(), ("en", "edit.json"))
 
+    def test_a_missing_folder_under_the_repo_is_shown_from_the_repo(self):
+        with mock.patch.object(video, "VIDEOS", os.path.join(video.ROOT, "videos")):
+            with self.assertRaises(SystemExit) as e: video.Video("no-such-video-xyz").edit()
+        self.assertTrue(str(e.exception.code).startswith("videos/no-such-video-xyz/ doesn't exist (existing: "))
+
+    def test_preset_is_cached(self):
+        v = video.Video("clip").ensure()
+        self.assertIs(v.preset(), v.preset())
+
     def test_ensure_creates_the_folder(self):
         v = video.Video("new").ensure()
         self.assertTrue(os.path.isdir(v.dir))

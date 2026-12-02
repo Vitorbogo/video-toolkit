@@ -51,7 +51,7 @@ class Video:
         return os.path.join(self.dir, *parts)
 
     def ensure(self):
-        """Creates the folder (writers only: transcribe_words, cuts, face). Returns the Video."""
+        """Creates the folder (writers only: transcribe_words, cuts). Returns the Video."""
         os.makedirs(self.dir, exist_ok=True)
         return self
 
@@ -62,7 +62,8 @@ class Video:
                 parent = os.path.dirname(self.dir)
                 names = sorted(n for n in os.listdir(parent) if os.path.isdir(os.path.join(parent, n))) \
                     if os.path.isdir(parent) else []
-                raise SystemExit(f"{self.dir}/ doesn't exist (existing: {', '.join(names) or 'none'})")
+                shown = os.path.relpath(self.dir, ROOT) if self.dir.startswith(ROOT + os.sep) else self.dir
+                raise SystemExit(f"{shown}/ doesn't exist (existing: {', '.join(names) or 'none'})")
             p = self.path(file)
             self._cache[file] = {} if optional and not os.path.exists(p) else load(p, fix)
         return self._cache[file]
@@ -85,8 +86,10 @@ class Video:
         return p if os.path.exists(p) else BASE_PRESET
 
     def preset(self):
-        """The preset preset_path() names, with its "base" inheritance (src/vtk/preset.py)."""
-        return preset_mod.load(self.preset_path())
+        """The preset preset_path() names, with its "base" inheritance (src/vtk/preset.py). Cached."""
+        if "preset" not in self._cache:
+            self._cache["preset"] = preset_mod.load(self.preset_path())
+        return self._cache["preset"]
 
     def recording(self):
         """The original recording: transcript.json's "audio" (absolute, written by transcribe_words.py). A CLI's
@@ -119,14 +122,17 @@ def load_plan(path, v=None):
     return load(path, f"run cuts.py --name {v.name}" if v and os.path.abspath(path) == os.path.abspath(v.path(PLAN)) else None)
 
 
+def named(ap, name):
+    """--name as a Video; a bad one is a usage error (ap.error)."""
+    try: return Video(name)
+    except ValueError as e: ap.error(f"--name {e}")
+
+
 def fill(ap, a, defaults):
     """For each {dest: file name} in defaults, a flag left out takes videos/<name>/<file>; a callable file is called
     with the Video and returns the path. Returns the Video, or None without --name. A flag left out without --name,
     or a bad --name, is a usage error (ap.error) that names the flag as typed (--in for dest "inp")."""
-    v = None
-    if a.name is not None:
-        try: v = Video(a.name)
-        except ValueError as e: ap.error(f"--name {e}")
+    v = named(ap, a.name) if a.name is not None else None
     for flag, file in defaults.items():
         if getattr(a, flag) is None:
             if v is None:

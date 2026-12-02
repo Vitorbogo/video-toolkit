@@ -244,8 +244,7 @@ def main():
     ap.add_argument("--noise", type=float, default=-35.0, help="silence level (dB)")
     ap.add_argument("--min-sil", type=float, default=0.4, help="minimum silence between speech runs (s)")
     a = ap.parse_args()
-    try: v = workspace.Video(a.name) if a.name is not None else None
-    except ValueError as e: ap.error(f"--name {e}")
+    v = workspace.named(ap, a.name) if a.name is not None else None
     path = a.video or a.audio
     if not os.path.isfile(path): sys.exit(f"ERROR: {path} does not exist.")
     check_model(a.model_dir)

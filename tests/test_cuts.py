@@ -440,6 +440,16 @@ class Cli(unittest.TestCase):
             self.assertIn("--name", err.getvalue())
             self.assertEqual(os.listdir(d), ["videos"])
 
+    def test_a_mistyped_name_lists_the_existing_folders_and_creates_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            vids = os.path.join(d, "videos"); os.makedirs(os.path.join(vids, "real"))
+            with mock.patch.object(cuts.workspace, "VIDEOS", vids), \
+                    mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "rael"]), \
+                    self.assertRaises(SystemExit) as e:
+                cuts.main()
+            self.assertIn("rael/ doesn't exist (existing: real)", str(e.exception.code))
+            self.assertEqual(os.listdir(vids), ["real"])
+
     def test_transcript_from_before_the_clock_is_refused(self):
         # words in the audio's own samples, the audio 0.2 s after the picture: an in-memory shift would put
         # edit-plan.md on another clock than edit.json (a time copied from one to the other moves twice)
