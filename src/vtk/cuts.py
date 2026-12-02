@@ -22,8 +22,8 @@ once (otherwise edit-plan.md and edit.json would read different clocks). The con
 off the transcript or the audio (cut, keep, trim, jcut, lcut, pause, intro, outro); zoom, blur and chapters were read
 off the picture and stay.
 
-edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,
-replace, extra_fillers...) and ours (trim, zoom, blur, lang):
+edit.json (optional; times in seconds in the original recording). Every key is in EDIT_KEYS below; the engine's
+(cut, keep, fillers, style...: src/vtk/engine.py) and ours (trim, zoom, blur, lang...):
   "cut":  [[a, b, "note"]]  removes the whole words inside the range (warning if it catches none)
   "keep": [[a, b, "note"]]  keeps the words in the range (wins over the automatic cuts; note optional)
   "replace": {"chat GPT": "ChatGPT"}  applied to each caption's text (keys may have more than one word or end in
@@ -35,6 +35,16 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "lang": "en"              spoken language, when detection gets it wrong or can't tell
   "soft_retake_cues": ["refazendo"]  a retake cue the preset lacks (cuts only when the restart is confirmed;
                             "retake_cues" cut even without one). See engine.cue_retakes
+  "retake_cues": ["de novo do zero"]  a cue that only ever means "start over": with no restart found, the cue's own
+                            sentence still goes. Added to the preset's, like "soft_retake_cues"
+  "fillers": ["tipo"]       words always cut as fillers, added to the preset's (presets/fillers-<lang>.json)
+  "extra_fillers": ["sabe"] phrases cut as fillers only when more than one word or next to a comma; added to the
+                            preset's
+  "style": "tight"          the engine's pause limits and auto-zoom punch-in: "youtube" (default), "tight" or
+                            "podcast" (engine.PRESETS)
+  "pauses": {"max": 0.4}    "max": a pause longer than this (s) shrinks to a beat; overrides the style's
+  "stutters": false         turns off that automatic cut (repeated words); default on. So do "retakes": false
+                            (restarted sentences) and "voiced_gaps": false (a pause under "max" with sound in it)
   "intro": 6.2              the video opens at this time, raw (an opening without speech the engine would drop,
                             e.g. the author sitting down); only moves the first piece's start earlier
   "outro": 65.6             the video ends at this time, raw (speech the transcript missed, a closing beat);
@@ -98,6 +108,12 @@ MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
 MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
 MAX_ZOOM = 1.2
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
+# edit.json's keys (CODING_STANDARDS rule 3): each one is in this docstring and in the edit-video skill, and nothing
+# here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
+PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
+EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
+             *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
+PAUSES_KEYS = ("max",)  # inside "pauses"
 
 
 def fr(t, fps, how=round):
@@ -220,7 +236,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
-                       for k in ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")},
+                       for k in PRESET_LISTS},
             "short_words": lang_preset["short_words"]}
     for it in spec.get("cut", []):
         if not any(inside(w, float(it[0]), float(it[1])) for w in words):

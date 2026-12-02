@@ -1,9 +1,8 @@
 # Coding standards
 
 Read by the **reviewer** of a change, not the implementer. It holds only judgement calls a reviewer has to make
-by reading the diff; anything a script or test can check gets that check instead of a rule here (one exception
-for now: rule 3's presence check, until #35). Terms (preference, craft rule, default, author profile):
-`GLOSSARY.md`.
+by reading the diff; anything a script or test can check gets that check instead of a rule here. Terms
+(preference, craft rule, default, author profile): `GLOSSARY.md`.
 
 Each rule has a **Look for**: what to check in a diff.
 
@@ -56,6 +55,7 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 - the `edit-video` skill (`.claude/skills/edit-video/SKILL.md`): the step or gotcha that says when to use it (step
   4's key list only names it).
 
-**Look for:** that the skill says *when* to use the key, not only that it exists. Until #35 adds a test, also
-check by hand that a new key read in `cuts.py` (through `edit` or the merged `spec`: `spec.get("cut"`,
-`spec["intro"]`, `"outro" in spec`) has a line in both files.
+**Look for:** that the skill says *when* to use the key, not only that it exists. That the key has a line in both
+files is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key missing from
+`cuts.EDIT_KEYS`, or when a key there is missing from either file. A key read some other way than `spec.get("k"`,
+`spec["k"]` or `"k" in spec` (or `edit.`) escapes it: add it to `EDIT_KEYS` by hand.
