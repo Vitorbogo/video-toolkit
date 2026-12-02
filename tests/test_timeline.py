@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vtk import render, sfx
-from vtk.timeline import Clip, Timeline, TimelineError, excerpt, snap
+from vtk.timeline import Clip, Timeline, TimelineError, blur_boxes, excerpt, snap
 from timeline_fixtures import PLANS, many, plan, two
 
 FPS = 30
@@ -169,6 +169,41 @@ class Blur(unittest.TestCase):
              {"s": 2.5, "e": 4.0, "ev": [], "blur": [[-1.5, 0.0] + box]}]
         self.assertEqual(Timeline(p, FPS).blur_in(0.0, 2.0), [[1.0, 2.0] + box])
 
+    def test_recording_time_blur_on_any_piece(self):
+        box = [0, 0, 10, 10]
+        p = two(); p[1]["blur_rec"] = [[1.5, 3.5] + box]  # on B, over A's footage, the removed gap and B's start
+        tl = Timeline(p, FPS)
+        self.assertEqual(tl.blur_in(0.0, 2.0), [[1.5, 2.0] + box])
+        self.assertEqual(tl.blur_in(3.0, 3.0), [[0.0, 0.5] + box])
+
+    def test_an_old_plan_reads_the_same_as_its_recording_time_copy(self):
+        for name in PLANS:
+            old = plan(name)
+            new = [{**{k: v for k, v in c.items() if k != "blur"},
+                    **({"blur_rec": [[round(c["s"] + b[0], 6), round(c["s"] + b[1], 6)] + b[2:] for b in c["blur"]]}
+                       if c.get("blur") else {})} for c in old]
+            with self.subTest(name):
+                self.assertEqual(blur_boxes(old), blur_boxes(new))
+                a, b = Timeline(old, FPS), Timeline(new, FPS)
+                for c in a.clips():
+                    for src in (c.cam_src, c.sl_src):
+                        self.assertEqual(a.blur_in(src, c.n / FPS), b.blur_in(src, c.n / FPS), c)
+
+    def test_a_split_edit_added_after_cut_time_finds_the_whole_box(self):
+        # the box 2.2-2.8 s sits in the removed gap (A ends at 2, B starts at 3): no picture showed it at cut time,
+        # and cuts keeps it whole on B. A 0.5 s J-cut added later (a variant) runs A's picture on to 2.5 s: 2.2-2.5
+        # is blurred, in the full render and in an excerpt
+        box = [0, 0, 10, 10]
+        p = two(); p[1]["blur_rec"] = [[2.2, 2.8] + box]
+        self.assertEqual(Timeline(p, FPS).picture_extent(0), (0.0, 2.0))
+        p[1]["j"] = [0.5, "both"]
+        full = Timeline(p, FPS)
+        self.assertEqual(full.picture_extent(0), (0.0, 2.5))
+        tail = next(c for c in full.clips() if c.cam == 0)
+        self.assertEqual(full.blur_in(tail.cam_src, tail.n / FPS), [[2.2, 2.5] + box])
+        ex = Timeline(excerpt(p, 0.0, 6.0, FPS), FPS)
+        self.assertEqual(ex.blur_in(tail.cam_src, tail.n / FPS), full.blur_in(tail.cam_src, tail.n / FPS))
+
 
 V_PLAN = [{"s": 0.0, "e": 5.0, "ev": [[0.5, 2.0, "Primeira."], [3.0, 4.8, "Segunda ideia."]],
            "wt": [[0.5, 1.0], [3.0, 3.6]], "blur": [[1.0, 4.5, 0, 0, 10, 10]]},
@@ -182,7 +217,7 @@ class Excerpt(unittest.TestCase):
         self.assertEqual((A["s"], A["e"], A["_i"]), (2.0, 5.0, 0))
         self.assertEqual(A["ev"], [[1.0, 2.8, "Segunda ideia."]])  # "Primeira." ends where the range starts
         self.assertEqual(A["wt"], [[1.0, 1.6]])
-        self.assertEqual(A["blur"], [[0.0, 2.5, 0, 0, 10, 10]])
+        self.assertEqual(A["blur_rec"], [[1.0, 4.5, 0, 0, 10, 10]])  # recording time: not rebased, not clipped
         self.assertEqual((B["s"], B["e"], B["_i"]), (6.0, 9.0, 1))
         self.assertEqual(B["ev"], [[0.4, 2.0, "Agora outra."]])
         self.assertEqual(B["j"], [0.6, "both"])  # the plan as it is: the variant decides
@@ -202,7 +237,8 @@ class Excerpt(unittest.TestCase):
         self.assertEqual(B["ev"], [[0.0, 1.0, "Agora outra."], [3.0, 4.9, "Fim."]])
 
     def test_blur_outside_the_range_is_dropped(self):
-        self.assertNotIn("blur", excerpt(V_PLAN, 0.0, 0.9, FPS)[0])
+        A = excerpt(V_PLAN, 0.0, 0.9, FPS)[0]
+        self.assertNotIn("blur", A); self.assertNotIn("blur_rec", A)
 
     def test_nothing_in_the_range_is_an_error(self):
         with self.assertRaises(TimelineError):

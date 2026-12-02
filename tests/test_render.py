@@ -39,6 +39,9 @@ class CheckPlan(unittest.TestCase):
             render.check_plan([dict(SEG, blur=[[0.5, 0.2, 0, 0, 10, 10]])], 30)
         with self.assertRaises(render.RenderError):
             render.check_plan([dict(SEG, blur=[[0, 1, 0, 0, 10]])], 30)
+        with self.assertRaises(render.RenderError) as e:
+            render.check_plan([dict(SEG, blur_rec=[[3.0, 2.0, 0, 0, 10, 10]])], 30)
+        self.assertIn("blur_rec", str(e.exception))
 
 
 class Crops(unittest.TestCase):
@@ -61,6 +64,9 @@ class Crops(unittest.TestCase):
         errs = render.check_source(self.S, (320, 240), [dict(SEG, blur=[[0, 1, 300, 10, 40, 10]])])
         self.assertEqual(len(errs), 1)
         self.assertIn("blur", errs[0])
+        errs = render.check_source(self.S, (320, 240), [dict(SEG, blur_rec=[[0, 1, 300, 10, 40, 10]])])
+        self.assertEqual(len(errs), 1)
+        self.assertIn("blur_rec", errs[0])
 
     def test_base_preset_has_resolution(self):
         self.assertEqual((P["source"]["w"], P["source"]["h"]), (2518, 1726))
@@ -245,6 +251,14 @@ class SlideFromAnotherMoment(Rendered):
         self.assertLess(detail(final, 0.9, SLIDE), BLURRED)
         self.assertGreater(detail(final, 0.9, CAMERA), SHARP)
         self.assertGreater(detail(final, 1.2, SLIDE), SHARP)  # B's own slide, no blur
+
+
+@media.skip_without_ffmpeg
+class RecordingTimeBlur(SlideFromAnotherMoment):
+    # the same render with the box in recording time ("blur_rec", issue #32), carried by B: 0.3-1.5 s of the
+    # recording, A's own footage and the 1.0-1.4 s the slide-only J-cut borrows
+    PLAN = [{"s": 0.3, "e": 1.0, "ev": []},
+            {"s": 2.0, "e": 2.7, "ev": [], "j": [0.4, "slide"], "blur_rec": [[0.3, 1.5, 0, 0, 160, 240]]}]
 
 
 @media.skip_without_ffmpeg

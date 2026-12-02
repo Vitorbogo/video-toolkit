@@ -238,7 +238,9 @@ class Decide(unittest.TestCase):
         plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "blur": [[2.3, 2.6, 0, 0, 10, 10]]}, 6.5, lang="pt",
                                  mouth=CLOSED)
         invariants(self, plan)
-        self.assertTrue(plan[0].get("blur"), plan[0])  # 2.3-2.6 is after piece 0's end, inside its borrowed footage
+        a, z = timeline.Timeline(plan, 30).picture_extent(0)  # 2.3-2.6 is after piece 0's end, in its borrowed footage
+        self.assertLess(2.3, z)
+        self.assertTrue(timeline.Timeline(plan, 30).blur_in(a, z - a), plan)
 
 
 def lplan(j=None):
@@ -386,7 +388,10 @@ class LCutDecide(unittest.TestCase):
         plan, _, _ = cuts.decide(self.WS, {"lcut": [[2.5]], "blur": [[2.0, 6.0, 0, 0, 10, 10]]}, 6.5, lang="pt",
                                  mouth=self.MOUTH)
         invariants(self, plan)
-        self.assertAlmostEqual(plan[1]["blur"][0][0], plan[1]["j"][0], delta=1e-3)  # starts with the borrowed footage
+        tl = timeline.Timeline(plan, 30)
+        a, _ = tl.picture_extent(1)  # B's picture starts with the borrowed footage, before its own start
+        self.assertLess(a, plan[1]["s"])
+        self.assertEqual(tl.blur_in(a, 0.1), [[0.0, 0.1, 0, 0, 10, 10]])
 
 
 class Marks(unittest.TestCase):

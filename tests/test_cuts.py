@@ -21,7 +21,7 @@ def text_of(plan):
 
 def invariants(tc, plan, fps=30.0):
     """What render.py expects from any plan.json: increasing pieces, no overlap, on the frame, at least 0.4 s long,
-    and captions inside the piece, blurs inside the footage its picture shows."""
+    and captions inside the piece, blur in recording time ("blur_rec", never the old piece-relative "blur")."""
     tc.assertTrue(plan, "empty plan")
     tl = timeline.Timeline(plan, fps)
     for k, c in enumerate(plan):
@@ -35,9 +35,9 @@ def invariants(tc, plan, fps=30.0):
         for x0, x1, t in c["ev"]:
             tc.assertTrue(0 <= x0 < x1 <= d + 1e-6, (x0, x1, t, d))
         tc.assertLessEqual(c.get("z", 1), 1.2)
-        a, z = tl.picture_extent(k)  # the footage its picture shows, borrowed footage included
-        for b in c.get("blur", []):
-            tc.assertTrue(a - c["s"] - 1e-6 <= b[0] < b[1] <= z - c["s"] + 1e-6 and len(b) == 6, (b, (a, z)))
+        tc.assertNotIn("blur", c)
+        for b in c.get("blur_rec", []):
+            tc.assertTrue(b[0] < b[1] and len(b) == 6, b)
 
 
 def decide(tc, ws, edit=None, lang="pt", **kw):
@@ -223,13 +223,22 @@ class Decide(unittest.TestCase):
         plan, _, _ = decide(self, ws, {"zoom": [[4.3, 1]]}, total=10.0, zoom=1.1)
         self.assertEqual([c.get("z", 1) for c in plan], [1, 1, 1])
 
-    def test_blur_becomes_relative_blur_on_each_piece(self):
+    def test_blur_stays_in_recording_time_on_one_piece(self):
         ws = words(phrase("Primeira frase.", 0.0) + phrase("Segunda frase.", 4.0) + phrase("Terceira frase.", 8.0))
         plan, _, _ = decide(self, ws, {"blur": [[0.5, 4.3, 10, 20, 300, 400, "sidebar"]]}, total=10.0)
         a, b, c = plan
-        self.assertEqual(a["blur"], [[round(0.5 - a["s"], 3), round(a["e"] - a["s"], 6), 10, 20, 300, 400]])
-        self.assertEqual(b["blur"], [[0.0, round(4.3 - b["s"], 3), 10, 20, 300, 400]])
-        self.assertNotIn("blur", c)
+        self.assertEqual(a["blur_rec"], [[0.5, 4.3, 10, 20, 300, 400]])  # unclipped, as edit.json has it
+        self.assertNotIn("blur_rec", b); self.assertNotIn("blur_rec", c)
+        tl = timeline.Timeline(plan, 30.0)
+        self.assertEqual(tl.blur_in(b["s"], 1.0), [[0.0, round(4.3 - b["s"], 3), 10, 20, 300, 400]])
+        self.assertEqual(tl.blur_in(c["s"], 1.0), [])
+
+    def test_blur_in_removed_footage_is_kept_for_a_later_split_edit(self):
+        ws = words(phrase("Primeira frase.", 0.0) + phrase("Segunda frase.", 4.0))
+        w = []
+        plan, _, _ = decide(self, ws, {"blur": [[2.5, 2.7, 0, 0, 10, 10]]}, total=6.0, warnings=w)
+        self.assertTrue(any("blur 2.5-2.7" in x for x in w), w)
+        self.assertEqual(sum(len(c.get("blur_rec", [])) for c in plan), 1)
 
     def test_report_adds_up_the_real_ranges(self):
         ws = words(phrase("Bom dia.", 1.0) + [("ééé", 2.0, 2.6)] + phrase("Hoje tem contrato.", 2.9)

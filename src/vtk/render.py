@@ -30,9 +30,10 @@ Illustration (optional, skill illustrations): --panel videos/<name>/illustration
 cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.slide; slide_crop is not used (but is
 still checked). Panel shorter than the video: freezes on the last frame.
 
-Blur (optional): "blur": [[t0, t1, x, y, w, h], ...] in the piece blurs the x/y/w/h box (pixels of the original
-recording) between t0 and t1 (seconds from the piece start, may go past its end or before 0: footage a J-cut or an L-cut borrows), before
-cropping camera and slide.
+Blur (optional): "blur_rec": [[t0, t1, x, y, w, h], ...] in any piece blurs the x/y/w/h box (pixels of the original
+recording) between t0 and t1 (recording time) wherever the picture shows that footage, borrowed by a J-cut or an L-cut
+included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the piece start) still works
+(src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
 crops/boxes inside the frame.
@@ -94,12 +95,17 @@ def zoom_of(c, n):
     return 1.0 if z <= 1.001 else z
 
 
+BLUR_KEYS = ("blur_rec", "blur")  # recording time; an old plan's, relative to the piece (timeline.blur_boxes)
+
+
 def check_plan(plan, fps):
     """Validates the whole plan before rendering -> (Timeline, zoom of each piece). Raises RenderError."""
     for n, c in enumerate(plan):
-        for b in c.get("blur", []):
-            if len(b) != 6 or b[1] <= b[0] or b[4] <= 0 or b[5] <= 0:
-                raise RenderError(f"render: piece {n}, blur {b}: expected [t0, t1, x, y, w, h] with t1 > t0, w and h > 0.")
+        for key in BLUR_KEYS:
+            for b in c.get(key, []):
+                if len(b) != 6 or b[1] <= b[0] or b[4] <= 0 or b[5] <= 0:
+                    raise RenderError(f"render: piece {n}, {key} {b}: expected [t0, t1, x, y, w, h] with t1 > t0, "
+                                      "w and h > 0.")
     try:
         tl = timeline.Timeline(plan, fps)
     except timeline.TimelineError as e:
@@ -115,7 +121,7 @@ def check_source(S, size, plan):
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
     boxes = [("camera_crop", S["camera_crop"]), ("slide_crop", S["slide_crop"])]
     for n, c in enumerate(plan):
-        boxes += [(f"piece {n} blur {b}", [b[4], b[5], b[2], b[3]]) for b in c.get("blur", [])]
+        boxes += [(f"piece {n} {key} {b}", [b[4], b[5], b[2], b[3]]) for key in BLUR_KEYS for b in c.get(key, [])]
     for name, (w, h, x, y) in boxes:
         if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > W or y + h > H:
             errs.append(f"{name} = {w}x{h} at ({x}, {y}) goes outside the {W}x{H} frame.")
