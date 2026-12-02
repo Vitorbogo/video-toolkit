@@ -27,14 +27,13 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   --video and --spec override the files of --name (and work without it).
   --face <face.json> (default: the one next to the spec) for the "auto" values.
 """
-import argparse, functools, glob, json, os, re, subprocess, sys, unicodedata
-from io import BytesIO
+import argparse, functools, glob, json, os, re, sys, unicodedata
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import preset
+from vtk import ff, preset
 from vtk import video as workspace
 
 TEXTS = ("title", "highlight", "kicker", "footer")
@@ -234,15 +233,13 @@ def inside(boxes, W, top, bot, fmt):
 
 def frame(video, t, R):
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", video, "-frames:v", "1",
-                            # the face crop is in pixels of the 1080x1920 final: a smaller preview (--scale 0.5) is upscaled first
-                            "-vf", "scale=1080:1920:flags=lanczos,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]),
-                            "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True)
-    except FileNotFoundError: sys.exit("ffmpeg not found in PATH")
-    if r.returncode or not r.stdout:
-        err = r.stderr.decode("utf-8", "replace").strip()[:300]
-        sys.exit("could not extract the frame at t=%gs from %s: %s" % (t, video, err or "time past the end of the video?"))
-    return Image.open(BytesIO(r.stdout)).convert("RGB")
+        # the face crop is in pixels of the 1080x1920 final: a smaller preview (--scale 0.5) is upscaled first
+        px = ff.grab(video, t, "scale=1080:1920:flags=lanczos,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]),
+                     (R["w"], R["h"]))
+    except ff.FFmpegError as e:
+        sys.exit("could not extract the frame at t=%gs from %s: %s%s" % (
+            t, video, e, " (time past the end of the video?)" if e.no_frame else ""))
+    return Image.frombytes("RGB", (R["w"], R["h"]), px)
 
 
 def tune(im, I):

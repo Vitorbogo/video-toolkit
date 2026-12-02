@@ -7,7 +7,7 @@ turns its decisions into plan.json; nothing here renders.
     plan_spans(words, reason, spec, total, fps, db, floor, blacks, scenes) -> (kept [(start, end)], removed)
     zoom_plan(spans, spec, scenes, blacks) -> punch-in per piece (1 = none)
     audio_energy(src) -> (dB per 10 ms window, noise floor); visual_events(src) -> (black ranges, scene changes)
-    probe(path) -> (w, h, duration, fps); check_tools(); stamp(t) -> "m:ss"
+    check_tools(); stamp(t) -> "m:ss"   (the recording's size and length: ff.probe)
 
 words = [{"w", "start", "end"}] (Parakeet, seconds on the recording's picture timeline: src/vtk/clock.py; cuts.py
 refuses a transcript from before that clock). spec = edit.json merged with the language preset (cuts.decide).
@@ -21,9 +21,9 @@ Keys read here:
   "cut", "keep"      [[a, b, ...]]: whole words inside the range cut / protected from automatic cuts
   "punch_in"         zoom_plan's punch-in (0 = none)
 """
-import array, json, math, re, shutil, subprocess, sys
+import array, math, re, shutil, sys
 
-from vtk import clock
+from vtk import clock, ff
 from vtk.lang import clean
 
 DEFAULT_FILLERS = ["um", "uh", "uhm", "umm", "er", "erm", "ah", "hmm"]
@@ -59,35 +59,10 @@ FADE_CAP = 0.6         # s: the voice runs on past the transcriber's end at most
 #                        the word then ends at its first dip, or at Parakeet's end + 30 ms (voice_ends())
 
 
-def run(cmd, **kw):
-    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
-    if r.returncode != 0:
-        sys.exit("ffmpeg failed:\n" + r.stderr[-1500:])
-    return r
-
-
 def check_tools():
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         sys.exit("ffmpeg is not installed. Mac: brew install ffmpeg. Windows: winget install ffmpeg. "
                  "Linux: sudo apt install ffmpeg.")
-
-
-def probe(path):
-    out = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height,r_frame_rate:stream_tags=rotate:format=duration",
-                          "-of", "json", path]).stdout)
-    st = out["streams"][0]
-    w, h = st["width"], st["height"]
-    if str(st.get("tags", {}).get("rotate", "0")) in ("90", "270"):
-        w, h = h, w
-    num, _, den = st.get("r_frame_rate", "30/1").partition("/")
-    try:
-        fps = float(num) / float(den or 1)
-    except (ValueError, ZeroDivisionError):
-        fps = 30.0
-    if not 23.5 <= fps <= 60.5:
-        fps = 30.0
-    return w, h, float(out["format"]["duration"]), fps
 
 
 def stamp(t):
@@ -101,12 +76,14 @@ def stamp(t):
 
 def audio_energy(src):
     """Loudness of every 10 ms of audio, in dB, plus the room's noise floor."""
-    p = subprocess.run(["ffmpeg", "-v", "error", "-i", src, "-vn", "-af", clock.ALIGN, "-ac", "1", "-ar", str(SR),
-                        "-f", "s16le", "-"], capture_output=True)
-    if p.returncode != 0 or not p.stdout:
+    try:
+        raw = ff.pcm(src, SR, af=clock.ALIGN)
+    except ff.FFmpegError:
+        raw = b""
+    if not raw:
         return [], -60.0
     a = array.array("h")
-    a.frombytes(p.stdout[: len(p.stdout) // 2 * 2])
+    a.frombytes(raw[: len(raw) // 2 * 2])
     n = int(SR * WIN)
     db = []
     import operator
@@ -122,12 +99,14 @@ def visual_events(src):
     """Black frames and shot changes (both found by filters in every ffmpeg build)."""
     # skipping the loop filter and non-reference frames roughly triples decode speed; cut points
     # are snapped to whole frames afterwards anyway
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-an", "-skip_loop_filter:v", "all",
-                        "-skip_frame:v", "noref", "-i", src, "-vf",
-                        "scale=160:-2,blackdetect=d=0.08:pix_th=0.10:pic_th=0.90,select='gt(scene\\,0.3)',showinfo",
-                        "-f", "null", "-"], capture_output=True, text=True)
-    blacks = [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", r.stderr)]
-    scenes = [float(t) for t in re.findall(r"pts_time:([\d.]+)", r.stderr)]
+    try:
+        err = ff.run(["-an", "-skip_loop_filter:v", "all", "-skip_frame:v", "noref", "-i", src, "-vf",
+                      "scale=160:-2,blackdetect=d=0.08:pix_th=0.10:pic_th=0.90,select='gt(scene\\,0.3)',showinfo",
+                      "-f", "null", "-"], loglevel="info").stderr
+    except ff.FFmpegError as e:
+        err = e.stderr  # what was read before it failed still counts
+    blacks = [(float(a), float(b)) for a, b in re.findall(r"black_start:([\d.]+) black_end:([\d.]+)", err)]
+    scenes = [float(t) for t in re.findall(r"pts_time:([\d.]+)", err)]
     return blacks, scenes
 
 

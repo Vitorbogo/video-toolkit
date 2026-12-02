@@ -11,9 +11,10 @@ WARNINGS go at the top of publish.md.
 
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
-import argparse, json, os, re, shutil, subprocess, sys, unicodedata
+import argparse, json, os, re, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from vtk import ff
 from vtk import lang as lng
 from vtk import video as workspace
 
@@ -75,17 +76,13 @@ def tags_total(tags):
 
 
 def duration(video):
-    """Duration in seconds (1 decimal) via ffprobe. Raises ValueError with a readable message."""
+    """Duration in seconds (1 decimal) via ff.probe. Raises ValueError with a readable message."""
     if not os.path.isfile(video):
         raise ValueError(f"video not found: {video}")
-    if not shutil.which("ffprobe"):
-        raise ValueError("ffprobe not found in PATH (it comes with ffmpeg); without it the duration cannot be checked")
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video],
-                       capture_output=True, text=True)
     try:
-        return round(float(r.stdout.strip()), 1)
-    except ValueError:
-        raise ValueError(f"could not read the duration of {video} (ffprobe: {r.stderr.strip()[:200] or 'no output'})")
+        return round(ff.probe(video).duration, 1)
+    except ff.FFmpegError as e:
+        raise ValueError(f"could not read the duration of {video}: {e}")
 
 
 def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):

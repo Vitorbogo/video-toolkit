@@ -189,8 +189,7 @@ def hesitations(words, reason, spans, fps, jump=None, trims=(), skip=()):
 def jump_meter(video, crop, warnings=None):
     """-> jump(ta, tb): jump_between() for the camera crop's frames at recording times ta and tb (None if a frame
     can't be read). Returns None (not measurable) without MediaPipe or the face model."""
-    import subprocess
-    from vtk import jcut
+    from vtk import ff, jcut
     tools = jcut.face_tools(warnings, "Pauses", "face jumps across a hesitation are not checked (only the "
                                                 "short-piece test runs)")
     if tools is None: return None
@@ -206,12 +205,11 @@ def jump_meter(video, crop, warnings=None):
     def look(t):
         key = round(t, 4)
         if key not in seen:
-            raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.4f}", "-i", video, "-frames:v", "1",
-                                  "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{H}", "-f", "rawvideo",
-                                  "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
-            if len(raw) < W * H * 3:
+            try:
+                raw = ff.grab(video, t, f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{H}", (W, H))
+            except ff.FFmpegError:
                 seen[key] = None; return None
-            img = np.frombuffer(raw[:W * H * 3], np.uint8).reshape(H, W, 3)
+            img = np.frombuffer(raw, np.uint8).reshape(H, W, 3)
             grey = Image.fromarray(img.astype(np.float32).mean(axis=2).astype(np.uint8))
             m = {"thumb": [float(x) for x in np.asarray(grey.resize((64, 36), Image.BILINEAR), np.float32).flat]}
             if not lm: lm.append(vision.FaceLandmarker.create_from_options(opts))

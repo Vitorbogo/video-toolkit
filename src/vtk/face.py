@@ -21,7 +21,7 @@ import argparse, json, math, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import preset
+from vtk import ff, preset
 from vtk import video as workspace
 
 MODEL = os.path.join(ROOT, "models", "face_landmarker.task")
@@ -223,11 +223,11 @@ def contact_sheet(video, R, P, out):
 
 def frame_at(video, R, t):
     import numpy as np
-    cmd = ["ffmpeg", "-v", "error", "-ss", str(t), "-i", video, "-frames:v", "1", "-vf",
-           "scale=1080:1920,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    b = subprocess.run(cmd, capture_output=True).stdout
-    if len(b) < R["w"] * R["h"] * 3: sys.exit("face: could not extract the frame at %gs" % t)
-    yield np.frombuffer(b[:R["w"] * R["h"] * 3], np.uint8).reshape(R["h"], R["w"], 3)
+    try:
+        b = ff.grab(video, t, "scale=1080:1920,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]), (R["w"], R["h"]))
+    except ff.FFmpegError as e:
+        sys.exit("face: could not extract the frame at %gs: %s" % (t, e))
+    yield np.frombuffer(b, np.uint8).reshape(R["h"], R["w"], 3)
 
 
 def main(argv=None):

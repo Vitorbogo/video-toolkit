@@ -8,7 +8,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock, engine, preset, render
+from vtk import clock, engine, ff, preset, render
 from vtk import transcribe_words as T
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
@@ -168,9 +168,8 @@ class LateAudio(unittest.TestCase):
         # piece 1 from 0.0 (before the audio starts: it must not pull the audio early), piece 2 from 0.8
         plan = [{"s": 0.0, "e": 0.5, "ev": []}, {"s": 0.8, "e": 1.2, "ev": []}]
         wav = os.path.join(self.d, "sound.wav")
-        subprocess.run(render.sound_cmd(plan, [15, 12], P, self.video, wav), check=True)
-        x = np.frombuffer(subprocess.run(["ffmpeg", "-v", "error", "-i", wav, "-f", "s16le", "-ac", "1", "-"],
-                                         capture_output=True, check=True).stdout, np.int16) / 32768
+        ff.run(render.sound_cmd(plan, [15, 12], P, self.video, wav))
+        x = np.frombuffer(ff.pcm(wav, render.AR), np.int16) / 32768
         got = onsets(x, render.AR)
         self.assertEqual(len(got), 2, got)
         for g, w in zip(got, (0.3, 0.5 + 0.2)): self.assertAlmostEqual(g, w, delta=0.001)
