@@ -4,7 +4,7 @@
   v = Video("my-video")          # plain name under videos/, or an absolute folder (tests, other disks)
   v.dir, v.name, v.path("covers")
   fill(ap, a, {"video": FINAL})  # --video given wins; else videos/<name>/final.mp4; else usage error
-  fill(ap, a, {"preset": preset}) # a callable default: preset(v) picks the file (here, with a fallback)
+  fill(ap, a, {"preset": preset}) # a callable default: preset(v) picks the file
 
 This is the part of issue #25 that the --name defaults need; #25 adds the readers (edit, transcript, plan, preset,
 lang).
@@ -40,7 +40,7 @@ class Video:
 
 
 def preset(v):
-    """The video's preset: videos/<name>/preset.json if it exists, else the base preset (cuts.py's fallback)."""
+    """The video's preset: videos/<name>/preset.json if it exists, else the base preset (as cuts.py picks it)."""
     p = v.path("preset.json")
     return p if os.path.exists(p) else BASE_PRESET
 

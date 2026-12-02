@@ -15,7 +15,7 @@ Final peak: planned for TP - tp_margin_db (headroom for AAC, which raises the pe
 peak exceeds the target, it redoes it with more headroom. Off target (|I - target| > 0.5 LU or peak > TP):
 exits with an error.
 
-Sound effects (optional): --sfx videos/<name>/sfx.json mixes the effects from sfx/ (src/vtk/sfx.py, skill
+Sound effects (optional): --sfx videos/<name>/sfx.json (taken by --name when it exists) mixes the effects from sfx/ (src/vtk/sfx.py, skill
 sound-effects) into an intermediate PCM file before the chain; the final loudness stays on target. They go through
 the compressor together with the voice (2:1, gentle: doesn't change their sound audibly).
 

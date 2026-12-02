@@ -56,6 +56,8 @@ AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 4  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
 CAPTION_RE = re.compile(r"^c(\d+)-cap[-.]")
+FINAL = {"out": workspace.RENDER, "scale": 1.0, "crf": "20"}  # --name's output folder and quality
+PREVIEW = {"out": "render_prev", "scale": 0.5, "crf": "30"}  # --preview: light, to watch before the final
 
 
 class RenderError(Exception):
@@ -382,10 +384,10 @@ def main(argv=None):
     ap.add_argument("--camera-filter", default=None, help="off|natural (default: the preset's)")
     ap.add_argument("--panel", help="illustration video (skill illustrations), in final video time, in place of the slide")
     a = ap.parse_args(argv)
-    workspace.fill(ap, a, {"preset": workspace.preset, "plan": workspace.PLAN,
-                           "out": workspace.RENDER + ("_prev" if a.preview else "")})
-    if a.scale is None: a.scale = 0.5 if a.preview else 1.0
-    if a.crf is None: a.crf = "30" if a.preview else "20"
+    look = PREVIEW if a.preview else FINAL
+    workspace.fill(ap, a, {"preset": workspace.preset, "plan": workspace.PLAN, "out": look["out"]})
+    for k in ("scale", "crf"):
+        if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     with open(a.plan, encoding="utf-8") as f:
         plan = json.load(f)
