@@ -313,23 +313,21 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
 
 
 def spacing(plan, warnings, *done):
-    """The spacing rule, once every split edit is placed: apply()'s results (`done`, one list per kind) lose the ones
-    closer than MIN_SPACING s of final video to an earlier J/L-cut. The later one goes (its "j" removed, its entry
-    taken out of its list in place, the reason in warnings), whatever its kind: no craft rule ranks two split edits,
-    and the author who wants the later one drops the earlier in edit.json. A split edit already in the plan that
-    none of the lists placed is never removed and counts as kept."""
-    asked = {n for d in done for n, *_ in d}
-    kept = [(join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1]) and n not in asked]
-    for t, n in sorted((join_time(plan, n), n) for n in asked):
-        near = [(x, m) for x, m in kept if abs(t - x) < MIN_SPACING - 1e-6]
-        if not near: kept.append((t, n)); continue
-        x, m = min(near, key=lambda p: abs(t - p[0]))
+    """The spacing rule, once every split edit is placed: walking the plan's J/L-cuts in final-video order, one
+    closer than MIN_SPACING s to the last one kept is skipped (its "j" removed, the reason in warnings), whatever its
+    kind: no craft rule ranks two split edits, so the later one goes and the author who wants it drops the earlier
+    in edit.json. done = apply()'s results, one list per kind -> the same lists without the skipped joins.
+    A split edit skipped here gives back footage the other checks counted as taken: the ones kept may be shorter
+    than the footage now allows, never longer."""
+    last = None  # final-video time and join of the last split edit kept
+    for t, n in [(join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1])]:
+        if last is None or t - last[0] >= MIN_SPACING - 1e-6: last = (t, n); continue
         warnings.append(f"{split_name(plan[n + 1])} at {t:.1f} s of the final video (join {plan[n]['e']:.2f}|"
-                        f"{plan[n + 1]['s']:.2f}) skipped: {abs(t - x):.1f} s from the {split_name(plan[m + 1])} at "
-                        f"{x:.1f} s (at most one J/L-cut every {MIN_SPACING:g} s, or the device shows; to keep it, "
-                        f"drop the other one in edit.json)")
+                        f"{plan[n + 1]['s']:.2f}) skipped: {t - last[0]:.1f} s after the {split_name(plan[last[1] + 1])}"
+                        f" at {last[0]:.1f} s (at most one J/L-cut every {MIN_SPACING:g} s, or the device shows; to "
+                        f"keep it, drop the earlier one in edit.json)")
         del plan[n + 1]["j"]
-        for d in done: d[:] = [it for it in d if it[0] != n]
+    return tuple([it for it in d if transitions.lead(plan[it[0] + 1])] for d in done)
 
 
 def same_join(plan, jitems, litems, warnings):

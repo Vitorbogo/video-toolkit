@@ -212,7 +212,7 @@ class Apply(unittest.TestCase):
         plan, removed = many(6)  # joins at 4, 8, 12, 16, 20 s of final video
         w = []
         done = jcut.apply(plan, [[4.5], [9.5], [24.5]], removed, 30, CLOSED, w)  # 4 s apart, then 12 s after
-        jcut.spacing(plan, w, done)
+        done, = jcut.spacing(plan, w, done)
         self.assertEqual([n for n, *_ in done], [0, 4])  # the later of the close pair is skipped, the third stays
         self.assertNotIn("j", plan[2]); self.assertIn("j", plan[1]); self.assertIn("j", plan[5])
         self.assertTrue(any("J-cut at 8.0 s" in x and "skipped" in x and "J-cut at 4.0 s" in x
@@ -389,8 +389,11 @@ class LCutApply(unittest.TestCase):
         w = []  # J-cuts are applied before L-cuts, yet the later in the video is the one skipped, whatever its kind
         j = jcut.apply(plan, [[9.5]], removed, 30, CLOSED, w)  # join at 8 s of final video
         l = jcut.apply(plan, [[4.5]], removed, 30, CLOSED, w, kind=jcut.LCUT)  # join at 4 s
-        jcut.spacing(plan, w, j, l)
+        j, l = jcut.spacing(plan, w, j, l)
         self.assertEqual((j, [n for n, *_ in l]), ([], [0]))
+        plan[3]["j"] = [0.5, "both"]  # a split edit already in the plan, later in the video: it goes, the L-cut stays
+        self.assertEqual(jcut.spacing(plan, w, l), (l,))
+        self.assertNotIn("j", plan[3]); self.assertIn("j", plan[1])
         self.assertNotIn("j", plan[2]); self.assertLess(plan[1]["j"][0], 0)
         self.assertTrue(any("J-cut at 8.0 s" in x and "skipped" in x and "L-cut at 4.0 s" in x for x in w), w)
 

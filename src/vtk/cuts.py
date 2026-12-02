@@ -322,7 +322,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
     applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
     l_applied = jcut.apply(plan, litems, removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
-    jcut.spacing(plan, warnings, applied, l_applied)  # two split edits too close: the later one is skipped
+    applied, l_applied = jcut.spacing(plan, warnings, applied, l_applied)  # too close: the later one is skipped
     if jcuts is not None:
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
         jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,
