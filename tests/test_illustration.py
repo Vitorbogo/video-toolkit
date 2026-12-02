@@ -1,7 +1,8 @@
 import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import brand, illustration
+from unittest import mock
+from vtk import brand, illustration, video
 
 
 def read(p):
@@ -18,6 +19,7 @@ class Init(unittest.TestCase):
         illustration.run_hf = self.fake_hf
         self.addCleanup(lambda: setattr(illustration, "run_hf", self._orig))
         self.brand = brand.load("/nonexistent.json")
+        p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
 
     def fake_hf(self, args, cwd):
         self.calls.append(args)
@@ -153,23 +155,35 @@ class Init(unittest.TestCase):
         self.assertEqual(os.listdir(self.tmp.name), ["illustration"])
 
     def test_init_bad_name(self):
-        for name in ["", ".", "..", "../x", "a/b", "a\\b", "/abs", os.path.join(self.tmp.name, "x")]:
+        for name in ["", ".", "..", "../x", "a/b", "a\\b", "/"]:
             with self.subTest(name=name):
                 with self.assertRaises(SystemExit) as c:
                     self.init(name)
                 self.assertIn("--name", str(c.exception))
         self.assertEqual(self.calls, [])
 
+    def test_init_accepts_an_absolute_folder(self):
+        d = os.path.join(self.tmp.name, "elsewhere", "clip")
+        self.assertEqual(self.init(d), os.path.join(d, "illustration"))
+
+    def test_icons_add_needs_init_first(self):
+        with self.assertRaises(SystemExit) as c:
+            illustration.main(["icons", "add", "--name", "vid", "camera"])
+        self.assertIn(os.path.join(self.tmp.name, "vid", "illustration"), str(c.exception))
+        with self.assertRaises(SystemExit) as c:
+            illustration.main(["icons", "add", "--name", "../x", "camera"])
+        self.assertIn("--name", str(c.exception))
+
     def test_init_bad_duration(self):
         for d in (0, -3):
             with self.subTest(duration=d):
                 with self.assertRaises(SystemExit) as c:
-                    illustration.init("vid", "cards", "default", d, videos_dir=self.tmp.name)
+                    illustration.init("vid", "cards", "default", d)
                 self.assertIn("--duration", str(c.exception))
         self.assertEqual(self.calls, [])
 
     def init(self, name="vid", **kw):
-        return illustration.init(name, "cards", "default", 12.5, videos_dir=self.tmp.name, **kw)
+        return illustration.init(name, "cards", "default", 12.5, **kw)
 
     def test_init_writes_style_json(self):
         p = self.init()

@@ -26,7 +26,7 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock, ff
+from vtk import clock, ff, video as workspace
 from vtk import lang as lng
 MODEL = os.path.join(ROOT, "models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
 MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
@@ -244,10 +244,12 @@ def main():
     ap.add_argument("--noise", type=float, default=-35.0, help="silence level (dB)")
     ap.add_argument("--min-sil", type=float, default=0.4, help="minimum silence between speech runs (s)")
     a = ap.parse_args()
+    try: v = workspace.Video(a.name) if a.name is not None else None
+    except ValueError as e: ap.error(f"--name {e}")
     path = a.video or a.audio
     if not os.path.isfile(path): sys.exit(f"ERROR: {path} does not exist.")
     check_model(a.model_dir)
-    out = os.path.join(ROOT, "videos", a.name) if a.name else a.out
+    out = v.ensure().dir if v else a.out
     why = old_clock(out)
     if why: sys.exit("ERROR: " + why)
     t0 = time.time(); x = decode(path); dur = len(x) / SR

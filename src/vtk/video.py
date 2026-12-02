@@ -6,17 +6,27 @@
   fill(ap, a, {"video": FINAL})  # --video given wins; else videos/<name>/final.mp4; else usage error
   fill(ap, a, {"preset": Video.preset_path})  # a callable default: called with the Video, picks the file
   load(path), load_plan(path, v)  # JSON file -> content; missing or invalid: an exit naming the file
+  v.ensure()                     # mkdir, for the writers only (transcribe_words, cuts)
 
-This is the part of issue #25 that the --name defaults need; #25 adds the readers (edit, transcript, plan, preset,
-lang).
+Readers, lazy and cached (each file parsed once per Video); a missing folder exits listing the existing ones:
+  v.edit()        edit.json, {} if absent
+  v.transcript()  transcript.json; absent: "run transcribe_words.py --name X"
+  v.plan()        plan.json; absent: "run cuts.py --name X"
+  v.preset()      preset_path()'s preset, with its "base" inheritance
+  v.recording()   the original recording: transcript.json's "audio" (a CLI's --video overrides it)
+  v.lang()        lang.resolve over edit.json and transcript.json (either may be absent): (code, why)
 """
 import json, os
+
+from vtk import lang as lng, preset as preset_mod
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VIDEOS = os.path.join(ROOT, "videos")  # the single seam tests patch
 FINAL = "final.mp4"   # the final video (postaudio.py output), read by face, thumb and publish
 THUMB = "thumb.json"  # the covers spec (thumb.py)
 PLAN = "plan.json"    # the reviewed cuts and captions (cuts.py output)
+EDIT = "edit.json"    # the author's manual cut decisions (cuts.py input)
+TRANSCRIPT = "transcript.json"  # the per-word transcript (transcribe_words.py output)
 SFX = "sfx.json"      # the sound effects (skill sound-effects)
 RENDER = "render"     # render.py's final render folder (render/final.mov goes to postaudio.py)
 BASE_PRESET = os.path.join(ROOT, "presets", "tiktok-vertical.json")
@@ -35,14 +45,63 @@ class Video:
         self.name = os.path.basename(self.dir)
         if not self.name:
             raise ValueError(f"must be a plain folder name (no '/', '\\', '..') or an absolute folder, got '{arg}'")
+        self._cache = {}
 
     def path(self, *parts):
         return os.path.join(self.dir, *parts)
+
+    def ensure(self):
+        """Creates the folder (writers only: transcribe_words, cuts, face). Returns the Video."""
+        os.makedirs(self.dir, exist_ok=True)
+        return self
+
+    def _read(self, file, fix=None, optional=False):
+        """A file of the folder, parsed once and cached. A missing folder exits listing the existing ones."""
+        if file not in self._cache:
+            if not os.path.isdir(self.dir):
+                parent = os.path.dirname(self.dir)
+                names = sorted(n for n in os.listdir(parent) if os.path.isdir(os.path.join(parent, n))) \
+                    if os.path.isdir(parent) else []
+                raise SystemExit(f"{self.dir}/ doesn't exist (existing: {', '.join(names) or 'none'})")
+            p = self.path(file)
+            self._cache[file] = {} if optional and not os.path.exists(p) else load(p, fix)
+        return self._cache[file]
+
+    def edit(self):
+        """edit.json, {} if absent. Invalid: SystemExit naming the file."""
+        return self._read(EDIT, optional=True)
+
+    def transcript(self):
+        """transcript.json; absent: SystemExit saying to run transcribe_words.py."""
+        return self._read(TRANSCRIPT, f"run transcribe_words.py --name {self.name}")
+
+    def plan(self):
+        """plan.json; absent: SystemExit saying to run cuts.py."""
+        return self._read(PLAN, f"run cuts.py --name {self.name}")
 
     def preset_path(self):
         """videos/<name>/preset.json if it exists, else the base preset."""
         p = self.path("preset.json")
         return p if os.path.exists(p) else BASE_PRESET
+
+    def preset(self):
+        """The preset preset_path() names, with its "base" inheritance (src/vtk/preset.py)."""
+        return preset_mod.load(self.preset_path())
+
+    def recording(self):
+        """The original recording: transcript.json's "audio" (absolute, written by transcribe_words.py). A CLI's
+        --video overrides it."""
+        rec = self.transcript().get("audio")
+        if not rec:
+            raise SystemExit(f"{self.path(TRANSCRIPT)} has no \"audio\": pass --video RECORDING.mov")
+        return rec
+
+    def lang(self):
+        """lang.resolve over this folder: (code, why) from edit.json "lang" > transcript.json "lang" > detected
+        from the words. Either file may be absent. Raises lang.resolve's ValueError (Undetected when it can't tell)."""
+        edit = self.edit()
+        transcript = self.transcript() if os.path.exists(self.path(TRANSCRIPT)) else {}
+        return lng.resolve(edit, transcript)
 
 
 def load(path, fix=None):

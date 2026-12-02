@@ -4,7 +4,8 @@
 The integration test runs the real Parakeet only if there is a model (models/... or VTK_MODEL_DIR), sherpa-onnx,
 ffmpeg and macOS `say`; otherwise it is skipped.
 """
-import json, os, re, shutil, subprocess, sys, tempfile, unittest, wave
+import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, wave
+from unittest import mock
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -201,6 +202,19 @@ class Output(unittest.TestCase):
 def _model_dir():
     for d in (os.environ.get("VTK_MODEL_DIR"), T.MODEL):
         if d and all(os.path.isfile(os.path.join(d, f)) for f in T.MODEL_FILES): return d
+
+
+class Cli(unittest.TestCase):
+    def test_a_name_with_separators_is_a_usage_error_before_any_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            audio = os.path.join(d, "a.wav"); open(audio, "w").close()
+            err = io.StringIO()
+            with mock.patch.object(sys, "argv", ["transcribe_words.py", "--audio", audio, "--name", "../x"]), \
+                    mock.patch.object(T, "check_model", side_effect=AssertionError("got past the name check")), \
+                    contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as e:
+                T.main()
+            self.assertEqual(e.exception.code, 2)
+            self.assertIn("--name", err.getvalue())
 
 
 def _have_sherpa():

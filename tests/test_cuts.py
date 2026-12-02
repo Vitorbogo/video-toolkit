@@ -3,7 +3,7 @@ breaks on their own: test_caption_text.py.
 
     python3 -m unittest discover tests
 """
-import io, json, os, sys, tempfile, unittest
+import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -391,7 +391,7 @@ class Cli(unittest.TestCase):
             stubs = dict(check_tools=lambda: None,
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x"]
-            with open(os.devnull, "w") as nul, mock.patch.object(cuts, "ROOT", d), \
+            with open(os.devnull, "w") as nul, mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
                     mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=nul):
                 with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit):
                     cuts.main()  # without --force it doesn't overwrite
@@ -416,7 +416,7 @@ class Cli(unittest.TestCase):
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
             out = io.StringIO()
-            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=out):
+            with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=out):
                 with mock.patch.object(sys, "argv", argv):
                     cuts.main()
                 self.assertIn("language: en (transcript.json)", out.getvalue())
@@ -429,6 +429,17 @@ class Cli(unittest.TestCase):
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
 
+    def test_a_name_with_separators_is_a_usage_error_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            vids = os.path.join(d, "videos"); os.makedirs(vids)
+            err = io.StringIO()
+            with mock.patch.object(cuts.workspace, "VIDEOS", vids), contextlib.redirect_stderr(err), \
+                    mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "../x"]), \
+                    self.assertRaises(SystemExit):
+                cuts.main()
+            self.assertIn("--name", err.getvalue())
+            self.assertEqual(os.listdir(d), ["videos"])
+
     def test_transcript_from_before_the_clock_is_refused(self):
         # words in the audio's own samples, the audio 0.2 s after the picture: an in-memory shift would put
         # edit-plan.md on another clock than edit.json (a time copied from one to the other moves twice)
@@ -439,7 +450,7 @@ class Cli(unittest.TestCase):
             stubs = dict(check_tools=lambda: None,
                          audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
             argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
-            with mock.patch.object(cuts, "ROOT", d), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
+            with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
                     mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
                 with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), self.assertRaises(SystemExit) as e:
                     cuts.main()
