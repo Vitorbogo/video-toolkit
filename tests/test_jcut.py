@@ -188,7 +188,7 @@ class Decide(unittest.TestCase):
         plan, _, _ = cuts.decide(self.WS, {}, 6.5, lang="pt", mouth=CLOSED, jcuts=jc)
         self.assertNotIn("j", plan[1])
         self.assertEqual([c[0] for c in jc["candidates"]], [0])
-        md = cuts.report(plan, [], [], 6.5, jcuts=jc)
+        md = cuts.report(plan, [], [], 6.5, jcuts=jc, fps=30)
         self.assertIn("## J-cut candidates", md); self.assertIn("sentence end", md)
 
     def test_sentence_across_a_cut_is_no_candidate(self):
@@ -203,7 +203,7 @@ class Decide(unittest.TestCase):
         plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "zoom": [[4.0, 1.15]]}, 6.5, lang="pt", warnings=w,
                                  mouth=CLOSED, jcuts=jc)
         self.assertNotIn("j", plan[1]); self.assertEqual(plan[1]["z"], 1.15); self.assertEqual(jc["applied"], [])
-        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc)
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc, fps=30)
         self.assertIn("one transition per join", md.split("## Warnings")[1])
 
     def test_filler_join_is_not_a_candidate(self):
@@ -340,19 +340,19 @@ class LCutDecide(unittest.TestCase):
         invariants(self, plan)
         self.assertLess(plan[1]["j"][0], 0); self.assertEqual(plan[1]["j"][1], "both")
         self.assertEqual([x[0] for x in jc["l_applied"]], [0])
-        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc)
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc, fps=30)
         self.assertIn("## L-cuts", md)
         jc = {}
         plan, _, _ = cuts.decide(self.WS, {}, 6.5, lang="pt", mouth=self.MOUTH, jcuts=jc)
         self.assertEqual([c[0] for c in jc["l_candidates"]], [0])
-        self.assertIn("## L-cut candidates", cuts.report(plan, [], [], 6.5, jcuts=jc))
+        self.assertIn("## L-cut candidates", cuts.report(plan, [], [], 6.5, jcuts=jc, fps=30))
 
     def test_jcut_and_lcut_on_the_same_join_take_neither(self):
         jc, w = {}, []
         plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5]], "lcut": [[2.5]]}, 6.5, lang="pt", warnings=w,
                                  mouth=self.MOUTH, jcuts=jc)
         self.assertNotIn("j", plan[1]); self.assertEqual((jc["applied"], jc["l_applied"]), ([], []))
-        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc).split("## Warnings")[1]
+        md = cuts.report(plan, [], [], 6.5, w, jcuts=jc, fps=30).split("## Warnings")[1]
         self.assertIn("one transition per join", md); self.assertIn("keep one of them in edit.json", md)
 
     def test_blur_reaches_the_footage_before_the_next_piece(self):

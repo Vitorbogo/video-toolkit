@@ -174,6 +174,7 @@ def main(argv=None):
         tag = a.tag or f"r{t0:g}-{t1:g}"
         if vs is None: raise SystemExit("variants: --range needs --variants")
     check_names(vs)
+    t0, t1 = timeline.snap(t0, fps), timeline.snap(t1, fps)  # what the excerpt renders (excerpt snaps the same way)
     try:
         ex = timeline.excerpt(plan, t0, t1, fps)
     except timeline.TimelineError as e:

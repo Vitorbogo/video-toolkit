@@ -39,6 +39,11 @@ class Frames(unittest.TestCase):
         self.assertEqual(snap(0.71, FPS, math.ceil), 22 / 30)
         self.assertEqual(snap(0.7, FPS, math.floor), 0.7)
 
+    def test_an_l_cut_lead_says_l_cut(self):
+        with self.assertRaises(TimelineError) as e:
+            Timeline(two([-2.5, "both"]), FPS)  # A has 2 s of picture
+        self.assertIn("piece 1: L-cut lead", str(e.exception))
+
     def test_bad_pieces_name_the_piece(self):
         with self.assertRaises(TimelineError) as e:
             Timeline([{"s": 0, "e": 1}, {"s": 2, "e": 2}], FPS)
@@ -208,6 +213,15 @@ class Excerpt(unittest.TestCase):
         full, ex = tl("jcut-both"), Timeline(excerpt(plan("jcut-both"), 0.0, 6.0, FPS), FPS)
         self.assertEqual(full.blur_in(0.0, 2.5), [[2.05, 2.3, 0, 0, 10, 10]])
         self.assertEqual(ex.blur_in(0.0, 2.5), full.blur_in(0.0, 2.5))
+
+    def test_blur_of_a_piece_outside_the_range_is_kept(self):
+        # B (3-6 s) blurs 1.5-1.8 s of the recording, A's own footage: the full render blurs clip 0, and so must an
+        # excerpt that leaves B out
+        p = two(B_blur=[[-1.5, -1.2, 0, 0, 10, 10]])
+        ex = excerpt(p, 0.0, 2.5, FPS)
+        self.assertEqual([c["_i"] for c in ex], [0])
+        self.assertEqual(Timeline(ex, FPS).blur_in(0.0, 2.0), [[1.5, 1.8, 0, 0, 10, 10]])
+        self.assertEqual(Timeline(ex, FPS).blur_in(0.0, 2.0), Timeline(p, FPS).blur_in(0.0, 2.0))
 
     def test_any_window_inside_the_range_matches_the_full_plan(self):
         cases = [("on-grid", 1.0, 6.5), ("off-grid", 0.6, 3.5), ("jcut-both", 0.0, 6.0), ("jcut-slide", 0.5, 5.0),

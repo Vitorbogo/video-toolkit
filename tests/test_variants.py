@@ -208,6 +208,13 @@ class Name(unittest.TestCase):
         self.assertEqual(c["P"], preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json")))
         self.assertEqual(c["out"], os.path.join(self.dir, "variants", "work", "hard"))
 
+    def test_the_report_says_the_snapped_range_it_rendered(self):
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):  # the one variant is skipped
+            variants.main(["--name", "clip", "--video", "rec.mov", "--range", "0.01,8.02",
+                           "--variants", '[{"name": "L", "piece": 1, "j": [-5.0, "both"]}]'])
+        with open(os.path.join(self.dir, "variants", "r0.01-8.02_report.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["range"], [0.0, 8.033])  # 0.3 and 240.6 frames at 30 fps
+
     def test_explicit_out_wins(self):
         out = os.path.join(self.tmp.name, "o")
         self.assertEqual(self.main(["--name", "clip", "--out", out])["out"], os.path.join(out, "work", "hard"))

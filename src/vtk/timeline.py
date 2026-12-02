@@ -109,7 +109,8 @@ class Timeline:
             for key, which in (("cam", "camera"), ("sl", "slide")):
                 p = F[i] + (k if j and moves(area, which) else 0)
                 if not sw[key][-1] < p < F[i + 1]:
-                    raise TimelineError(f"piece {i}: J-cut lead {j} leaves no picture for it or the piece before.", i)
+                    kind = "J-cut" if k > 0 else "L-cut"
+                    raise TimelineError(f"piece {i}: {kind} lead {j} leaves no picture for it or the piece before.", i)
                 sw[key].append(p)
             joins.append(Join(i - 1, F[i] / fps, sw["cam"][-1] / fps, sw["sl"][-1] / fps, area, k if j else 0))
         self._joins = joins
@@ -119,6 +120,11 @@ class Timeline:
         for p, q in zip(cuts, cuts[1:]):
             cam, sl = owner("cam", p), owner("sl", p)
             self._clips.append(Clip(p, q - p, cam, sl, self._source(cam, p), self._source(sl, p)))
+
+    @property
+    def plan(self):
+        """The pieces this timeline was built from (its own copy: read, don't change)."""
+        return self._plan
 
     def _source(self, i, f0):
         """Recording time shown at final frame f0 by piece i's picture (it runs on past the piece's own ends)."""
@@ -177,13 +183,17 @@ def excerpt(plan, t0, t1, fps):
     """The plan's pieces clipped to the recording range [t0, t1], both snapped to the frame grid (they move at most
     half a frame; the excerpt then renders exactly like the same stretch of the full plan). Captions and word starts
     are rebased on each piece's new start; blur boxes are clipped to the range and rebased, the ones in another
-    piece's borrowed footage included. Each piece keeps "_i" = its index in the full plan. The first piece loses its
+    piece's borrowed footage included, and so are those of pieces outside the range (the first piece carries them):
+    over any window inside the range, blur_in reads what it reads on the full plan. Each piece keeps "_i" = its index in the full plan. The first piece loses its
     "j" (the join before it is not in the excerpt). Raises TimelineError when no piece falls in the range."""
     t0, t1 = snap(t0, fps), snap(t1, fps)
-    out = []
+    clip = lambda c, b: (max(c["s"] + b[0], t0), min(c["s"] + b[1], t1))  # a box in recording time, inside the range
+    out, stray = [], []  # stray: boxes of pieces outside the range, in recording time
     for i, c in enumerate(plan):
         s, e = max(c["s"], t0), min(c["e"], t1)
-        if e - s < 1e-6: continue
+        if e - s < 1e-6:
+            stray += [[*clip(c, b), *b[2:]] for b in c.get("blur") or [] if clip(c, b)[1] - clip(c, b)[0] > 1e-6]
+            continue
         sh, d = s - c["s"], e - s
         x = {k: copy.deepcopy(v) for k, v in c.items() if k not in ("ev", "wt", "blur")}
         x.update(s=round(s, 6), e=round(e, 6), _i=i)
@@ -196,11 +206,14 @@ def excerpt(plan, t0, t1, fps):
             wt.append([round(y - sh, 4) for y in w] if w else None)
         x["ev"] = ev
         if c.get("wt") is not None: x["wt"] = wt
-        blur = [[round(max(c["s"] + b[0], t0) - s, 4), round(min(c["s"] + b[1], t1) - s, 4)] + list(b[2:])
-                for b in c.get("blur") or [] if min(c["s"] + b[1], t1) - max(c["s"] + b[0], t0) > 1e-6]
+        blur = [[round(a - s, 4), round(z - s, 4)] + list(b[2:])
+                for b in c.get("blur") or [] for a, z in [clip(c, b)] if z - a > 1e-6]
         if blur: x["blur"] = blur
         out.append(x)
     if not out:
         raise TimelineError(f"no piece of the plan in {t0:g}-{t1:g} s of the recording")
     out[0].pop("j", None)
+    if stray:  # blur_in reads every piece's boxes by recording time: the first piece can carry them
+        s = out[0]["s"]
+        out[0].setdefault("blur", []).extend([round(a - s, 4), round(z - s, 4)] + list(rest) for a, z, *rest in stray)
     return out

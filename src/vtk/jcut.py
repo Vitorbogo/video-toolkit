@@ -272,7 +272,7 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         if not sentence_end(plan[n]):
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the piece before it does not end a sentence "
                             f"({transitions.article(kind.name)} reads as a new thought)"); continue
-        other = transitions.at(plan[n:n + 2], fps=fps).get(0)
+        other = transitions.at(timeline.Timeline(plan, fps)).get(n)
         if other:
             warnings.append(f"{kind.key} at {t:.2f} s skipped: the join already has "
                             f"{transitions.article(transitions.names(other))} (one "
@@ -322,9 +322,10 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
     any J/L-cut or other candidate."""
     pointing = pointing if kind.pointing else ()
     out = []
-    at = [j.sound for j in timeline.Timeline(plan, fps).joins()]  # final time of each join
+    tl = timeline.Timeline(plan, fps)
+    at = [j.sound for j in tl.joins()]  # final time of each join
     taken = [at[n] for n in range(len(plan) - 1) if "j" in plan[n + 1]]
-    busy = transitions.at(plan, fps=fps)  # one transition per join: a join that has one takes no J/L-cut
+    busy = transitions.at(tl)  # one transition per join: a join that has one takes no J/L-cut
     for n in range(len(plan) - 1):
         if "j" in plan[n + 1] or n in busy or not sentence_end(plan[n]): continue
         if any(abs(at[n] - x) < MIN_SPACING for x in taken): continue

@@ -16,8 +16,6 @@ A new transition type = one entry in ON_PLAN (read from the two pieces) or ON_CU
 
 import re
 
-from vtk import timeline
-
 PAD = 0.5  # s around a join's span where a whoosh counts as on it
 
 
@@ -39,18 +37,18 @@ ON_CUES = {
 }
 
 
-def spans(plan, fps=30.0):
-    """[(n, a, b)]: final-time span of each join, from the sound cut to the picture cut, whichever comes first.
-    Raises timeline.TimelineError."""
-    return [(j.n, round(min(j.sound, j.picture), 3), round(max(j.sound, j.picture), 3))
-            for j in timeline.Timeline(plan, fps).joins()]
+def spans(tl):
+    """timeline.Timeline -> [(n, a, b)]: final-time span of each join, from the sound cut to the picture cut,
+    whichever comes first."""
+    return [(j.n, round(min(j.sound, j.picture), 3), round(max(j.sound, j.picture), 3)) for j in tl.joins()]
 
 
-def at(plan, cues=(), fps=30.0):
-    """{n: [(name, cue index or None)]}: the transitions at each join (joins with none left out)."""
+def at(tl, cues=()):
+    """timeline.Timeline -> {n: [(name, cue index or None)]}: the transitions at each join (joins with none left
+    out)."""
     out = {}
-    for n, a, b in spans(plan, fps):
-        A, B = plan[n], plan[n + 1]
+    for n, a, b in spans(tl):
+        A, B = tl.plan[n], tl.plan[n + 1]
         got = [(k, None) for k, test in ON_PLAN.items() if test(A, B)]
         got += [(k, i) for i, c in enumerate(cues) for k, test in ON_CUES.items()
                 if test(c) and isinstance(c.get("t"), (int, float)) and a - PAD <= c["t"] <= b + PAD]
@@ -58,11 +56,12 @@ def at(plan, cues=(), fps=30.0):
     return out
 
 
-def conflicts(plan, cues=(), fps=30.0):
-    """[(n, a, b, [(name, cue index or None)])]: the joins with more than one kind of transition (empty = ok).
-    The same kind twice (two whooshes on one join) is not a second device: sfx.py's MIN_GAP_S check reports it."""
-    found = at(plan, cues, fps)
-    return [(n, a, b, found[n]) for n, a, b in spans(plan, fps) if len({k for k, _ in found.get(n, ())}) > 1]
+def conflicts(tl, cues=()):
+    """timeline.Timeline -> [(n, a, b, [(name, cue index or None)])]: the joins with more than one kind of
+    transition (empty = ok). The same kind twice (two whooshes on one join) is not a second device: sfx.py's
+    MIN_GAP_S check reports it."""
+    found = at(tl, cues)
+    return [(n, a, b, found[n]) for n, a, b in spans(tl) if len({k for k, _ in found.get(n, ())}) > 1]
 
 
 def article(text):

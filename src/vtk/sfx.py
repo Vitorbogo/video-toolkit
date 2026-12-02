@@ -105,10 +105,11 @@ def marks(plan, fps):
     return out
 
 
-def check(cues, duration=None, plan=None, fps=30.0):
+def check(cues, duration=None, tl=None):
     """List of problems (empty = ok): unknown sound, outside the video, effects too close together and, with the
-    plan (rendered at fps), a whoosh on a join that already has a transition (one transition per join:
-    transitions.py). Raises timeline.TimelineError."""
+    plan's timeline.Timeline, a whoosh on a join that already has a transition (one transition per join:
+    transitions.py). duration: the video's (s), tl.duration when left out."""
+    if duration is None and tl is not None: duration = tl.duration
     errors = []
     for i, c in enumerate(cues):
         if "som" in c:
@@ -122,7 +123,7 @@ def check(cues, duration=None, plan=None, fps=30.0):
         v = c.get("vol")
         if v is not None and not (0 < v <= 1):
             errors.append(f"#{i}: vol={v} outside (0, 1]")
-    for n, a, b, got in (transitions.conflicts(plan, cues, fps) if plan else []):
+    for n, a, b, got in (transitions.conflicts(tl, cues) if tl else []):
         for k, i in got:
             if i is not None:
                 errors.append(f"#{i}: {k} at {cues[i]['t']:.1f}s on the join {a:.2f}s-{b:.2f}s, which has "
@@ -185,9 +186,9 @@ def main(argv=None):
     if v and a.plan is None: a.plan = v.path(workspace.PLAN)  # under --name the plan is required (issue #21)
     cues = workspace.load(a.sfx)
     plan = workspace.load_plan(a.plan, v) if a.plan else None
-    fps = plan_fps(a.preset, a.plan) if plan else None
-    try: errors = check(cues, timeline.Timeline(plan, fps).duration if plan else None, plan, fps)
+    try: tl = timeline.Timeline(plan, plan_fps(a.preset, a.plan)) if plan else None
     except timeline.TimelineError as e: sys.exit(f"sfx: {e}")
+    errors = check(cues, tl=tl)
     for e in errors: print("ERROR", e)
     if errors: sys.exit(1)
     print(f"ok: {len(cues)} effects")

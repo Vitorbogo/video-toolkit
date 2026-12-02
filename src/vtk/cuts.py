@@ -362,7 +362,7 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), fps=30.0):
+def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), *, fps):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses. fps: the duration is the render's (timeline.py)."""
@@ -462,7 +462,7 @@ def main():
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
-    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, fps)
+    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, fps=fps)
     write_text(os.path.join(vdir, "edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

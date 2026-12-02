@@ -7,7 +7,11 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import sfx, video
+from vtk import sfx, timeline, video
+
+
+def T(plan):
+    return timeline.Timeline(plan, 30)
 
 
 class Check(unittest.TestCase):
@@ -26,14 +30,14 @@ class Check(unittest.TestCase):
 
     def test_whoosh_on_a_jcut_join(self):
         plan = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": [], "j": [0.5, "both"]}]
-        errors = sfx.check([{"t": 4.2, "sound": "whoosh-short"}], 10, plan)
+        errors = sfx.check([{"t": 4.2, "sound": "whoosh-short"}], 10, T(plan))
         self.assertTrue(any("J-cut" in e and "one transition per join" in e for e in errors), errors)
-        self.assertEqual(sfx.check([{"t": 4.2, "sound": "pop-blip"}], 10, plan), [])
-        self.assertEqual(sfx.check([{"t": 4.2, "sound": "whoosh-short"}], 10, [dict(c, j=None) for c in plan]), [])
+        self.assertEqual(sfx.check([{"t": 4.2, "sound": "pop-blip"}], 10, T(plan)), [])
+        self.assertEqual(sfx.check([{"t": 4.2, "sound": "whoosh-short"}], 10, T([dict(c, j=None) for c in plan])), [])
 
     def test_two_whooshes_on_one_plain_join_are_reported_once(self):
         plan = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": []}]
-        errors = sfx.check([{"t": 3.8, "sound": "whoosh-short"}, {"t": 4.2, "sound": "whoosh-short"}], 10, plan)
+        errors = sfx.check([{"t": 3.8, "sound": "whoosh-short"}, {"t": 4.2, "sound": "whoosh-short"}], 10, T(plan))
         self.assertEqual(len(errors), 1, errors)
         self.assertIn("apart", errors[0])
 
