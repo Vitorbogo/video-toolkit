@@ -8,7 +8,7 @@
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
-every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one segment,
+every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box) or the panel is
 blank; `icons` finds Lucide icons by name or tag and copies them into a video's illustration/assets/
 (flat-icons style).
@@ -297,7 +297,7 @@ def stand_in(path, P, duration):
 
 def check_one(work, style, variant, brand, preset_path, P):
     """Scaffold one style x variant, render it with HyperFrames, put it in a video with render.py --panel (stand-in
-    recording, one segment, no captions) and measure it. Returns a list of problems (empty: it passed)."""
+    recording, one piece, no captions) and measure it. Returns a list of problems (empty: it passed)."""
     duration = example_duration(style)
     project = os.path.join(work, "illustration")
     panel = os.path.join(work, "illustration.mp4")

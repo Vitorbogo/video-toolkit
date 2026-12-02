@@ -5,14 +5,9 @@
 import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import sfx, video
-
-
-class Timeline(unittest.TestCase):
-    def test_segments_add_up_in_the_final_video(self):
-        plan = [{"s": 10.0, "e": 14.0, "ev": []}, {"s": 30.0, "e": 32.5, "ev": []}]
-        self.assertEqual([(u, v) for u, v, _ in sfx.timeline(plan)], [(0.0, 4.0), (4.0, 6.5)])
 
 
 class Check(unittest.TestCase):
@@ -85,7 +80,22 @@ class Name(unittest.TestCase):
     def test_marks_name_prints_the_marks_of_the_folders_plan(self):
         self.assertEqual(self.main(["marks", "--name", "clip"]),
                          self.main(["marks", "--plan", os.path.join(self.dir, "plan.json")]))
-        self.assertIn("segment 01     4.00s -    7.00s", self.main(["marks", "--name", "clip"]))
+        self.assertIn("piece 01     4.00s -    7.00s", self.main(["marks", "--name", "clip"]))
+
+    def test_fps_comes_from_the_preset_next_to_the_plan(self):
+        # piece 0 is 4.03 s: 121 frames at 30 fps (4.03 s), 101 at 25 fps (4.04 s)
+        self.write("plan.json", [dict(self.PLAN[0], e=4.03), self.PLAN[1]])
+        self.assertIn("piece 01     4.03s", self.main(["marks", "--name", "clip"]))  # base preset: 30 fps
+        self.write("preset.json", {"base": "presets/tiktok-vertical.json", "canvas": {"fps": 25}})
+        self.assertIn("piece 01     4.04s", self.main(["marks", "--name", "clip"]))
+        base = os.path.join(ROOT, "presets", "tiktok-vertical.json")
+        self.assertIn("piece 01     4.03s", self.main(["marks", "--name", "clip", "--preset", base]))
+
+    def test_a_plan_render_would_refuse_is_a_clean_error(self):
+        self.write("plan.json", [self.PLAN[0], dict(self.PLAN[1], j=[5.0, "both"])])
+        with self.assertRaises(SystemExit) as e, contextlib.redirect_stdout(io.StringIO()):
+            sfx.main(["marks", "--name", "clip"])
+        self.assertIn("sfx: piece 1: J-cut lead", str(e.exception.code))
 
     def test_check_name_checks_sfx_json_against_the_plan(self):
         self.write("sfx.json", [{"t": 2.0, "sound": "click"}, {"t": 8.0, "sound": "click"}])  # the video is 7 s

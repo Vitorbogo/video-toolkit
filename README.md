@@ -98,7 +98,7 @@ python3 src/vtk/illustration.py previews [--out work/previews]   # every style x
 python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--style S [--variant V]]
 #    every style x variant rendered and put through render.py --panel (stand-in gray recording): fails when the
 #    panel shows as a box against canvas.bg or comes out blank. ~3 min for all; needs Node
-# 3. preview and final: resumes where it stopped and redoes only the clips whose segment, preset or options changed
+# 3. preview and final: resumes where it stopped and redoes only the clips whose piece, preset or options changed
 #    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
 #    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
 python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30

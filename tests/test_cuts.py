@@ -7,7 +7,7 @@ import io, json, os, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import cuts
+from vtk import cuts, timeline
 
 
 def words(spec):
@@ -21,8 +21,9 @@ def text_of(plan):
 
 def invariants(tc, plan, fps=30.0):
     """What render.py expects from any plan.json: increasing pieces, no overlap, on the frame, at least 0.4 s long,
-    and captions/blurs inside the piece."""
+    and captions inside the piece, blurs inside the footage its picture shows."""
     tc.assertTrue(plan, "empty plan")
+    tl = timeline.Timeline(plan, fps)
     for k, c in enumerate(plan):
         d = c["e"] - c["s"]
         tc.assertGreaterEqual(c["s"], 0, c)
@@ -34,10 +35,9 @@ def invariants(tc, plan, fps=30.0):
         for x0, x1, t in c["ev"]:
             tc.assertTrue(0 <= x0 < x1 <= d + 1e-6, (x0, x1, t, d))
         tc.assertLessEqual(c.get("z", 1), 1.2)
-        lead = lambda i: plan[i]["j"][0] if i < len(plan) and plan[i].get("j") else 0.0
-        after, before = max(0.0, lead(k + 1)), min(0.0, lead(k))  # footage a J-cut / an L-cut borrows
+        a, z = tl.picture_extent(k)  # the footage its picture shows, borrowed footage included
         for b in c.get("blur", []):
-            tc.assertTrue(before - 1e-6 <= b[0] < b[1] <= d + after + 1e-6 and len(b) == 6, (b, d))
+            tc.assertTrue(a - c["s"] - 1e-6 <= b[0] < b[1] <= z - c["s"] + 1e-6 and len(b) == 6, (b, (a, z)))
 
 
 def decide(tc, ws, edit=None, lang="pt", **kw):

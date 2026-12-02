@@ -1,7 +1,7 @@
 """Captions drawn with Pillow (the Mac's ffmpeg has no libass): the whole sentence, with the spoken word highlighted.
 How a caption looks, at render time; what it says and where a sentence breaks is caption_text.py, at cut time.
 
-Each plan.json segment has "ev": [[x0, x1, text], ...] (times relative to the segment start) and, when it came from
+Each plan.json piece has "ev": [[x0, x1, text], ...] (times relative to the piece start) and, when it came from
 cuts.py, "wt": [[start of each word], ...], parallel to "ev". If the text was edited in review and the number of
 words changed (or the plan is old, without "wt"), each word's time is estimated from its length within the event.
 
@@ -30,7 +30,7 @@ def fits(text, line_chars, lines=LINES):
 
 
 def words(ev, wt=None):
-    """One event [x0, x1, text] -> [(start, end, word)] relative to the segment."""
+    """One event [x0, x1, text] -> [(start, end, word)] relative to the piece."""
     x0, x1, text = ev[0], ev[1], ev[2]
     ws = text.split()
     if not ws:
@@ -59,7 +59,7 @@ def blocks(ws, max_chars, line_chars=None):
 
 
 def states(seg, max_chars, line_chars=None):
-    """Plan segment -> [(start, end, block_words, active_index)], in order, without overlap."""
+    """Plan piece -> [(start, end, block_words, active_index)], in order, without overlap."""
     wts = seg.get("wt") or []
     out = []
     for k, ev in enumerate(seg["ev"]):

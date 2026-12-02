@@ -8,14 +8,16 @@ Usage:
   # --name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none),
   # --plan (videos/<name>/plan.json) and --out (videos/<name>/variants); each flag given wins
   # --join N: the join plan[N] | plan[N+1], --ctx seconds of each piece around it (default 3)
-  # --range T0,T1: any range of the RECORDING instead (the plan's pieces clipped to it)
+  # --range T0,T1: any range of the RECORDING instead (the plan's pieces clipped to it, snapped to the frame grid)
 
 Variants (a JSON file or inline JSON): a list of {"name": .., key: value, ...}. Each variant changes ONE piece of
 the excerpt, the target: in --join mode the piece the join leads into (plan[N+1]), else "piece" (index in the full
 plan). Every other key is set on the target as it is ("z": 1.1, "j": [-0.3, "both"] = an L-cut); null removes it.
 Shortcuts: "V" = voice-before-picture in seconds, measured from the target's first word (jcut.py's convention),
 written as "j": [lead, "area"] with "area" (default "both"). A V whose borrowed footage would reach the target's
-first word is skipped, and so is an L-cut longer than the removed gap or a lead that leaves a piece no picture.
+first word is skipped, and so is an L-cut longer than the removed gap. Every variant's whole excerpt is checked by
+src/vtk/timeline.py, render's own rule: one whose leads leave a piece no picture (the variant's, or a J-cut the plan
+already has on a piece the range shortens) is skipped before anything renders.
 Unlike cuts.py, WHY the gap was removed is not checked (filler, retake): the author is watching. A variant with only
 a name renders the excerpt as the plan has it; in --range mode the plan's own J-cuts stay on the other pieces.
 Default in --join mode: hard cut, punch-in 1.1, J-cut V 0.25 and 0.6 (add {"V": .., "area": "camera"} or "slide"
@@ -32,7 +34,7 @@ import argparse, copy, json, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, jcut, preset, render, video as workspace
+from vtk import ff, jcut, preset, render, timeline, video as workspace
 
 CTX = 3.0  # seconds of each piece around a join
 DEFAULT = [{"name": "hard", "j": None, "z": None}, {"name": "punch-in", "j": None, "z": 1.1},
@@ -48,43 +50,6 @@ def join_range(plan, n, ctx=CTX):
     return plan[n]["e"] - ctx, plan[n + 1]["s"] + ctx
 
 
-def _events(c, sh, d):
-    """c's captions and word starts shifted by -sh and kept inside [0, d]."""
-    ev, wt = [], []
-    wts = c.get("wt") or []
-    for k, (x0, x1, text) in enumerate(c.get("ev") or []):
-        a, b = max(0.0, x0 - sh), min(d, x1 - sh)
-        if b - a < 1e-6: continue
-        ev.append([round(a, 4), round(b, 4), text])
-        w = wts[k] if k < len(wts) else None
-        wt.append([round(x - sh, 4) for x in w] if w else None)
-    return ev, wt
-
-
-def excerpt(plan, t0, t1):
-    """The plan's pieces clipped to the recording range [t0, t1]: captions, word starts and blur rebased on each
-    piece's new start. Each piece keeps "_i" = its index in the full plan. The first piece loses its "j" (the join
-    before it is not in the excerpt)."""
-    out = []
-    for i, c in enumerate(plan):
-        s, e = max(c["s"], t0), min(c["e"], t1)
-        if e - s < 1e-6: continue
-        sh, d = s - c["s"], e - s
-        x = {k: copy.deepcopy(v) for k, v in c.items() if k not in ("ev", "wt", "blur")}
-        x.update(s=round(s, 6), e=round(e, 6), _i=i)
-        x["ev"], wt = _events(c, sh, d)
-        if c.get("wt") is not None: x["wt"] = wt
-        if c.get("blur"):
-            blur = [[round(max(0.0, b[0] - sh), 4), round(b[1] - sh, 4)] + list(b[2:]) for b in c["blur"]
-                    if b[1] - sh > 1e-6 and b[0] - sh < d - 1e-6]
-            if blur: x["blur"] = blur
-        out.append(x)
-    if not out:
-        raise SystemExit(f"variants: no piece of the plan in {t0:g}-{t1:g} s of the recording")
-    out[0].pop("j", None)
-    return out
-
-
 def check_names(vs):
     names = [v.get("name") for v in vs]
     for n in names:
@@ -94,32 +59,38 @@ def check_names(vs):
         raise SystemExit("variants: two variants with the same name")
 
 
-def _lead_problem(plan, k, lead, fps):
-    """Why the picture lead on piece k can't be rendered, or None. The picture timeline is render.py's own
-    (jcut.picture), so the other pieces' J-cuts count too. An L-cut (negative lead) longer than the removed gap
-    would show the piece before still speaking under the next voice."""
-    if k == 0: return "a J/L-cut needs a piece before the target in the excerpt"
-    A, B = plan[k - 1], plan[k]
+def _problem(plan, k, fps):
+    """Why the variant's plan can't be rendered, or None. The whole excerpt goes through render's own timeline
+    (timeline.Timeline), so every piece's J/L-cut counts, not only the target's. On the target k: a J/L-cut needs a
+    piece before it, and an L-cut (negative lead) longer than the removed gap would show the piece before still
+    speaking under the next voice."""
+    lead = float(plan[k]["j"][0]) if k is not None and plan[k].get("j") else 0.0
+    if k == 0 and lead: return "a J/L-cut needs a piece before the target in the excerpt"
     try:
-        jcut.picture(plan, [render.frames(c, fps) for c in plan], fps)
-    except (SystemExit, render.RenderError):  # jcut.picture still exits (#24)
-        return f"a {lead:g} s lead leaves a piece with no picture (excerpt too short: --ctx, or a J-cut next to it)"
-    if lead < 0 and -lead > B["s"] - A["e"] + 1e-6:
-        return f"an L-cut of {-lead:g} s reaches past the removed gap ({B['s'] - A['e']:.2f} s): A still speaking"
+        timeline.Timeline(plan, fps)
+    except timeline.TimelineError as e:
+        return f"{e} (excerpt too short: --ctx, or a J-cut next to it)"
+    if lead < 0:
+        A, B = plan[k - 1], plan[k]
+        if -lead > B["s"] - A["e"] + 1e-6:
+            return f"an L-cut of {-lead:g} s reaches past the removed gap ({B['s'] - A['e']:.2f} s): A still speaking"
     return None
 
 
 def apply(ex, variant, k, fps):
     """Excerpt + one variant on its piece k -> (plan for render.py, report entry). The entry has "skipped" when
-    the variant can't be rendered (a V longer than the silent footage). k None: a variant that changes nothing
-    (the excerpt as the plan has it)."""
+    the variant can't be rendered (a V longer than the silent footage, a lead that leaves a piece no picture). k
+    None: a variant that changes nothing (the excerpt as the plan has it)."""
     check_names([variant])
     plan = copy.deepcopy(ex)
     if k is None:
         if any(key != "name" for key in variant):
             raise SystemExit(f"variants: {variant['name']}: say which piece it changes (\"piece\": index in plan.json)")
         for c in plan: c.pop("_i", None)
-        return plan, {"name": variant["name"]}
+        info = {"name": variant["name"]}
+        why = _problem(plan, None, fps)
+        if why: info["skipped"] = why
+        return plan, info
     T = plan[k]
     info = {"name": variant["name"], "piece": T["_i"]}
     for key, val in variant.items():
@@ -141,24 +112,19 @@ def apply(ex, variant, k, fps):
         if isinstance(V, bool) or not isinstance(V, (int, float)) or V <= 0:
             raise SystemExit(f"variants: {variant['name']}: V must be seconds > 0 (an L-cut is \"j\": [-lead, area])")
         V, pre = float(V), w - T["s"]
-        avail = silent_footage(plan[k - 1], T)
+        avail = jcut.silent_footage(plan[k - 1], T)
         lead = jcut.snap_lead(V, pre, avail - pre, fps)
         T["j"] = [round(lead, 6), area]
         info.update(V=V, picture_lead_s=round(lead, 3), lead_silence_s=round(min(lead, pre), 3),
                     lead_speech_s=round(max(0.0, lead - pre), 3))
         if lead < V + pre - 1.0 / fps:
             info["skipped"] = f"needs {V + pre:.2f} s of silent footage after the cut, only {max(0.0, avail):.2f} s"
-    if T.get("j") and not info.get("skipped"):
-        info["skipped"] = _lead_problem(plan, k, float(T["j"][0]), fps)
-        info.setdefault("picture_lead_s", round(float(T["j"][0]), 3))
-    if not info.get("skipped"): info.pop("skipped", None)
+    if T.get("j"): info.setdefault("picture_lead_s", round(float(T["j"][0]), 3))
+    if not info.get("skipped"):
+        why = _problem(plan, k, fps)
+        if why: info["skipped"] = why
     for c in plan: c.pop("_i", None)
     return plan, info
-
-
-def silent_footage(A, B):
-    """Seconds of footage after A's end that are still before B's first word (minus jcut's margin)."""
-    return jcut.onset(B) - jcut.SPEECH_MARGIN - A["e"]
 
 
 def mismatches(measured):
@@ -208,7 +174,10 @@ def main(argv=None):
         tag = a.tag or f"r{t0:g}-{t1:g}"
         if vs is None: raise SystemExit("variants: --range needs --variants")
     check_names(vs)
-    ex = excerpt(plan, t0, t1)
+    try:
+        ex = timeline.excerpt(plan, t0, t1, fps)
+    except timeline.TimelineError as e:
+        raise SystemExit(f"variants: {e}")
     out = os.path.abspath(a.out); os.makedirs(out, exist_ok=True)
 
     report = {"tag": tag, "range": [round(t0, 3), round(t1, 3)], "variants": []}
@@ -217,7 +186,7 @@ def main(argv=None):
         report["join"] = {"n": a.join, "A_end": A["e"], "B_start": B["s"], "removed_gap_s": round(B["s"] - A["e"], 3)}
         if w is not None:
             report["join"].update(pre_silence_before_B_voice_s=round(w - B["s"], 3),
-                                  silent_footage_after_A_s=round(silent_footage(A, B), 3))
+                                  silent_footage_after_A_s=round(jcut.silent_footage(A, B), 3))
     measured = {}
     for n, v in enumerate(vs):
         i = v.get("piece", target)

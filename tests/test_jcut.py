@@ -1,5 +1,6 @@
-"""J-cut and L-cut (src/vtk/jcut.py): picture timeline, captions following the sound, the craft rules that accept or
-refuse a join, cuts.py's "jcut" and "lcut" keys, and a real render (if ffmpeg is available).
+"""J-cut and L-cut (src/vtk/jcut.py): the craft rules that accept or refuse a join (the picture timeline and the
+captions that follow the sound: tests/test_timeline.py), cuts.py's "jcut" and "lcut" keys, and a real render
+(if ffmpeg is available).
 
     python3 -m unittest discover tests
 """
@@ -8,7 +9,7 @@ import contextlib, io, json, os, shutil, sys, tempfile, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtk import cuts, ff, jcut, preset, render, sfx
+from vtk import cuts, ff, jcut, preset, render, sfx, timeline
 from test_cuts import words, phrase, invariants
 import media
 
@@ -24,51 +25,6 @@ def two(j=None, A_ev="Primeira ideia.", wt0=0.3):
 
 
 SILENT = [(2.0, 3.0, "silence", "")]
-
-
-class Picture(unittest.TestCase):
-    def test_no_jcut_is_one_clip_per_piece(self):
-        self.assertEqual(jcut.picture(two(), [60, 60], 30),
-                         [{"f0": 0, "n": 60, "cam": 0, "sl": 0}, {"f0": 60, "n": 60, "cam": 1, "sl": 1}])
-
-    def test_both_moves_the_picture_edit_later(self):
-        p = jcut.picture(two([0.5, "both"]), [60, 60], 30)
-        self.assertEqual(p, [{"f0": 0, "n": 75, "cam": 0, "sl": 0}, {"f0": 75, "n": 45, "cam": 1, "sl": 1}])
-        F = [0, 60, 120]
-        self.assertEqual(jcut.source(two(), F, 0, 70, 30), round(70 / 30, 6))  # A runs on past its end (2.0)
-        self.assertEqual(jcut.source(two(), F, 1, 75, 30), 3.5)                 # B's picture starts 0.5 s in
-
-    def test_one_area_splits_the_join_in_three(self):
-        p = jcut.picture(two([0.5, "slide"]), [60, 60], 30)
-        self.assertEqual(p, [{"f0": 0, "n": 60, "cam": 0, "sl": 0}, {"f0": 60, "n": 15, "cam": 1, "sl": 0},
-                             {"f0": 75, "n": 45, "cam": 1, "sl": 1}])
-        p = jcut.picture(two([0.5, "camera"]), [60, 60], 30)
-        self.assertEqual(p[1], {"f0": 60, "n": 15, "cam": 0, "sl": 1})
-
-    def test_negative_lead_is_an_l_cut(self):
-        p = jcut.picture(two([-0.5, "both"]), [60, 60], 30)
-        self.assertEqual([(x["f0"], x["n"]) for x in p], [(0, 45), (45, 75)])
-
-    def test_lead_past_the_piece_is_an_error(self):
-        with self.assertRaises(SystemExit):
-            jcut.picture(two([2.0, "both"]), [60, 60], 30)
-
-    def test_captions_follow_the_sound(self):
-        plan = two([0.5, "both"])
-        ev = jcut.caption_events(plan, [60, 60], 30)
-        self.assertEqual(ev[1][:3], (2.3, 3.5, "Agora a segunda."))
-        # clip 0 runs to 2.5 s: B's sentence already shows in its last 0.2 s, its first word highlighted
-        e0, w0 = jcut.slice_captions(ev, 0.0, 2.5)
-        self.assertEqual([x[2] for x in e0], ["Primeira ideia.", "Agora a segunda."])
-        self.assertEqual(e0[1][:2], [2.3, 2.5]); self.assertEqual(w0[1][0], 2.3)
-        e1, w1 = jcut.slice_captions(ev, 2.5, 4.0)
-        self.assertEqual(e1, [[0.0, 1.0, "Agora a segunda."]])
-        self.assertEqual(w1[0], [-0.2, 0.3, 0.6])  # captions.words clamps the started word to 0
-
-    def test_old_plan_event_past_the_frames_does_not_leak(self):
-        plan = [{"s": 0.0, "e": 1.01, "ev": [[0, 1.01, "Um."]]}, {"s": 2.0, "e": 3.0, "ev": [[0, 1.0, "Dois."]]}]
-        ev = jcut.caption_events(plan, [30, 30], 30)
-        self.assertEqual(jcut.slice_captions(ev, 1.0, 2.0)[0], [[0.0, 1.0, "Dois."]])
 
 
 class Rules(unittest.TestCase):
@@ -214,7 +170,8 @@ class Apply(unittest.TestCase):
         jcut.apply(plan, [[4.5], [9.5]], removed, 30, CLOSED, w)  # 4 s apart
         self.assertTrue(any("apart" in x for x in w), w)
         plan, removed = many(6)
-        got = [jcut.join_time(plan, c[0]) for c in jcut.candidates(plan, removed, 30, CLOSED)]
+        joins = timeline.Timeline(plan, 30).joins()
+        got = [joins[c[0]].sound for c in jcut.candidates(plan, removed, 30, CLOSED)]
         self.assertEqual(got, [4.0, 16.0])
 
 
@@ -273,22 +230,6 @@ def lplan(j=None):
 LKEPT = [(0.1, 1.0), (1.2, 2.8), (4.3, 4.7)]
 LSILENT = [(3.0, 4.0, "silence", "")]
 OPEN_UNTIL = lambda x: (lambda t0, t1, last=False: x if t0 < x else None)  # mouth last open until x
-
-
-class LCutPicture(unittest.TestCase):
-    def test_one_area_l_cut_splits_the_join_in_three(self):
-        p = jcut.picture(two([-0.5, "camera"]), [60, 60], 30)
-        self.assertEqual(p, [{"f0": 0, "n": 45, "cam": 0, "sl": 0}, {"f0": 45, "n": 15, "cam": 1, "sl": 0},
-                             {"f0": 60, "n": 60, "cam": 1, "sl": 1}])
-        F = [0, 60, 120]
-        self.assertEqual(jcut.source(two(), F, 1, 45, 30), 2.5)  # B's picture starts 0.5 s before its sound
-
-    def test_captions_follow_the_sound(self):
-        ev = jcut.caption_events(two([-0.5, "both"]), [60, 60], 30)
-        # clip 1 starts at 1.5 s: A's sentence still shows over B's picture, until A's sound ends
-        e1, _ = jcut.slice_captions(ev, 1.5, 4.0)
-        self.assertEqual(e1, [[0.0, 0.3, "Primeira ideia."], [0.8, 2.0, "Agora a segunda."]])
-        self.assertEqual([x[2] for x in jcut.slice_captions(ev, 0.0, 1.5)[0]], ["Primeira ideia."])
 
 
 class LCutRules(unittest.TestCase):
@@ -423,9 +364,9 @@ class LCutDecide(unittest.TestCase):
 
 class Marks(unittest.TestCase):
     def test_marks_print_the_picture_edit_point_of_each_split_edit(self):
-        out = "\n".join(sfx.marks(lplan([-0.5, "both"])))
+        out = "\n".join(sfx.marks(lplan([-0.5, "both"]), 30))
         self.assertIn("L-cut: picture changes at 2.50s", out)
-        self.assertIn("J-cut: picture changes at 3.50s", "\n".join(sfx.marks(lplan([0.5, "both"]))))
+        self.assertIn("J-cut: picture changes at 3.50s", "\n".join(sfx.marks(lplan([0.5, "both"]), 30)))
 
 
 @media.skip_without_ffmpeg
