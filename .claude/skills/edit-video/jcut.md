@@ -22,8 +22,9 @@ Craft rules, true for any author:
 - **When the slide changes at the join and the next words point at the screen** ("olha", "look"), the screen must
   change with the voice: only the camera waits (`"camera"`). `cuts.py` picks that from `pointing_words` in
   `presets/fillers-<lang>.json`.
-- **Not too often:** at most one J-cut every ~10 s of final video, or the device shows. Candidates keep that
-  spacing; J-cuts asked for closer together get a warning.
+- **Not too often:** at most one J-cut or L-cut every ~10 s of final video, or the device shows. Candidates keep
+  that spacing; of two asked for closer together, `cuts.py` skips the later one in the video (reason in
+  `edit-plan.md`). To keep the later one, drop the earlier from `edit.json`.
 - One transition per join: a J-cut takes no whoosh or zoom punch-in on the same join (one check,
   `src/vtk/transitions.py`: `cuts.py` skips a J-cut where the zoom changes, reason in `edit-plan.md`; `sfx.py
   check --plan` refuses the whoosh). A join that doesn't end a sentence is skipped.

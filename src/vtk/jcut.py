@@ -30,8 +30,9 @@ Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
     calling attention); LONG_V only at a topic change (a speech gap of TOPIC_GAP or more, the engine's long_gap)
     and only if the footage covers it, else SHORT_V.
 
-  - at most one J/L-cut every MIN_SPACING s of final video: more and the device shows (candidates keep that
-    spacing, split edits asked for closer together get a warning);
+  - at most one J/L-cut every MIN_SPACING s of final video: more and the device shows. Candidates keep that
+    spacing; of split edits asked for closer together the later one in the video is skipped, J-cut or L-cut
+    (spacing()), the reason in edit-plan.md;
   - one transition per join (the check lives in transitions.py): a J/L-cut on a join that already has one (a zoom
     change) is skipped, and the join is no candidate. The zoom wins: it (edit.json "zoom" or --zoom) frames the
     whole piece and is placed first; the author who wants the J/L-cut drops the zoom in edit.json. A join asked for
@@ -276,7 +277,8 @@ def split_name(c):
 def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=(), pointing=(), kind=JCUT):
     """edit.json "jcut" (or, kind=LCUT, "lcut") items -> "j": [lead, area] on the piece each join leads into (a
     negative lead for the L-cut). Returns [(n, V, area, why)]. Length and area the item leaves out are chosen by
-    choose(). A join that already has a transition (a zoom change, a split edit placed before) is skipped."""
+    choose(). A join that already has a transition (a zoom change, a split edit placed before) is skipped. The
+    spacing between split edits is spacing()'s, once both kinds are placed."""
     warnings = [] if warnings is None else warnings
     pointing = pointing if kind.pointing else ()
     done = []
@@ -307,13 +309,27 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         lead = snap_lead(v, pad, vmax, fps)
         plan[n + 1]["j"] = [round(kind.sign * lead, 6), area]
         done.append((n, round(lead - pad, 3), area, why + (f"; {note}" if note else "")))
-    mine = {n for n, *_ in done}
-    split = sorted((join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1]))
-    for (a, m), (b, k) in zip(split, split[1:]):
-        if b - a < MIN_SPACING and (m in mine or k in mine):
-            warnings.append(f"{split_name(plan[m + 1])} at {a:.1f} s and {split_name(plan[k + 1])} at {b:.1f} s of the "
-                            f"final video: less than {MIN_SPACING:g} s apart (the device starts to show)")
     return done
+
+
+def spacing(plan, warnings, *done):
+    """The spacing rule, once every split edit is placed: apply()'s results (`done`, one list per kind) lose the ones
+    closer than MIN_SPACING s of final video to an earlier J/L-cut. The later one goes (its "j" removed, its entry
+    taken out of its list in place, the reason in warnings), whatever its kind: no craft rule ranks two split edits,
+    and the author who wants the later one drops the earlier in edit.json. A split edit already in the plan that
+    none of the lists placed is never removed and counts as kept."""
+    asked = {n for d in done for n, *_ in d}
+    kept = [(join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1]) and n not in asked]
+    for t, n in sorted((join_time(plan, n), n) for n in asked):
+        near = [(x, m) for x, m in kept if abs(t - x) < MIN_SPACING - 1e-6]
+        if not near: kept.append((t, n)); continue
+        x, m = min(near, key=lambda p: abs(t - p[0]))
+        warnings.append(f"{split_name(plan[n + 1])} at {t:.1f} s of the final video (join {plan[n]['e']:.2f}|"
+                        f"{plan[n + 1]['s']:.2f}) skipped: {abs(t - x):.1f} s from the {split_name(plan[m + 1])} at "
+                        f"{x:.1f} s (at most one J/L-cut every {MIN_SPACING:g} s, or the device shows; to keep it, "
+                        f"drop the other one in edit.json)")
+        del plan[n + 1]["j"]
+        for d in done: d[:] = [it for it in d if it[0] != n]
 
 
 def same_join(plan, jitems, litems, warnings):
