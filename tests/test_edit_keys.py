@@ -20,9 +20,11 @@ def source(name):
 
 
 def read_keys(code):
-    """Top-level keys read off edit.json or the merged spec: spec.get("k" / edit.get("k", spec["k"], "k" in spec."""
-    return set(re.findall(r'\b(?:spec|edit)\.get\("(\w+)"', code) + re.findall(r'\b(?:spec|edit)\["(\w+)"\]', code)
-               + re.findall(r'"(\w+)" in (?:spec|edit)\b', code))
+    """Top-level keys read off edit.json or the merged spec: spec.get("k" (or edit.), spec["k"], "k" (not) in spec,
+    in either quotes."""
+    q = r'["\'](\w+)["\']'
+    return set(re.findall(rf'\b(?:spec|edit)\.(?:get|setdefault|pop)\({q}', code)
+               + re.findall(rf'\b(?:spec|edit)\[{q}\]', code) + re.findall(rf'{q} (?:not )?in (?:spec|edit)\b', code))
 
 
 def documented(key, text):
@@ -51,8 +53,9 @@ class EditKeys(unittest.TestCase):
                          "edit.json key missing from the cuts.py docstring or .claude/skills/edit-video/SKILL.md")
 
     def test_the_checks_catch_a_new_key(self):
-        self.assertEqual(read_keys('x = spec.get("tempo", 1)\nif "beat" in spec: y = edit["swing"]'),
-                         {"tempo", "beat", "swing"})
+        self.assertEqual(read_keys('x = spec.get("tempo", 1)\nif "beat" in spec: y = edit["swing"]\n'
+                                   "if 'bar' not in edit: spec.setdefault('meter', 4)"),
+                         {"tempo", "beat", "swing", "bar", "meter"})
         self.assertEqual(undocumented(["cut", "tempo"], '"cut": [[a, b]]', "`cut` and tempo"), ["tempo"])
 
 

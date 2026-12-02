@@ -37,14 +37,16 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             "retake_cues" cut even without one). See engine.cue_retakes
   "retake_cues": ["de novo do zero"]  a cue that only ever means "start over": with no restart found, the cue's own
                             sentence still goes. Added to the preset's, like "soft_retake_cues"
-  "fillers": ["tipo"]       words always cut as fillers, added to the preset's (presets/fillers-<lang>.json)
-  "extra_fillers": ["sabe"] phrases cut as fillers only when more than one word or next to a comma; added to the
-                            preset's
-  "style": "tight"          the engine's pause limits and auto-zoom punch-in: "youtube" (default), "tight" or
-                            "podcast" (engine.PRESETS)
+  "fillers": ["tipo"]       single words cut as fillers wherever said (not when fused to both neighbours), added
+                            to the preset's (presets/fillers-<lang>.json)
+  "extra_fillers": ["sabe"] cut as fillers only as a phrase of two or more words, or a word next to a comma (a word
+                            that is also ordinary speech); added to the preset's
+  "style": "tight"          the engine's pause limits and, with --zoom, how often the zoom alternates: "youtube"
+                            (default), "tight" or "podcast" (engine.PRESETS)
   "pauses": {"max": 0.4}    "max": a pause longer than this (s) shrinks to a beat; overrides the style's
   "stutters": false         turns off that automatic cut (repeated words); default on. So do "retakes": false
-                            (restarted sentences) and "voiced_gaps": false (a pause under "max" with sound in it)
+                            (restarted sentences, cue retakes included) and "voiced_gaps": false (a pause over
+                            0.35 s but under "max" with sound in it)
   "intro": 6.2              the video opens at this time, raw (an opening without speech the engine would drop,
                             e.g. the author sitting down); only moves the first piece's start earlier
   "outro": 65.6             the video ends at this time, raw (speech the transcript missed, a closing beat);

@@ -14,7 +14,7 @@ refuses a transcript from before that clock). spec = edit.json merged with the l
 Keys read here:
   "style"            "youtube" (default), "tight" or "podcast": PRESETS below (pause limits, punch-in)
   "pauses"           overrides the style's pause limits ({"max": 0.5, ...})
-  "fillers", "extra_fillers"  always cut / cut only next to a comma
+  "fillers", "extra_fillers"  always cut / cut only as a phrase or next to a comma
   "stutters", "retakes", "voiced_gaps"  false turns that automatic cut off (default on)
   "retake_cues", "soft_retake_cues"     see cue_retakes
   "short_words"      a take ending on one is unfinished (retake detection); default FUNCTION_WORDS

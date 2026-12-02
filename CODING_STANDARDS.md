@@ -57,5 +57,6 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 
 **Look for:** that the skill says *when* to use the key, not only that it exists. That the key has a line in both
 files is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key missing from
-`cuts.EDIT_KEYS`, or when a key there is missing from either file. A key read some other way than `spec.get("k"`,
-`spec["k"]` or `"k" in spec` (or `edit.`) escapes it: add it to `EDIT_KEYS` by hand.
+`cuts.EDIT_KEYS`, or when a key there is missing from either file. It sees `spec.get("k"`, `spec["k"]` and
+`"k" in spec` (or `edit.`); a key read another way (through another variable, a name built at run time) escapes
+it: add it to `EDIT_KEYS` by hand.
