@@ -1,9 +1,8 @@
 # Coding standards
 
 Read by the **reviewer** of a change, not the implementer. It holds only judgement calls a reviewer has to make
-by reading the diff; anything a script or test can check gets that check instead of a rule here (one exception
-for now: rule 3's presence check, until #35). Terms (preference, craft rule, default, author profile):
-`GLOSSARY.md`.
+by reading the diff; anything a script or test can check gets that check instead of a rule here. Terms
+(preference, craft rule, default, author profile): `GLOSSARY.md`.
 
 Each rule has a **Look for**: what to check in a diff.
 
@@ -45,8 +44,8 @@ Ask: "is this rule checkable from the data we have?" If yes, it must refuse, eve
 stdout.
 
 *Example (PR #9):* a J-cut at a join that does not end a sentence only warned and was still applied; it is now
-skipped. A J-cut on a join where the zoom also changes is skipped too (#12); two J-cuts closer than the spacing
-rule still only warn: #34.
+skipped. A J-cut on a join where the zoom also changes is skipped too (#12), and so is the later of two J/L-cuts
+closer than the spacing rule allows (#34).
 
 ## 3. A new `edit.json` key is documented in two places
 
@@ -56,6 +55,8 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 - the `edit-video` skill (`.claude/skills/edit-video/SKILL.md`): the step or gotcha that says when to use it (step
   4's key list only names it).
 
-**Look for:** that the skill says *when* to use the key, not only that it exists. Until #35 adds a test, also
-check by hand that a new key read in `cuts.py` (through `edit` or the merged `spec`: `spec.get("cut"`,
-`spec["intro"]`, `"outro" in spec`) has a line in both files.
+**Look for:** that each new key has a real line in both files, saying *when* to use it, not only a mention. That
+the key is named in both is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key
+missing from `cuts.EDIT_KEYS`, or when a key there is not named (in quotes or backticks) in either file. It sees
+`spec.get("k"`, `spec["k"]` and `"k" in spec` (or `edit.`); a key read another way (through another variable, a
+name built at run time) escapes it: add it to `EDIT_KEYS` by hand.

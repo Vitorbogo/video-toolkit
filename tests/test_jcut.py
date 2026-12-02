@@ -167,12 +167,20 @@ class Apply(unittest.TestCase):
             return plan, [(i * (d + 1) + d, (i + 1) * (d + 1), "silence", "") for i in range(k - 1)]
         plan, removed = many(6)  # joins at 4, 8, 12, 16, 20 s of final video
         w = []
-        jcut.apply(plan, [[4.5], [9.5]], removed, 30, CLOSED, w)  # 4 s apart
-        self.assertTrue(any("apart" in x for x in w), w)
+        done = jcut.apply(plan, [[4.5], [9.5], [24.5]], removed, 30, CLOSED, w)  # 4 s apart, then 12 s after
+        done, _ = jcut.skip_too_close(plan, 30, w, done, [])
+        self.assertEqual([n for n, *_ in done], [0, 4])  # the later of the close pair is skipped, the third stays
+        self.assertNotIn("j", plan[2]); self.assertIn("j", plan[1]); self.assertIn("j", plan[5])
+        self.assertTrue(any("J-cut at 8.0 s" in x and "skipped" in x and "J-cut at 4.0 s" in x
+                            and f"{jcut.MIN_SPACING:g} s" in x for x in w), w)
         plan, removed = many(6)
         joins = timeline.Timeline(plan, 30).joins()
         got = [joins[c[0]].sound for c in jcut.candidates(plan, removed, 30, CLOSED)]
         self.assertEqual(got, [4.0, 16.0])
+
+    def test_too_close_is_one_boundary_for_asked_and_candidates(self):
+        M = jcut.MIN_SPACING  # exactly MIN_SPACING apart (float noise included) is far enough, a frame less is not
+        self.assertFalse(jcut.too_close(0.1 + 0.2, 0.3 + M)); self.assertTrue(jcut.too_close(0.0, M - 1 / 30))
 
 
 class Decide(unittest.TestCase):
@@ -205,6 +213,19 @@ class Decide(unittest.TestCase):
         self.assertNotIn("j", plan[1]); self.assertEqual(plan[1]["z"], 1.15); self.assertEqual(jc["applied"], [])
         md = cuts.report(plan, [], [], 6.5, w, jcuts=jc, fps=30)
         self.assertIn("one transition per join", md.split("## Warnings")[1])
+
+    def test_jcuts_too_close_skip_the_later_in_edit_plan(self):
+        ws = words(phrase("Isso é a primeira ideia.", 0.0) + phrase("Agora vem a segunda ideia.", 3.5)
+                   + phrase("E por fim a terceira ideia.", 7.0))
+        jc, w = {}, []
+        plan, _, _ = cuts.decide(ws, {"jcut": [[2.5], [6.0]]}, 10.0, lang="pt", warnings=w, mouth=CLOSED, jcuts=jc)
+        invariants(self, plan)
+        self.assertEqual(len(plan), 3)
+        self.assertIn("j", plan[1]); self.assertNotIn("j", plan[2])
+        self.assertEqual([n for n, *_ in jc["applied"]], [0])
+        md = cuts.report(plan, [], [], 10.0, w, jcuts=jc, fps=30)
+        self.assertIn("skipped", md.split("## Warnings")[1].split("##")[0])
+        self.assertNotIn("into piece 2", md.split("## J-cuts")[1].split("##")[0])
 
     def test_filler_join_is_not_a_candidate(self):
         ws = words(phrase("Isso é a primeira ideia.", 0.0) + [("ééé", 2.2, 3.0)] + phrase("Agora vem a segunda ideia.", 3.5))
@@ -310,10 +331,16 @@ class LCutApply(unittest.TestCase):
         plan = [{"s": i * 5.0, "e": i * 5.0 + 4.0, "ev": [[0.3, 3.8, "Uma ideia."]], "wt": [[0.3, 1.0]]}
                 for i in range(4)]
         removed = [(i * 5.0 + 4.0, (i + 1) * 5.0, "silence", "") for i in range(3)]
-        w = []
-        jcut.apply(plan, [[4.5]], removed, 30, CLOSED, w)
-        jcut.apply(plan, [[9.5]], removed, 30, CLOSED, w, kind=jcut.LCUT)
-        self.assertTrue(any("apart" in x and "L-cut" in x for x in w), w)
+        w = []  # J-cuts are applied before L-cuts, yet the later in the video is the one skipped, whatever its kind
+        j = jcut.apply(plan, [[9.5]], removed, 30, CLOSED, w)  # join at 8 s of final video
+        l = jcut.apply(plan, [[4.5]], removed, 30, CLOSED, w, kind=jcut.LCUT)  # join at 4 s
+        j, l = jcut.skip_too_close(plan, 30, w, j, l)
+        self.assertEqual((j, [n for n, *_ in l]), ([], [0]))
+        plan[3]["j"] = [0.5, "both"]  # a split edit already in the plan, later in the video: it goes, the L-cut stays
+        self.assertEqual(jcut.skip_too_close(plan, 30, w, [], l), ([], l))
+        self.assertNotIn("j", plan[3]); self.assertIn("j", plan[1])
+        self.assertNotIn("j", plan[2]); self.assertLess(plan[1]["j"][0], 0)
+        self.assertTrue(any("J-cut at 8.0 s" in x and "skipped" in x and "L-cut at 4.0 s" in x for x in w), w)
 
     def test_jcut_and_lcut_asked_for_one_join_are_both_dropped(self):
         plan, w = lplan(), []

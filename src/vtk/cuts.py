@@ -22,8 +22,8 @@ once (otherwise edit-plan.md and edit.json would read different clocks). The con
 off the transcript or the audio (cut, keep, trim, jcut, lcut, pause, intro, outro); zoom, blur and chapters were read
 off the picture and stay.
 
-edit.json (optional; times in seconds in the original recording). The skill's keys (style, pauses, cut, keep,
-replace, extra_fillers...) and ours (trim, zoom, blur, lang):
+edit.json (optional; times in seconds in the original recording). Every key is in EDIT_KEYS below; the engine's
+(cut, keep, fillers, style...: src/vtk/engine.py) and ours (trim, zoom, blur, lang...):
   "cut":  [[a, b, "note"]]  removes the whole words inside the range (warning if it catches none)
   "keep": [[a, b, "note"]]  keeps the words in the range (wins over the automatic cuts; note optional)
   "replace": {"chat GPT": "ChatGPT"}  applied to each caption's text (keys may have more than one word or end in
@@ -35,6 +35,18 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
   "lang": "en"              spoken language, when detection gets it wrong or can't tell
   "soft_retake_cues": ["refazendo"]  a retake cue the preset lacks (cuts only when the restart is confirmed;
                             "retake_cues" cut even without one). See engine.cue_retakes
+  "retake_cues": ["de novo do zero"]  a cue that only ever means "start over": with no restart found, the cue's own
+                            sentence still goes. Added to the preset's, like "soft_retake_cues"
+  "fillers": ["tipo"]       single words cut as fillers wherever said (not when fused to both neighbours), added
+                            to the preset's (presets/fillers-<lang>.json)
+  "extra_fillers": ["sabe"] cut as fillers only as a phrase of two or more words, or a word next to a comma (a word
+                            that is also ordinary speech); added to the preset's
+  "style": "tight"          the engine's pause limits and, with --zoom, how often the zoom alternates: "youtube"
+                            (default), "tight" or "podcast" (engine.PRESETS)
+  "pauses": {"max": 0.4}    "max": a pause longer than this (s) shrinks to a beat; overrides the style's
+  "stutters": false         turns off that automatic cut (a repeated word or two-word phrase); default on. So do "retakes": false
+                            (restarted sentences, cue retakes included) and "voiced_gaps": false (a pause over
+                            0.35 s but under "max" with sound in it)
   "intro": 6.2              the video opens at this time, raw (an opening without speech the engine would drop,
                             e.g. the author sitting down); only moves the first piece's start earlier
   "outro": 65.6             the video ends at this time, raw (speech the transcript missed, a closing beat);
@@ -45,8 +57,9 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             left out, src/vtk/jcut.py picks them per join (0.25 at a sentence end, 0.6 at a topic
                             change; camera only when the slide changes and the next words point at it). Checked
                             against its craft rules (silent gap, mouth closed, enough footage, one transition per
-                            join: skipped where the zoom changes, src/vtk/transitions.py): shortened or skipped, the
-                            reason in edit-plan.md. Joins that could take one are listed there with that choice.
+                            join: skipped where the zoom changes, src/vtk/transitions.py; at most one J/L-cut every
+                            10 s of final video: the later one skipped): shortened or skipped, the reason in
+                            edit-plan.md. Joins that could take one are listed there with that choice.
   "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
                             end to word start, on the frame) instead of the style's beat. Length optional: the natural
                             pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
@@ -99,6 +112,11 @@ MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
 MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
 MAX_ZOOM = 1.2
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
+# edit.json's top-level keys (CODING_STANDARDS rule 3): each one is named in this docstring and in the edit-video
+# skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
+PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
+EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
+             *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 
 
 def inside(w, a, b):
@@ -216,7 +234,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
-                       for k in ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")},
+                       for k in PRESET_LISTS},
             "short_words": lang_preset["short_words"]}
     for it in spec.get("cut", []):
         if not any(inside(w, float(it[0]), float(it[1])) for w in words):
@@ -317,6 +335,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
     applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
     l_applied = jcut.apply(plan, litems, removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
+    applied, l_applied = jcut.skip_too_close(plan, fps, warnings, applied, l_applied)  # the later one goes
     if jcuts is not None:
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
         jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,
