@@ -107,7 +107,8 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice)
-python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it)
+python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it),
+                                              # effects checked against plan.json and the render's duration first
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
 python3 src/vtk/face.py --name <name>   # reads videos/<name>/final.mp4 -> face.json + face_candidates.jpg (check it)
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres

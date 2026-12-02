@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import postaudio as pa, preset, video
@@ -165,17 +165,20 @@ class Name(unittest.TestCase):
         return calls[0]
 
     def sfx(self, cues):
+        with open(os.path.join(self.dir, "plan.json"), "w") as f: f.write('[{"s": 0.0, "e": 9.0, "ev": []}]')
         with open(os.path.join(self.dir, "sfx.json"), "w") as f: f.write(cues)
 
     def test_name_fills_in_out_and_the_preset_and_no_sfx_json_means_no_cues(self):
-        inp, out, audio, cues = self.main(["--name", "clip"])
+        inp, out, audio, cues, plan, fps = self.main(["--name", "clip"])
         self.assertEqual((inp, out), (os.path.join(self.dir, "render", "final.mov"), os.path.join(self.dir, "final.mp4")))
         self.assertEqual(audio, A)
         self.assertEqual(list(cues), [])
+        self.assertEqual((plan, fps), (None, 30.0))  # no cues: no plan needed
 
     def test_name_mixes_sfx_json_when_it_exists(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
-        self.assertEqual(self.main(["--name", "clip"])[3], [{"t": 1.0, "sound": "click"}])
+        _, _, _, cues, plan, _ = self.main(["--name", "clip"])
+        self.assertEqual((cues, plan), ([{"t": 1.0, "sound": "click"}], [{"s": 0.0, "e": 9.0, "ev": []}]))
 
     def test_no_sfx_skips_an_existing_sfx_json(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
@@ -183,7 +186,7 @@ class Name(unittest.TestCase):
 
     def test_explicit_flags_win(self):
         other = os.path.join(self.tmp.name, "x.mov"); open(other, "w").close()
-        inp, out, _, _ = self.main(["--name", "clip", "--in", other, "--out", "o.mp4"])
+        inp, out = self.main(["--name", "clip", "--in", other, "--out", "o.mp4"])[:2]
         self.assertEqual((inp, out), (other, "o.mp4"))
 
     def test_a_missing_sfx_file_is_a_clean_error(self):
@@ -195,6 +198,113 @@ class Name(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             pa.main(["--preset", "presets/tiktok-vertical.json", "--out", "o.mp4"])
         self.assertIn("--in or --name is required", err.getvalue())
+
+
+def fake_ffprobe(bindir, duration):
+    """An ffprobe that reports a 1080x1920 30 fps video of `duration` s (as in test_publish)."""
+    p = os.path.join(bindir, "ffprobe")
+    out = json.dumps({"streams": [{"width": 1080, "height": 1920, "r_frame_rate": "30/1"}],
+                      "format": {"duration": str(duration)}})
+    with open(p, "w") as f: f.write(f"#!/bin/sh\necho '{out}'\n")
+    os.chmod(p, 0o755)
+
+
+class Mixed(Exception):
+    """Raised by the patched ffmpeg: the checks let the mix through."""
+
+
+class PlanCheck(unittest.TestCase):
+    """sfx.json against plan.json before any ffmpeg call: the plan next to --sfx (or --plan), --no-plan, the render's
+    duration and a plan newer than sfx.json."""
+    PLAN = [{"s": 0.0, "e": 4.0, "ev": []}, {"s": 5.0, "e": 9.0, "ev": [], "j": [0.5, "both"]}]  # 8 s, J-cut at 4 s
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.dir = os.path.join(self.tmp.name, "clip"); os.makedirs(os.path.join(self.dir, "render"))
+        self.inp = os.path.join(self.dir, "render", "final.mov"); open(self.inp, "w").close()
+        self.bin = os.path.join(self.tmp.name, "bin"); os.mkdir(self.bin)
+        fake_ffprobe(self.bin, 8.0)
+        for p in (unittest.mock.patch.object(video, "VIDEOS", self.tmp.name),
+                  unittest.mock.patch.dict(os.environ, {"PATH": self.bin + os.pathsep + os.environ["PATH"]}),
+                  unittest.mock.patch.object(pa.ff, "run", self.no_ffmpeg),
+                  unittest.mock.patch.object(pa, "ffmpeg_ln", self.no_ffmpeg)):
+            p.start(); self.addCleanup(p.stop)
+        self.write("plan.json", self.PLAN)
+
+    @staticmethod
+    def no_ffmpeg(*a, **k): raise Mixed()
+
+    def write(self, name, data, folder=None):
+        path = os.path.join(folder or self.dir, name)
+        with open(path, "w") as f: json.dump(data, f)
+        return path
+
+    def main(self, *argv):
+        """postaudio without --name (the documented command with --sfx); returns (exit message or Mixed, stdout)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            try: pa.main(["--preset", "presets/tiktok-vertical.json", "--in", self.inp,
+                          "--out", os.path.join(self.dir, "final.mp4"), *argv])
+            except SystemExit as e: return str(e.code), out.getvalue()
+            except Mixed as e: return e, out.getvalue()
+        self.fail("postaudio returned without mixing or exiting")
+
+    def test_refuses_a_whoosh_on_a_jcut_join_with_the_plan_next_to_sfx_json(self):
+        sfx_json = self.write("sfx.json", [{"t": 4.2, "sound": "whoosh-short"}])
+        msg, _ = self.main("--sfx", sfx_json)
+        self.assertIn("sfx.json has problems", msg)
+        self.assertIn("#0: whoosh at 4.2s on the join", msg)
+
+    def test_refuses_a_cue_outside_the_video(self):
+        msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 8.5, "sound": "click"}]))
+        self.assertIn("#0: t=8.5 outside the video", msg)
+
+    def test_an_explicit_plan_that_does_not_exist_exits(self):
+        nope = os.path.join(self.tmp.name, "nope.json")
+        msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 2.0, "sound": "click"}]), "--plan", nope)
+        self.assertEqual(msg, f"{nope} not found")
+
+    def test_cues_with_no_plan_found_exit_and_say_how_to_go_on(self):
+        os.remove(os.path.join(self.dir, "plan.json"))
+        msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 2.0, "sound": "click"}]))
+        self.assertIn(os.path.join(self.dir, "plan.json") + " not found", msg)
+        self.assertIn("--no-plan", msg)
+
+    def test_name_takes_the_folders_plan_even_with_sfx_elsewhere(self):
+        other = os.path.join(self.tmp.name, "other"); os.mkdir(other)
+        sfx_json = self.write("sfx.json", [{"t": 4.2, "sound": "whoosh-short"}], other)
+        msg, _ = self.main("--name", "clip", "--sfx", sfx_json)
+        self.assertIn("#0: whoosh at 4.2s on the join", msg)
+
+    def test_a_render_whose_duration_differs_from_the_plans_by_more_than_a_frame_exits(self):
+        sfx_json = self.write("sfx.json", [{"t": 2.0, "sound": "click"}])
+        fake_ffprobe(self.bin, 8.1)  # 3 frames longer at 30 fps: rendered from another plan
+        msg, _ = self.main("--sfx", sfx_json)
+        self.assertIn("8.10 s", msg); self.assertIn("8.00 s", msg); self.assertIn("render.py", msg)
+        fake_ffprobe(self.bin, 8.02)  # within one frame
+        self.assertIsInstance(self.main("--sfx", sfx_json)[0], Mixed)
+
+    def test_a_plan_newer_than_sfx_json_warns_and_still_mixes(self):
+        sfx_json = self.write("sfx.json", [{"t": 2.0, "sound": "click"}])
+        plan = os.path.join(self.dir, "plan.json")
+        os.utime(sfx_json, (1000, 1000)); os.utime(plan, (2000, 2000))
+        res, out = self.main("--sfx", sfx_json)
+        self.assertIsInstance(res, Mixed)
+        self.assertIn("warning: ", out); self.assertIn("newer than", out)
+        os.utime(plan, (500, 500))
+        self.assertNotIn("warning", self.main("--sfx", sfx_json)[1])
+
+    def test_a_plan_render_would_refuse_is_a_clean_error(self):
+        self.write("plan.json", [self.PLAN[0], dict(self.PLAN[1], j=[5.0, "both"])])
+        msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 2.0, "sound": "click"}]))
+        self.assertIn("plan.json: piece 1: J-cut lead", msg)
+
+    def test_no_plan_runs_only_the_basic_check(self):
+        sfx_json = self.write("sfx.json", [{"t": 4.2, "sound": "whoosh-short"}])
+        res, out = self.main("--sfx", sfx_json, "--no-plan")
+        self.assertIsInstance(res, Mixed); self.assertIn("basic check only", out)
+        msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 4.2, "sound": "nope"}]), "--no-plan")
+        self.assertIn("sound 'nope' does not exist", msg)
 
 
 if __name__ == "__main__":

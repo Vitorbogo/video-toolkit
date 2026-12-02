@@ -11,7 +11,8 @@
 sfx.json: [{"t": 11.0, "sound": "whoosh-short"}, {"t": 7.5, "sound": "pop-blip", "vol": 0.25}, ...]
   t   = moment in the FINAL video (after the cuts) where the effect "hits". The sound starts a little earlier
         (each sound's "hit" is in CATALOG), so the whoosh passes exactly on the cut.
-  vol = optional, CATALOG default. Mixing is done by postaudio.py --sfx, before loudnorm.
+  vol = optional, CATALOG default. Mixing is done by postaudio.py --sfx, before loudnorm, which checks the list
+        against plan.json again (check_plan, the same verdict as `check`).
 Usage rules (where each sound goes): .claude/skills/sound-effects/SKILL.md.
 """
 import argparse, os, sys, wave
@@ -135,6 +136,13 @@ def check(cues, duration=None, tl=None):
     return errors
 
 
+def check_plan(cues, plan, fps):
+    """check() against plan.json's list at fps: the video's duration and its joins come from the plan's
+    timeline.Timeline, so every caller (sfx.py check, postaudio.py) gives the same verdict. Raises
+    timeline.TimelineError for a plan render would refuse."""
+    return check(cues, tl=timeline.Timeline(plan, fps))
+
+
 def mix_filter(cues, voice="[voice]", first_input=1, output="[mix]"):
     """-filter_complex fragment: delays each effect to its t (minus the hit) and mixes it with the voice.
     The effects come in as inputs first_input, first_input+1, ... in the order of `cues`."""
@@ -186,9 +194,8 @@ def main(argv=None):
     if v and a.plan is None: a.plan = v.path(workspace.PLAN)  # under --name the plan is required (issue #21)
     cues = workspace.load(a.sfx)
     plan = workspace.load_plan(a.plan, v) if a.plan else None
-    try: tl = timeline.Timeline(plan, plan_fps(a.preset, a.plan)) if plan else None
+    try: errors = check_plan(cues, plan, plan_fps(a.preset, a.plan)) if plan is not None else check(cues)
     except timeline.TimelineError as e: sys.exit(f"sfx: {e}")
-    errors = check(cues, tl=tl)
     for e in errors: print("ERROR", e)
     if errors: sys.exit(1)
     print(f"ok: {len(cues)} effects")

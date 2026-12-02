@@ -27,7 +27,8 @@ Craft rules, true for any author:
   `edit-plan.md`). To keep the later one, drop the earlier from `edit.json`.
 - One transition per join: a J-cut takes no whoosh or zoom punch-in on the same join (one check,
   `src/vtk/transitions.py`: `cuts.py` skips a J-cut where the zoom changes, reason in `edit-plan.md`; `sfx.py
-  check --plan` refuses the whoosh). A join that doesn't end a sentence is skipped.
+  check --plan` and `postaudio.py --sfx` refuse the whoosh, so a J-cut added after the effects were approved
+  is caught at the audio step: move or drop that whoosh in `sfx.json`). A join that doesn't end a sentence is skipped.
 - Approve J-cuts on the preview, never from `edit-plan.md`: nobody can judge one from a table.
 
 ## L-cut

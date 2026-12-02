@@ -37,5 +37,8 @@ Which sounds the author approved or rejected, and how much they like effects at 
 4. `python3 src/vtk/sfx.py check --name <name>`.
 5. Show the list to the author together with the cuts review, with the sentence for each moment. They approve or
    remove.
-6. At the audio step: `postaudio.py --name <name>` mixes `videos/<name>/sfx.json` on its own when it exists (no file, or `[]`: no effects; `--no-sfx` skips it). The effects are mixed in before the audio chain
+6. At the audio step: `postaudio.py --name <name>` mixes `videos/<name>/sfx.json` on its own when it exists (no file, or `[]`: no effects; `--no-sfx` skips it). Before mixing it checks `sfx.json` against
+   `plan.json` again (J-cuts added after step 4, a cue past the end), refuses a `render/final.mov` whose duration
+   isn't the plan's (render again), and warns when `plan.json` is newer than `sfx.json` (after a re-cut the times may
+   be stale: check them with `sfx.py marks`). The effects are mixed in before the audio chain
    (they go through the gentle 2:1 compressor with the voice, and then loudnorm), so the result stays at -14 LUFS.
