@@ -4,6 +4,7 @@
   v = Video("my-video")          # plain name under videos/, or an absolute folder (tests, other disks)
   v.dir, v.name, v.path("covers")
   fill(ap, a, {"video": FINAL})  # --video given wins; else videos/<name>/final.mp4; else usage error
+  fill(ap, a, {"preset": preset}) # a callable default: preset(v) picks the file (here, with a fallback)
 
 This is the part of issue #25 that the --name defaults need; #25 adds the readers (edit, transcript, plan, preset,
 lang).
@@ -14,6 +15,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 VIDEOS = os.path.join(ROOT, "videos")  # the single seam tests patch
 FINAL = "final.mp4"   # the final video (postaudio.py output), read by face, thumb and publish
 THUMB = "thumb.json"  # the covers spec (thumb.py)
+PLAN = "plan.json"    # the reviewed cuts and captions (cuts.py output)
+SFX = "sfx.json"      # the sound effects (skill sound-effects)
+RENDER = "render"     # render.py's final render folder (render/final.mov goes to postaudio.py)
+BASE_PRESET = os.path.join(ROOT, "presets", "tiktok-vertical.json")
 
 
 class Video:
@@ -34,15 +39,24 @@ class Video:
         return os.path.join(self.dir, *parts)
 
 
+def preset(v):
+    """The video's preset: videos/<name>/preset.json if it exists, else the base preset (cuts.py's fallback)."""
+    p = v.path("preset.json")
+    return p if os.path.exists(p) else BASE_PRESET
+
+
 def fill(ap, a, defaults):
-    """For each {flag: file name} in defaults, a flag left out takes videos/<name>/<file>. Returns the Video, or None
-    without --name. A flag left out without --name, or a bad --name, is a usage error (ap.error)."""
+    """For each {dest: file name} in defaults, a flag left out takes videos/<name>/<file>; a callable file is called
+    with the Video and returns the path. Returns the Video, or None without --name. A flag left out without --name,
+    or a bad --name, is a usage error (ap.error) that names the flag as typed (--in for dest "inp")."""
     v = None
     if a.name is not None:
         try: v = Video(a.name)
         except ValueError as e: ap.error(f"--name {e}")
     for flag, file in defaults.items():
         if getattr(a, flag) is None:
-            if v is None: ap.error(f"--{flag} or --name is required")
-            setattr(a, flag, v.path(file))
+            if v is None:
+                opt = next((x.option_strings[0] for x in ap._actions if x.dest == flag and x.option_strings), f"--{flag}")
+                ap.error(f"{opt} or --name is required")
+            setattr(a, flag, file(v) if callable(file) else v.path(file))
     return v

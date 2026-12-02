@@ -89,6 +89,7 @@ from vtk import lang as lng
 from vtk import pauses
 from vtk import preset
 from vtk import transitions
+from vtk import video as workspace
 
 PRE_ROLL = 0.10   # same as the skill's PRE_ROLL: a piece never opens less than this before a word
 TAIL = 0.03       # slack after a word (the skill's, when there is no audio measurement)
@@ -447,8 +448,7 @@ def main():
     if os.path.exists(pp) and not a.force: sys.exit(f"ERROR: {os.path.relpath(pp, ROOT)} already exists (reviewed captions?). Use --force to overwrite.")
     ep = a.edit or os.path.join(vdir, "edit.json")
     edit = read_json(ep) if a.edit or os.path.exists(ep) else {}
-    pv = os.path.join(vdir, "preset.json")
-    P = preset.load(a.preset or (pv if os.path.exists(pv) else "presets/tiktok-vertical.json"))
+    P = preset.load(a.preset or workspace.preset(workspace.Video(vdir)))
     fps = float(P.get("canvas", {}).get("fps", 30))
     transcript = read_json(a.transcript or os.path.join(vdir, "transcript.json"))
     why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or os.path.join(vdir, "transcript.json"), ROOT))

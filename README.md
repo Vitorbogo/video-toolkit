@@ -87,8 +87,8 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #    plan.json keeps in "wt" the start of each word: the caption highlights the spoken word (text changed by
 #    a replace with a different word count falls back to an estimate from word length)
 # 2b. sound effects (skill sound-effects): videos/<name>/sfx.json, reviewed together with the cuts
-python3 src/vtk/sfx.py marks --plan videos/<name>/plan.json     # times in the final video, to pick the moments
-python3 src/vtk/sfx.py check --sfx videos/<name>/sfx.json --plan videos/<name>/plan.json
+python3 src/vtk/sfx.py marks --name <name>   # times in the final video (plan.json), to pick the moments
+python3 src/vtk/sfx.py check --name <name>   # sfx.json against plan.json
 # 2c. illustrations (skill illustrations), only when the video lacks visual content or when asked
 python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <final video s>
 #    videos/<name>/illustration/ (HyperFrames project from the style's example, brand.css, fonts) + style.json;
@@ -101,15 +101,13 @@ python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--st
 # 3. preview and final: resumes where it stopped and redoes only the clips whose segment, preset or options changed
 #    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
 #    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
-python3 src/vtk/render.py --preset videos/<name>/preset.json --video RECORDING.mov \
-  --plan videos/<name>/plan.json --out videos/<name>/render_prev --scale 0.5 --crf 30
-python3 src/vtk/render.py --preset videos/<name>/preset.json --video RECORDING.mov \
-  --plan videos/<name>/plan.json --out videos/<name>/render
-#    (+ --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run)
+python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
+python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/
+#    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
+#    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice)
-python3 src/vtk/postaudio.py --preset videos/<name>/preset.json --in videos/<name>/render/final.mov --out videos/<name>/final.mp4 \
-  [--sfx videos/<name>/sfx.json]
+python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it)
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
 python3 src/vtk/face.py --name <name>   # reads videos/<name>/final.mp4 -> face.json + face_candidates.jpg (check it)
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
@@ -131,8 +129,7 @@ Every output has the same frame count and audio length (checked); `<tag>_report.
 
 ```bash
 # default variants: hard cut, punch-in 1.1, J-cut V 0.25 and 0.6 (V = voice before picture, from B's first word)
-python3 src/vtk/variants.py --preset videos/<name>/preset.json --video RECORDING.mov \
-  --plan videos/<name>/plan.json --join 2 --out videos/<name>/variants
+python3 src/vtk/variants.py --name <name> --video RECORDING.mov --join 2   # out: videos/<name>/variants
 # your own list: any plan.json key set on the target piece (null removes it); a negative "j" is an L-cut
 #   --variants '[{"name": "hard", "j": null}, {"name": "L0.3", "j": [-0.3, "both"]}, {"name": "J-cam", "V": 0.4, "area": "camera"}]'
 #   the J-cut tests of #8 also had one area only: {"name": "J0.25-slide", "V": 0.25, "area": "slide", "z": null}

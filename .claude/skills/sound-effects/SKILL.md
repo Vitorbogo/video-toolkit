@@ -24,7 +24,7 @@ Which sounds the author approved or rejected, and how much they like effects at 
 
 ## How to decide
 
-1. `python3 src/vtk/sfx.py marks --plan videos/<name>/plan.json` lists the start of each segment and of each
+1. `python3 src/vtk/sfx.py marks --name <name>` lists the start of each segment and of each
    caption, already in final video time.
 2. Pick few moments. Think one effect every 8 to 15 s, never less than 3.5 s between two (`check` rejects it).
    Don't put a whoosh on every cut: only where the topic changes. Never an effect over the hook in the first 2 s
@@ -34,8 +34,8 @@ Which sounds the author approved or rejected, and how much they like effects at 
    At a J-cut or an L-cut (`marks` prints "J-cut: picture changes at ..." or "L-cut: ...") the cut you see is that
    time, not the segment start. A join takes one transition: `check --plan` refuses a whoosh on a join that already
    has one (a J-cut, an L-cut, or a zoom change: the punch-in or punch-out between two segments).
-4. `python3 src/vtk/sfx.py check --sfx videos/<name>/sfx.json --plan videos/<name>/plan.json`.
+4. `python3 src/vtk/sfx.py check --name <name>`.
 5. Show the list to the author together with the cuts review, with the sentence for each moment. They approve or
    remove.
-6. At the audio step: `postaudio.py ... --sfx videos/<name>/sfx.json`. The effects are mixed in before the audio chain
+6. At the audio step: `postaudio.py --name <name>` mixes `videos/<name>/sfx.json` on its own when it exists (no file, or `[]`: no effects; `--no-sfx` skips it). The effects are mixed in before the audio chain
    (they go through the gentle 2:1 compressor with the voice, and then loudnorm), so the result stays at -14 LUFS.

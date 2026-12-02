@@ -2,9 +2,10 @@
 """Renders each plan segment in 9:16 (face + slide + captions), from a preset, and joins them all.
 
 Usage:
-  python3 src/vtk/render.py --preset presets/tiktok-vertical.json --video RECORDING.mov \
-      --plan videos/<name>/plan.json --out render_final --scale 1.0 --crf 20
-  # light preview: --scale 0.5 --crf 30
+  python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
+  python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # = --out videos/<name>/render_prev --scale 0.5 --crf 30
+  --name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none),
+  --plan (videos/<name>/plan.json) and --out; each flag given wins, and without --name they are required.
 Outputs in --out: c00.mov, c01.mov... (picture only, one clip per piece of the PICTURE timeline), sound.wav (the
 whole sound track, PCM 48 kHz), list.txt and, when all clips are ready, final.mov (clips joined without re-encoding,
 plus sound.wav). Then: vtk/postaudio.py --in <out>/final.mov.
@@ -46,7 +47,7 @@ from dataclasses import dataclass, field
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import preset
+from vtk import preset, video as workspace
 from vtk import captions, ff, jcut, transitions
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
@@ -370,13 +371,21 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--preset", required=True); ap.add_argument("--video", required=True)
-    ap.add_argument("--plan", required=True); ap.add_argument("--out", required=True)
-    ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--crf", default="20")
+    ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
+    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--video", required=True)
+    ap.add_argument("--plan", help="default: videos/<name>/plan.json")
+    ap.add_argument("--out", help="default: videos/<name>/render (render_prev with --preview)")
+    ap.add_argument("--preview", action="store_true", help="light preview: --out .../render_prev --scale 0.5 --crf 30")
+    ap.add_argument("--scale", type=float); ap.add_argument("--crf")
     ap.add_argument("--budget", type=float, default=math.inf)
     ap.add_argument("--camera-filter", default=None, help="off|natural (default: the preset's)")
     ap.add_argument("--panel", help="illustration video (skill illustrations), in final video time, in place of the slide")
     a = ap.parse_args(argv)
+    workspace.fill(ap, a, {"preset": workspace.preset, "plan": workspace.PLAN,
+                           "out": workspace.RENDER + ("_prev" if a.preview else "")})
+    if a.scale is None: a.scale = 0.5 if a.preview else 1.0
+    if a.crf is None: a.crf = "30" if a.preview else "20"
     P = preset.load(a.preset)
     with open(a.plan, encoding="utf-8") as f:
         plan = json.load(f)
