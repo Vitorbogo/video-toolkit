@@ -238,7 +238,7 @@ def frame(video, t, R):
                      (R["w"], R["h"]))
     except ff.FFmpegError as e:
         sys.exit("could not extract the frame at t=%gs from %s: %s%s" % (
-            t, video, e, " (time past the end of the video?)" if "no " in str(e)[:3] else ""))
+            t, video, e, " (time past the end of the video?)" if e.no_frame else ""))
     return Image.frombytes("RGB", (R["w"], R["h"]), px)
 
 

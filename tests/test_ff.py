@@ -55,8 +55,9 @@ class Real(unittest.TestCase):
             ff.grab(self.video, 0.5, "scale=32:24", (64, 48))  # not what came out
 
     def test_grab_past_the_end_is_an_error(self):
-        with self.assertRaises(ff.FFmpegError):
+        with self.assertRaises(ff.FFmpegError) as e:
             ff.grab(self.video, 30, None, (320, 240))
+        self.assertTrue(e.exception.no_frame)
 
     def test_pcm(self):
         self.assertEqual(len(ff.pcm(self.video, 8000)), 2 * 8000 * 2)  # 2 s, mono, 16-bit
@@ -65,6 +66,7 @@ class Real(unittest.TestCase):
     def test_run_raises_with_the_stderr_tail(self):
         with self.assertRaises(ff.FFmpegError) as e:
             ff.run(["-i", os.path.join(self.d, "missing.mov"), "-f", "null", "-"])
+        self.assertFalse(e.exception.no_frame)
         self.assertIn("missing.mov", str(e.exception))
         self.assertIn("missing.mov", e.exception.stderr)
 

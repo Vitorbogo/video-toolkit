@@ -279,7 +279,8 @@ def concat(outdir, total):
         ff.run(["-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-i", "sound.wav",
                 "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-f", "mov", tmp], cwd=outdir)
     except ff.FFmpegError as e:
-        raise RenderError(f"render: joining the clips: {e}")
+        raise RenderError(f"render: all {total} clips are ready, but joining them failed (run again to retry "
+                          f"the join only): {e}")
     os.replace(tmp, os.path.join(outdir, "final.mov"))
 
 
@@ -323,7 +324,10 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     errs = check_source(P["source"], size, plan)
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
-    captions.check_font(P["subtitles"])
+    try:
+        captions.check_font(P["subtitles"])
+    except SystemExit as e:
+        raise RenderError(str(e.code))
     cf_mode = camera_filter or P["camera_filter"]["mode"]
     if cf_mode not in P["camera_filter"]:
         raise RenderError(f"render: --camera-filter {cf_mode} does not exist in the preset (camera_filter).")

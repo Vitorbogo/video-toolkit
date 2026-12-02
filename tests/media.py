@@ -1,10 +1,11 @@
 """Shared media fixtures for the tests that run real ffmpeg: a lavfi recording, the tiny preset that crops it, and
 the skip for a machine without ffmpeg. Production and tests run the same ffmpeg; only the input differs."""
-import json, os, shutil, subprocess, sys, unittest
+import json, os, shutil, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
+from vtk import ff  # noqa: E402
 
 skip_without_ffmpeg = unittest.skipIf(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
                                       "no ffmpeg/ffprobe")
@@ -21,10 +22,9 @@ def recording(path, d=3, video=None):
     """A W x H, FPS fps recording with a sine sound, d s long. video: another lavfi picture source (default
     testsrc2, which moves: frames differ and every area has detail)."""
     src = video or f"testsrc2=s={W}x{H}:r={FPS}:d={d}"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", src,
-                    "-f", "lavfi", "-i", f"sine=f=440:sample_rate=48000:d={d}", "-map", "0:v", "-map", "1:a",
-                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path],
-                   check=True)
+    ff.run(["-y", "-f", "lavfi", "-i", src, "-f", "lavfi", "-i", f"sine=f=440:sample_rate=48000:d={d}",
+            "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", path])
     return path
 
 

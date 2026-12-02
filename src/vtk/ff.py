@@ -10,7 +10,7 @@ stay outside for now: face.frames (a stream read frame by frame) and clock.audio
     pcm(path, sr, ch=1, af=None) -> bytes       the 1st audio stream as signed 16-bit PCM
 
 Every failure, the binary missing included, raises FFmpegError (message: what failed and stderr's tail; .stderr:
-all of it; .missing: the binary itself is not installed). Callers turn it into their own error (SystemExit for a
+all of it; .missing: the binary itself is not installed; .no_frame: grab got no frame of the asked size). Callers turn it into their own error (SystemExit for a
 CLI).
 """
 import json, subprocess
@@ -23,9 +23,9 @@ TAIL = 400  # characters of stderr kept in the message
 
 
 class FFmpegError(Exception):
-    def __init__(self, msg, stderr="", missing=False):
+    def __init__(self, msg, stderr="", missing=False, no_frame=False):
         super().__init__(msg + (f": {stderr.strip()[-TAIL:]}" if stderr.strip() else ""))
-        self.stderr, self.missing = stderr, missing
+        self.stderr, self.missing, self.no_frame = stderr, missing, no_frame
 
 
 def _call(argv, cwd=None):
@@ -91,7 +91,8 @@ def grab(path, t, vf, size):
     r = run(["-ss", f"{t:.4f}", "-i", path, "-frames:v", "1", *(["-vf", vf] if vf else []),
              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], binary=True)
     if len(r.stdout) != w * h * 3:
-        raise FFmpegError(f"no {w}x{h} frame of {path} at {t:g} s (got {len(r.stdout)} bytes)", r.stderr)
+        raise FFmpegError(f"no {w}x{h} frame of {path} at {t:g} s (got {len(r.stdout)} bytes)", r.stderr,
+                          no_frame=True)
     return r.stdout
 
 

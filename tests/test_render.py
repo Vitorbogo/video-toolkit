@@ -306,6 +306,15 @@ class Errors(unittest.TestCase):
                 render.render_plan([SEG], P, os.path.join(d, "v.mov"), d, panel=os.path.join(d, "none.mp4"))
         self.assertIn("none.mp4", str(e.exception))
 
+    @media.skip_without_ffmpeg
+    def test_a_missing_font_is_a_render_error(self):
+        Q = preset.load(REC["preset"])
+        Q["subtitles"] = dict(Q["subtitles"], font_file="assets/fonts/does-not-exist.ttf")
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(render.RenderError) as e:
+                render.render_plan(RealRender.PLAN[:1], Q, REC["video"], d)
+        self.assertIn("font_file", str(e.exception))
+
     def test_main_turns_a_render_error_into_an_exit(self):
         with tempfile.TemporaryDirectory() as d:
             plan = os.path.join(d, "plan.json"); dump([{"s": 2, "e": 2}], plan)
