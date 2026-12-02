@@ -30,8 +30,9 @@ Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
     calling attention); LONG_V only at a topic change (a speech gap of TOPIC_GAP or more, the engine's long_gap)
     and only if the footage covers it, else SHORT_V.
 
-  - at most one J/L-cut every MIN_SPACING s of final video: more and the device shows (candidates keep that
-    spacing, split edits asked for closer together get a warning);
+  - at most one J/L-cut every MIN_SPACING s of final video: more and the device shows. Candidates keep that
+    spacing; of split edits asked for closer together the later one in the video is skipped, J-cut or L-cut
+    (skip_too_close()), the reason in edit-plan.md;
   - one transition per join (the check lives in transitions.py): a J/L-cut on a join that already has one (a zoom
     change) is skipped, and the join is no candidate. The zoom wins: it (edit.json "zoom" or --zoom) frames the
     whole piece and is placed first; the author who wants the J/L-cut drops the zoom in edit.json. A join asked for
@@ -96,6 +97,11 @@ def snap_lead(v, pre, vmax, fps):
     the first word: next frame up (V never less than asked; 0.05 frame of slack for "wt" kept to 3 decimals),
     never past what the footage allows (vmax)."""
     return min(math.ceil(round((v + pre) * fps, 6) - 0.05) / fps, floor_frame(vmax + pre, fps))
+
+
+def too_close(a, b):
+    """Are two split edits at final-video times a and b closer than the spacing rule allows (MIN_SPACING)?"""
+    return abs(a - b) < MIN_SPACING - 1e-6
 
 
 def frame_starts(nframes):
@@ -276,7 +282,8 @@ def split_name(c):
 def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=(), pointing=(), kind=JCUT):
     """edit.json "jcut" (or, kind=LCUT, "lcut") items -> "j": [lead, area] on the piece each join leads into (a
     negative lead for the L-cut). Returns [(n, V, area, why)]. Length and area the item leaves out are chosen by
-    choose(). A join that already has a transition (a zoom change, a split edit placed before) is skipped."""
+    choose(). A join that already has a transition (a zoom change, a split edit placed before) is skipped. The
+    spacing between split edits is skip_too_close()'s, once both kinds are placed."""
     warnings = [] if warnings is None else warnings
     pointing = pointing if kind.pointing else ()
     done = []
@@ -307,13 +314,26 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
         lead = snap_lead(v, pad, vmax, fps)
         plan[n + 1]["j"] = [round(kind.sign * lead, 6), area]
         done.append((n, round(lead - pad, 3), area, why + (f"; {note}" if note else "")))
-    mine = {n for n, *_ in done}
-    split = sorted((join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1]))
-    for (a, m), (b, k) in zip(split, split[1:]):
-        if b - a < MIN_SPACING and (m in mine or k in mine):
-            warnings.append(f"{split_name(plan[m + 1])} at {a:.1f} s and {split_name(plan[k + 1])} at {b:.1f} s of the "
-                            f"final video: less than {MIN_SPACING:g} s apart (the device starts to show)")
     return done
+
+
+def skip_too_close(plan, warnings, applied, l_applied):
+    """The spacing rule, once every split edit is placed: walking the plan's J/L-cuts in final-video order, one
+    too_close() to the last one kept is skipped (its "j" removed, the reason in warnings), whatever its kind: no
+    craft rule ranks two split edits, so the later one goes and the author who wants it drops the earlier in
+    edit.json. applied, l_applied = apply()'s results for the J-cuts and the L-cuts -> the same lists without the
+    skipped joins. A split edit skipped here gives back footage the other checks counted as taken: the ones kept may
+    be shorter than the footage now allows, never longer."""
+    last = None  # final-video time and join of the last split edit kept
+    for t, n in [(join_time(plan, n), n) for n in range(len(plan) - 1) if transitions.lead(plan[n + 1])]:
+        if last is None or not too_close(t, last[0]): last = (t, n); continue
+        warnings.append(f"{split_name(plan[n + 1])} at {t:.1f} s of the final video (join {plan[n]['e']:.2f}|"
+                        f"{plan[n + 1]['s']:.2f}) skipped: {t - last[0]:.1f} s after the {split_name(plan[last[1] + 1])}"
+                        f" at {last[0]:.1f} s (at most one J/L-cut every {MIN_SPACING:g} s, or the device shows; to "
+                        f"keep it, drop the earlier one in edit.json)")
+        del plan[n + 1]["j"]
+    kept = lambda done: [it for it in done if transitions.lead(plan[it[0] + 1])]
+    return kept(applied), kept(l_applied)
 
 
 def same_join(plan, jitems, litems, warnings):
@@ -341,7 +361,7 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
     busy = transitions.at(plan)  # one transition per join: a join that has one takes no J/L-cut
     for n in range(len(plan) - 1):
         if "j" in plan[n + 1] or n in busy or not sentence_end(plan[n]): continue
-        if any(abs(join_time(plan, n) - x) < MIN_SPACING for x in taken): continue
+        if any(too_close(join_time(plan, n), x) for x in taken): continue
         area, v, why = choose(plan, n, kept, scenes, pointing)
         vmax, limit = kind.check(plan, n, removed, fps, area, mouth, kept)
         if vmax is None: continue

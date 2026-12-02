@@ -45,8 +45,9 @@ replace, extra_fillers...) and ours (trim, zoom, blur, lang):
                             left out, src/vtk/jcut.py picks them per join (0.25 at a sentence end, 0.6 at a topic
                             change; camera only when the slide changes and the next words point at it). Checked
                             against its craft rules (silent gap, mouth closed, enough footage, one transition per
-                            join: skipped where the zoom changes, src/vtk/transitions.py): shortened or skipped, the
-                            reason in edit-plan.md. Joins that could take one are listed there with that choice.
+                            join: skipped where the zoom changes, src/vtk/transitions.py; at most one J/L-cut every
+                            10 s of final video: the later one skipped): shortened or skipped, the reason in
+                            edit-plan.md. Joins that could take one are listed there with that choice.
   "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
                             end to word start, on the frame) instead of the style's beat. Length optional: the natural
                             pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
@@ -321,6 +322,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
     applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
     l_applied = jcut.apply(plan, litems, removed, fps, mouth, warnings, **ctx, kind=jcut.LCUT)
+    applied, l_applied = jcut.skip_too_close(plan, warnings, applied, l_applied)  # the later one goes
     if jcuts is not None:
         jcuts["applied"], jcuts["candidates"] = applied, jcut.candidates(plan, removed, fps, mouth, **ctx)
         jcuts["l_applied"], jcuts["l_candidates"] = l_applied, jcut.candidates(plan, removed, fps, mouth, **ctx,
