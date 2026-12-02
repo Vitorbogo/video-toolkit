@@ -341,6 +341,21 @@ class Main(unittest.TestCase):
         self.assertIn("WARNING: language not checked", out)
         self.assertIn("edit.json", out)
 
+    def test_language_not_checked_names_a_missing_transcript(self):
+        self.write("meta.json", meta(lang="en"))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("WARNING: language not checked", out)
+        self.assertIn("no transcript.json", out)
+
+    def test_unsupported_spoken_language_is_an_error(self):
+        # an unsupported code is not "can't tell": cuts.py refuses it, so publish does too
+        self.write("meta.json", meta(lang="en"))
+        self.write("edit.json", {"lang": "es"})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: language 'es' (from edit.json) is not supported", out)
+
     def test_lang_shown_and_content_kept_as_written(self):
         self.write("meta.json", meta(lang="en", titles=["The 4 parts of a good prompt"]))
         self.assertEqual(self.run_main()[0], 0)

@@ -97,11 +97,12 @@ class Resolve(unittest.TestCase):
         for args in (({"lang": "es"}, self.T_PT), ({}, dict(self.T_PT, lang="es"))):
             with self.assertRaises(ValueError) as e:
                 lang.resolve(*args)
+            self.assertNotIsInstance(e.exception, lang.Undetected)
             self.assertIn("'es'", str(e.exception)); self.assertIn("\"lang\" in videos/<name>/edit.json", str(e.exception))
 
     def test_undetectable_language_says_how_to_fix(self):
         for t in (transcript("Primeira frase. Segunda frase."), {}):
-            with self.assertRaises(ValueError) as e:
+            with self.assertRaises(lang.Undetected) as e:
                 lang.resolve({}, t)
             self.assertIn("could not tell", str(e.exception)); self.assertIn("edit.json", str(e.exception))
 

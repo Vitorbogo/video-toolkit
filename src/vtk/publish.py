@@ -266,17 +266,22 @@ def main(argv=None):
     dur = None
     try: dur = duration(a.video)
     except ValueError as e: errors.append(str(e))
-    edit, transcript = ((read_json(v.path(f), f, errors) if os.path.exists(v.path(f)) else None) or {}
-                        for f in ("edit.json", "transcript.json"))
-    spoken = unchecked = None
-    try: spoken, _ = lng.resolve(edit, transcript)  # same language cuts.py used
-    except ValueError as e: unchecked = str(e)
+    def optional_json(f):
+        return (read_json(v.path(f), f, errors) if os.path.exists(v.path(f)) else None) or {}
+    edit, transcript = optional_json("edit.json"), optional_json("transcript.json")
+    spoken = why_unchecked = None
+    try: spoken, _ = lng.resolve(edit, transcript)  # the language cuts.py used
+    except lng.Undetected as e:  # too little text to tell: warn (issue #20's decision)
+        why_unchecked = str(e) if os.path.exists(v.path("transcript.json")) else \
+            "no transcript.json and no \"lang\" in edit.json"
+    except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
+        errors.append(str(e))
     if M is not None and P is not None:
         M = nfc(M)
         e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken)
         errors += e2
-        if unchecked and isinstance(M, dict) and M.get("lang"):
-            warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {unchecked}")
+        if why_unchecked and isinstance(M, dict) and M.get("lang"):
+            warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
 
     stale = out + ".stale"
     if errors:
