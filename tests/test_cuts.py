@@ -366,24 +366,12 @@ class Language(unittest.TestCase):
     T_PT = {"words": words(phrase("Hoje eu quero mostrar para vocês como isso é feito."))}
     T_EN = {"words": words(phrase("Today I want to show you how this is done and why it is free."))}
 
-    def test_order_edit_transcript_detection(self):
-        both = dict(self.T_PT, lang="en")
-        self.assertEqual(cuts.resolve_lang({"lang": "pt"}, both), ("pt", "edit.json"))
-        self.assertEqual(cuts.resolve_lang({}, both), ("en", "transcript.json"))
-        code, why = cuts.resolve_lang({}, self.T_PT)
-        self.assertEqual(code, "pt"); self.assertIn("detected", why)
-        self.assertEqual(cuts.resolve_lang({}, dict(self.T_EN, lang=None))[0], "en")
-
-    def test_unsupported_language_says_how_to_fix(self):
-        for args in (({"lang": "es"}, self.T_PT), ({}, dict(self.T_PT, lang="es"))):
-            with self.assertRaises(SystemExit) as e:
-                cuts.resolve_lang(*args)
-            self.assertIn("'es'", str(e.exception)); self.assertIn("\"lang\" in videos/<name>/edit.json", str(e.exception))
-
-    def test_undetectable_language_says_how_to_fix(self):
+    def test_resolve_lang_exits_with_the_lang_message(self):
+        # the resolution order is tested in test_lang.py (lang.resolve)
+        self.assertEqual(cuts.resolve_lang({"lang": "pt"}, self.T_EN), ("pt", "edit.json"))
         with self.assertRaises(SystemExit) as e:
-            cuts.resolve_lang({}, {"words": words(phrase("Primeira frase. Segunda frase."))})
-        self.assertIn("could not tell", str(e.exception)); self.assertIn("edit.json", str(e.exception))
+            cuts.resolve_lang({"lang": "es"}, self.T_PT)
+        self.assertTrue(str(e.exception).startswith("cuts: language 'es' (from edit.json) is not supported"))
 
     def test_report_shows_the_language(self):
         plan, removed, maybe = decide(self, self.T_EN["words"], total=6.0, lang="en")

@@ -150,7 +150,7 @@ should not end on, and where a caption line breaks naturally.
 - `cuts.py` uses, in this order: `"lang"` in `edit.json` > `"lang"` in `transcript.json` > detection.
   Unsupported or undetectable language: it stops with an error asking for `"lang"` in `edit.json`. The choice and
   why are on the `Language:` line at the top of `edit-plan.md`.
-- `meta.json` takes an optional `"lang"` (shown in the `publish.md` header; `publish.py` stops if it differs from the spoken language). Captions, cover texts and metadata
+- `meta.json` takes an optional `"lang"` (shown in the `publish.md` header; `publish.py` stops if it differs from the spoken language, resolved like `cuts.py` does; warns when the language can't be told). Captions, cover texts and metadata
   follow the video's spoken language.
 
 Limits:

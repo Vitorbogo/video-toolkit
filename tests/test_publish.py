@@ -321,6 +321,26 @@ class Main(unittest.TestCase):
         self.assertIn("~14 s", txt)
         self.assertIn(f"the first {YT['hashtags_above_title']} hashtags", txt)
 
+    PT_WORDS = [{"w": w, "start": 0, "end": 0} for w in "Hoje eu quero mostrar para vocês como isso é feito.".split()]
+
+    def test_spoken_language_detected_when_transcript_has_no_lang(self):
+        # transcripts written before English support have no "lang" key (or null): detect, like cuts.py
+        self.write("meta.json", meta(lang="en"))
+        for t in ({"words": self.PT_WORDS}, {"words": self.PT_WORDS, "lang": None}):
+            with self.subTest(transcript=t):
+                self.write("transcript.json", t)
+                rc, out = self.run_main()
+                self.assertEqual(rc, 1)
+                self.assertIn("spoken in 'pt'", out)
+
+    def test_language_not_checked_warns(self):
+        self.write("meta.json", meta(lang="en"))
+        self.write("transcript.json", {"words": [{"w": "Ok.", "start": 0, "end": 0}]})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("WARNING: language not checked", out)
+        self.assertIn("edit.json", out)
+
     def test_lang_shown_and_content_kept_as_written(self):
         self.write("meta.json", meta(lang="en", titles=["The 4 parts of a good prompt"]))
         self.assertEqual(self.run_main()[0], 0)
