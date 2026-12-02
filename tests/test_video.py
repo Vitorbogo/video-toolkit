@@ -118,6 +118,21 @@ class Readers(unittest.TestCase):
             with self.assertRaises(SystemExit) as e: video.Video("no-such-video-xyz").edit()
         self.assertTrue(str(e.exception.code).startswith("videos/no-such-video-xyz/ doesn't exist (existing: "))
 
+    def test_an_absolute_folder_names_itself_in_hints_and_lists_nothing(self):
+        d = os.path.join(self.tmp.name, "elsewhere", "clip")
+        with self.assertRaises(SystemExit) as e: video.Video(d).edit()
+        self.assertEqual(str(e.exception.code), f"{d}/ doesn't exist")
+        v = video.Video(d).ensure()
+        with self.assertRaises(SystemExit) as e: v.transcript()
+        self.assertTrue(str(e.exception.code).endswith(f"run transcribe_words.py --name {d}"))
+        with self.assertRaises(SystemExit) as e: video.load_plan(v.path("plan.json"), v)
+        self.assertTrue(str(e.exception.code).endswith(f"run cuts.py --name {d}"))
+
+    def test_require_alone_checks_the_folder(self):
+        v = video.Video("clip")
+        with self.assertRaises(SystemExit): v.require()
+        self.assertIs(v.ensure().require(), v)
+
     def test_preset_is_cached(self):
         v = video.Video("clip").ensure()
         self.assertIs(v.preset(), v.preset())

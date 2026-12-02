@@ -198,7 +198,7 @@ def video_of(name):
 
 
 def init(name, style, variant, duration, force=False):
-    v = video_of(name)
+    v = video_of(name).require()  # a mistyped --name exits listing the folders, instead of starting a new one
     if not duration > 0:
         raise SystemExit(f"--duration must be greater than 0 (seconds), got {duration:g}")
     project = v.path("illustration")

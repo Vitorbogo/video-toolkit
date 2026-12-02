@@ -450,6 +450,21 @@ class Cli(unittest.TestCase):
             self.assertIn("rael/ doesn't exist (existing: real)", str(e.exception.code))
             self.assertEqual(os.listdir(vids), ["real"])
 
+    def test_a_transcript_from_elsewhere_starts_a_new_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            vids = os.path.join(d, "videos"); os.makedirs(vids)
+            tp = os.path.join(d, "t.json")
+            with open(tp, "w", encoding="utf-8") as fh:
+                json.dump({"clock": "pts", "lang": "pt", "words": words(phrase("Primeiro isso.", 0.0))}, fh)
+            stubs = dict(check_tools=lambda: None,
+                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
+            argv = ["cuts.py", "--video", "v.mov", "--name", "new", "--transcript", tp, "--no-scenes"]
+            with mock.patch.object(cuts.workspace, "VIDEOS", vids), mock.patch.multiple(cuts.ev, **stubs), \
+                    mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=io.StringIO()), \
+                    mock.patch.object(sys, "argv", argv):
+                cuts.main()
+            self.assertTrue(os.path.exists(os.path.join(vids, "new", "plan.json")))
+
     def test_transcript_from_before_the_clock_is_refused(self):
         # words in the audio's own samples, the audio 0.2 s after the picture: an in-memory shift would put
         # edit-plan.md on another clock than edit.json (a time copied from one to the other moves twice)

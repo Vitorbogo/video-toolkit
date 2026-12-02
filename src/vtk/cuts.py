@@ -451,15 +451,17 @@ def main():
     v = workspace.named(ap, a.name)
     pp = v.path(workspace.PLAN)
     if os.path.exists(pp) and not a.force: sys.exit(f"ERROR: {os.path.relpath(pp, ROOT)} already exists (reviewed captions?). Use --force to overwrite.")
+    # the transcript first: from the folder, a mistyped --name exits listing the existing folders, creating none;
+    # a --transcript from elsewhere may start a new folder
+    transcript = workspace.load(a.transcript) if a.transcript else v.transcript()
+    v.ensure()
     ep = a.edit or v.path(workspace.EDIT)
     edit = workspace.load(a.edit) if a.edit else v.edit()
     P = preset.load(a.preset) if a.preset else v.preset()
     fps = float(P.get("canvas", {}).get("fps", 30))
-    transcript = workspace.load(a.transcript) if a.transcript else v.transcript()
     why = clock.refusal(transcript, a.video, os.path.relpath(a.transcript or v.path(workspace.TRANSCRIPT), ROOT))
     if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))
     words = transcript["words"]
-    v.ensure()  # after the readers: a mistyped --name exits listing the existing folders, creating none
     lang, why = resolve_lang(edit, transcript)
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()

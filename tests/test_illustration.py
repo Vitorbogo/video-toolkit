@@ -158,13 +158,21 @@ class Init(unittest.TestCase):
         for name in ["", ".", "..", "../x", "a/b", "a\\b", "/"]:
             with self.subTest(name=name):
                 with self.assertRaises(SystemExit) as c:
-                    self.init(name)
+                    self.init(name, make=False)
                 self.assertIn("--name", str(c.exception))
         self.assertEqual(self.calls, [])
 
     def test_init_accepts_an_absolute_folder(self):
         d = os.path.join(self.tmp.name, "elsewhere", "clip")
         self.assertEqual(self.init(d), os.path.join(d, "illustration"))
+
+    def test_init_with_a_mistyped_name_lists_the_folders_and_creates_none(self):
+        os.makedirs(os.path.join(self.tmp.name, "real"))
+        with self.assertRaises(SystemExit) as c:
+            self.init("rael", make=False)
+        self.assertIn("rael/ doesn't exist (existing: real)", str(c.exception))
+        self.assertEqual(os.listdir(self.tmp.name), ["real"])
+        self.assertEqual(self.calls, [])
 
     def test_icons_add_needs_init_first(self):
         with self.assertRaises(SystemExit) as c:
@@ -178,12 +186,14 @@ class Init(unittest.TestCase):
         for d in (0, -3):
             with self.subTest(duration=d):
                 with self.assertRaises(SystemExit) as c:
-                    illustration.init("vid", "cards", "default", d)
+                    self.init(duration=d)
                 self.assertIn("--duration", str(c.exception))
         self.assertEqual(self.calls, [])
 
-    def init(self, name="vid", **kw):
-        return illustration.init(name, "cards", "default", 12.5, **kw)
+    def init(self, name="vid", duration=12.5, make=True, **kw):
+        """init on an existing folder (make=False: as given)."""
+        if make: os.makedirs(name if os.path.isabs(name) else os.path.join(self.tmp.name, name), exist_ok=True)
+        return illustration.init(name, "cards", "default", duration, **kw)
 
     def test_init_writes_style_json(self):
         p = self.init()

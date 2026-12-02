@@ -8,7 +8,8 @@
   load(path), load_plan(path, v)  # JSON file -> content; missing or invalid: an exit naming the file
   v.ensure()                     # mkdir, for the writers only (transcribe_words, cuts)
 
-Readers, lazy and cached (each file parsed once per Video); a missing folder exits listing the existing ones:
+Readers, lazy and cached (each file parsed once per Video, the same object returned each time: read-only); a
+missing folder exits, under videos/ listing the existing ones (v.require() checks it alone):
   v.edit()        edit.json, {} if absent
   v.transcript()  transcript.json; absent: "run transcribe_words.py --name X"
   v.plan()        plan.json; absent: "run cuts.py --name X"
@@ -45,6 +46,8 @@ class Video:
         self.name = os.path.basename(self.dir)
         if not self.name:
             raise ValueError(f"must be a plain folder name (no '/', '\\', '..') or an absolute folder, got '{arg}'")
+        self.under_videos = os.path.dirname(self.dir) == os.path.normpath(VIDEOS)
+        self.arg = self.name if self.under_videos else self.dir  # what --name takes to reach this folder again
         self._cache = {}
 
     def path(self, *parts):
@@ -55,15 +58,23 @@ class Video:
         os.makedirs(self.dir, exist_ok=True)
         return self
 
+    def require(self):
+        """Exits when the folder doesn't exist; under videos/ the message lists the existing folders (a typo).
+        Returns the Video."""
+        if not os.path.isdir(self.dir):
+            if not self.under_videos:
+                raise SystemExit(f"{self.dir}/ doesn't exist")
+            names = sorted(n for n in os.listdir(VIDEOS) if os.path.isdir(os.path.join(VIDEOS, n))) \
+                if os.path.isdir(VIDEOS) else []
+            shown = os.path.relpath(self.dir, ROOT) if self.dir.startswith(ROOT + os.sep) else self.dir
+            raise SystemExit(f"{shown}/ doesn't exist (existing: {', '.join(names) or 'none'})")
+        return self
+
     def _read(self, file, fix=None, optional=False):
-        """A file of the folder, parsed once and cached. A missing folder exits listing the existing ones."""
+        """A file of the folder, parsed once and cached: callers share the object and must not change it. A missing
+        folder exits (require())."""
         if file not in self._cache:
-            if not os.path.isdir(self.dir):
-                parent = os.path.dirname(self.dir)
-                names = sorted(n for n in os.listdir(parent) if os.path.isdir(os.path.join(parent, n))) \
-                    if os.path.isdir(parent) else []
-                shown = os.path.relpath(self.dir, ROOT) if self.dir.startswith(ROOT + os.sep) else self.dir
-                raise SystemExit(f"{shown}/ doesn't exist (existing: {', '.join(names) or 'none'})")
+            self.require()
             p = self.path(file)
             self._cache[file] = {} if optional and not os.path.exists(p) else load(p, fix)
         return self._cache[file]
@@ -74,11 +85,11 @@ class Video:
 
     def transcript(self):
         """transcript.json; absent: SystemExit saying to run transcribe_words.py."""
-        return self._read(TRANSCRIPT, f"run transcribe_words.py --name {self.name}")
+        return self._read(TRANSCRIPT, f"run transcribe_words.py --name {self.arg}")
 
     def plan(self):
         """plan.json; absent: SystemExit saying to run cuts.py."""
-        return self._read(PLAN, f"run cuts.py --name {self.name}")
+        return self._read(PLAN, f"run cuts.py --name {self.arg}")
 
     def preset_path(self):
         """videos/<name>/preset.json if it exists, else the base preset."""
@@ -86,7 +97,8 @@ class Video:
         return p if os.path.exists(p) else BASE_PRESET
 
     def preset(self):
-        """The preset preset_path() names, with its "base" inheritance (src/vtk/preset.py). Cached."""
+        """The preset preset_path() names, with its "base" inheritance (src/vtk/preset.py). Cached and shared, like
+        the other readers: don't change it."""
         if "preset" not in self._cache:
             self._cache["preset"] = preset_mod.load(self.preset_path())
         return self._cache["preset"]
@@ -119,7 +131,7 @@ def load(path, fix=None):
 
 def load_plan(path, v=None):
     """plan.json; when it is the --name folder's own and missing, the exit says to run cuts.py."""
-    return load(path, f"run cuts.py --name {v.name}" if v and os.path.abspath(path) == os.path.abspath(v.path(PLAN)) else None)
+    return load(path, f"run cuts.py --name {v.arg}" if v and os.path.abspath(path) == os.path.abspath(v.path(PLAN)) else None)
 
 
 def named(ap, name):
