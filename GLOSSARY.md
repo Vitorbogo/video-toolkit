@@ -60,6 +60,16 @@ _Avoid_: theme, template, variant (alone)
 The fixed names every style draws with: seven colors (surface, line, ink, muted, accent, success, danger) and two fonts (title, text). Their values are the author's brand.
 _Avoid_: theme, template
 
+## Layout
+
+**Layout**:
+Where the recording goes on the 9:16 canvas, set by the video's preset. Two: **screen + camera** (camera window on top, slide panel in the middle: `presets/tiktok-vertical.json`) and **camera only** (no slide panel, the camera fills the canvas: `presets/camera-vertical.json`, `"layout": {"slide": null}`). The starting one comes from the recording's format (`src/vtk/layout.py`). A property of the recording, not a preference.
+_Avoid_: template, format (alone)
+
+**Slide panel**:
+The area of the canvas that shows the screen (the cropped slide) or, with `--panel`, an illustration. A camera-only layout has none.
+_Avoid_: screen area, slide window
+
 ## Timeline
 
 **Recording time**:

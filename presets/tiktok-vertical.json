@@ -8,7 +8,7 @@
     "bg": "0x141B2D"
   },
   "source": {
-    "_note": "crop = width:height:x:y in the original recording; w/h = its resolution (render.py checks it). MEASURE AGAIN if the windows move.",
+    "_note": "crop = width:height:x:y in the original recording; w/h = its resolution (render.py checks it). MEASURE AGAIN if the windows move. No screen to show (camera only): presets/camera-vertical.json, \"layout\": {\"slide\": null}.",
     "w": 2518,
     "h": 1726,
     "camera_crop": [

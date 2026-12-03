@@ -106,6 +106,23 @@ class Apply(unittest.TestCase):
         self.assertAlmostEqual(lead * 30, round(lead * 30), delta=1e-4)
         self.assertAlmostEqual(done[0][1], 0.25, delta=1 / 60 + 1e-3); self.assertEqual(w, [])
 
+    def test_camera_only_moves_the_camera_and_refuses_the_slide(self):
+        # no slide panel (preset.has_slide false): "both" and the default are the camera, "slide" moves nothing
+        for item in ([2.5], [2.5, "both"], [2.5, "camera"]):
+            plan, w = two(), []
+            done = jcut.apply(plan, [item], SILENT, 30, CLOSED, w, slide=False)
+            self.assertEqual((plan[1]["j"][1], done[0][2], w), ("camera", "camera", []), item)
+        plan, w = two(), []
+        self.assertEqual(jcut.apply(plan, [[2.5, "slide"]], SILENT, 30, CLOSED, w, slide=False), [])
+        self.assertNotIn("j", plan[1]); self.assertIn("no slide panel", w[0])
+        # the pointing-at-the-slide rule has no slide to point at
+        plan, w = two(), []; plan[1]["ev"][0][2] = "Olha aqui o resultado."
+        done = jcut.apply(plan, [[2.5]], SILENT, 30, CLOSED, w, scenes=[2.6], pointing={"olha"}, slide=False)
+        self.assertNotIn("slide changes", done[0][3])
+        cands = jcut.candidates(two(), SILENT, 30, CLOSED, slide=False)
+        self.assertEqual([c[3] for c in cands], ["camera"])
+        self.assertEqual([c[3] for c in jcut.candidates(two(), SILENT, 30, CLOSED)], ["both"])
+
     def test_too_long_is_shortened_with_a_warning(self):
         plan, w = two(), []
         jcut.apply(plan, [[2.5, 2.0]], SILENT, 30, OPENS_AT(0.8), w)
@@ -198,6 +215,17 @@ class Decide(unittest.TestCase):
         self.assertEqual([c[0] for c in jc["candidates"]], [0])
         md = cuts.report(plan, [], [], 6.5, jcuts=jc, fps=30)
         self.assertIn("## J-cut candidates", md); self.assertIn("sentence end", md)
+
+    def test_camera_only_preset_writes_camera(self):
+        jc, w = {}, []
+        plan, _, _ = cuts.decide(self.WS, {"jcut": [[2.5, "both"]]}, 6.5, lang="pt", warnings=w, mouth=CLOSED,
+                                 jcuts=jc, slide=False)
+        self.assertEqual((plan[1]["j"][1], w), ("camera", []))
+        jc, w = {}, []
+        plan, _, _ = cuts.decide(self.WS, {"lcut": [[2.5, "slide"]]}, 6.5, lang="pt", warnings=w, mouth=CLOSED,
+                                 jcuts=jc, slide=False)
+        self.assertNotIn("j", plan[1]); self.assertIn("no slide panel", " ".join(w))
+        self.assertEqual({c[3] for c in jc["candidates"] + jc["l_candidates"]}, {"camera"})
 
     def test_sentence_across_a_cut_is_no_candidate(self):
         ws = words(phrase("Então eu fui", 0.0) + phrase("pra Ost ontem.", 3.5))
