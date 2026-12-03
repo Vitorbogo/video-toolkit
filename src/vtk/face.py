@@ -21,10 +21,10 @@ import argparse, json, math, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset
+from vtk import ff, models, preset
 from vtk import video as workspace
 
-MODEL = os.path.join(ROOT, "models", "face_landmarker.task")
+MODEL = os.path.join(models.folder(), "face_landmarker.task")
 DOWNLOAD = ("download it (3.7 MB) from https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/"
             "float16/latest/face_landmarker.task and save it as models/face_landmarker.task")
 DEFAULTS = {"fps": 4, "width": 540, "candidates": 6, "spacing_s": 1.5, "margin_s": 0.5,

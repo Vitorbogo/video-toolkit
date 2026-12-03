@@ -17,6 +17,8 @@
 *.onnx
 *.tar.bz2
 models/
+# git worktrees of this repo (an agent's, under .claude/worktrees/): a checkout, never content
+.claude/worktrees/
 
 # images (covers, frames, candidate sheets) stay out; only those in presets/, assets/ and vendor/ go in
 *.[pP][nN][gG]

@@ -26,9 +26,9 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock, ff, video as workspace
+from vtk import clock, ff, models, video as workspace
 from vtk import lang as lng
-MODEL = os.path.join(ROOT, "models", "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
+MODEL = os.path.join(models.folder(), "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8")
 MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
 SR, FR, TOK = 16000, 0.02, 0.08      # model rate; silence detection frame; model frame (80 ms)
 PUNCT = set(".,;:?!…")
