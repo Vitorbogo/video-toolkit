@@ -17,10 +17,13 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 1. **Environment.** Python packages live in `.venv/` in the project, not in the system Python: in every command of this flow and of the other skills, use `.venv/bin/python` instead of `python3` (each shell call starts without the environment activated). Check `ffmpeg -version`, `ffprobe -version` and `.venv/bin/python -c "import PIL, numpy, sherpa_onnx, mediapipe"`, and the models `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` and `models/face_landmarker.task` (how to download: README, "Transcription model"). Without `.venv/`: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (ffmpeg: `brew install ffmpeg` on a Mac, `sudo apt install ffmpeg python3-venv` on Debian/Ubuntu) and say what you installed. **Done when** the four commands run without error.
 
-2. **Video preset.** Extract frames from the recording (e.g. 5 s, 30 s, middle, end) and look at each one. Measure the camera window and the slide/screen panel (`width, height, x, y` in recording pixels) and the resolution. Write `videos/<name>/preset.json` with only what changes:
-   `{"base": "presets/tiktok-vertical.json", "source": {"w": .., "h": .., "camera_crop": [..], "slide_crop": [..]}}`.
-   An old preset copied whole (with `fontsdir` `/usr/share/...`) no longer runs: convert it to this format.
-   **Voice treatment** (`profile/voice.md` gives one, or the author asks about the voice): read `voice.md` before writing `audio` in the preset. **Done when** a 1-piece preview (step 5) shows face and screen whole, with no black border or crop.
+2. **Video preset.** Start from the recording's format: `layout.py --name <name> --video RECORDING.mov`. Then extract frames from the whole recording (e.g. 5 s, 30 s, middle, end) and look at each one, whatever it wrote.
+   - **Portrait** (a phone: 9:16, 3:4...): it writes a camera-only `preset.json` (`presets/camera-vertical.json`: no slide panel, the camera fills the canvas) with the largest centered 9:16 crop. On the frames, move `camera_crop`'s `x`/`y` (same size) so the face stays inside it all video long.
+   - **Landscape**: it writes nothing and asks for a choice. A screen to show (screen recording with the camera window): measure the camera window and the slide/screen panel (`width, height, x, y` in recording pixels) and write `videos/<name>/preset.json` with only what changes:
+     `{"base": "presets/tiktok-vertical.json", "source": {"w": .., "h": .., "camera_crop": [..], "slide_crop": [..]}}`.
+     Only the camera (nothing on screen worth showing): run it again with `--camera-only` (full-height 9:16 crop), unless the video will get an illustration: `--panel` needs the slide panel, so keep `tiktok-vertical` with `camera_crop` around the face.
+   An old preset copied whole (with `fontsdir` `/usr/share/...`) no longer runs: convert it to this format. A camera-only preset made by hand before `camera-vertical.json` (an off-canvas 2x2 slide): redo it with `layout.py --force`.
+   **Voice treatment** (`profile/voice.md` gives one, or the author asks about the voice): read `voice.md` before writing `audio` in the preset. **Done when** a 1-piece preview (step 5) shows face and screen whole (camera only: the face, edge to edge), with no black border or crop.
 
 3. **Transcribe** (`transcribe_words.py --video ... --name <name>`) and read the whole `transcript.txt`. Note wrong terms (Parakeet turns "IA" into "Ya", tool names). Check the detected language (printed as `language: ...` and in `"lang"` of `transcript.json`): if it is wrong or missing (`null`: short text, mixed speech), set `"lang"` in `edit.json`. **Done when** you read everything, the language is right, and you have the list of fixes and of words you didn't understand.
 
@@ -112,7 +115,13 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   outro), not zoom/blur/chapters (read off the picture), so `edit.json`, `transcript.txt` and `edit-plan.md` read the
   same times.
 - **Camera-only recording:** the face moves as the author leans in and back. Measure `camera_crop` on frames from
-  the whole video, not only the first ones, or the crop cuts the chin.
+  the whole video, not only the first ones, or the crop cuts the chin. `layout.py` centers the crop on the frame,
+  not on the face: on a 3:4 or landscape recording, slide it sideways to the face. With a camera-only preset the
+  camera crop must stay 9:16 (`render.py` refuses another shape: it would stretch), J/L-cuts move only the camera
+  (`"both"` becomes `"camera"`, `"slide"` is skipped) and there is no `--panel`.
+- **A phone recording can be stored landscape with a rotation** (`.MOV`/`.mp4`): `layout.py` and `render.py` read
+  it upright (ffprobe's rotation), so measure crops on upright frames (`ffmpeg -i REC -ss T -frames:v 1 f.png`
+  rotates them for you).
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets
   code:** `variants.py` renders one join N ways (hard cut, punch-in, J/L-cut lengths) and checks they have the same
   length. A join is judged on its ~6 s excerpt; a voice treatment still needs full previews.
