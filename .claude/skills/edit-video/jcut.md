@@ -12,7 +12,9 @@ Craft rules, true for any author:
 - **Silence in the audio is not a closed mouth.** On the first test, 4 of 6 "silent" joins had the mouth opening
   before the next word (getting ready to speak). `cuts.py` measures the mouth (MediaPipe) and caps the lead there;
   without MediaPipe a camera J-cut is refused. A frame where no face is found (turned away, in profile) is not a
-  closed mouth: the lead stops before it too ("face not found" in `edit-plan.md`).
+  closed mouth: the lead stops before it too ("face not found" in `edit-plan.md`). The meter errs on the safe
+  side: a hand over the mouth or a pout can read as open (#11 found 4 such frames in 31 kept tails), so a J-cut
+  refused for "mouth opens" may be fine. Look at the frames before asking for a shorter one.
 - **Length is measured as voice-before-picture, from the next piece's first word**, not from the cut: the engine
   already leaves a beat of silence there, so a lead measured from the cut is mostly silence and looks like a hard
   cut. Pick it per join: ~0.25 s at a normal sentence end (continuity without calling attention), ~0.6 s only at a

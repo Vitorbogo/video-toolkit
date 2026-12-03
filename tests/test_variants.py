@@ -106,6 +106,16 @@ class Apply(unittest.TestCase):
         self.assertEqual(plan[1]["j"], [-0.3, "both"])
         self.assertIsNone(info.get("skipped"))
 
+    def test_camera_only_moves_the_camera_and_refuses_the_slide(self):
+        plan, _ = variants.apply(self.ex(), {"name": "J", "V": 0.25}, 1, 30, slide=False)
+        self.assertEqual(plan[1]["j"], [0.666667, "camera"])
+        plan, _ = variants.apply(self.ex(), {"name": "L", "j": [-0.3, "both"]}, 1, 30, slide=False)
+        self.assertEqual(plan[1]["j"], [-0.3, "camera"])
+        for v in ({"name": "x", "V": 0.2, "area": "slide"}, {"name": "x", "j": [0.3, "slide"]}):
+            with self.assertRaises(SystemExit) as e:
+                variants.apply(self.ex(), v, 1, 30, slide=False)
+            self.assertIn("no slide panel", str(e.exception.code))
+
     def test_bad_variants_are_clear_errors(self):
         for v in ({"V": 0.2}, {"name": "a/b"}, {"name": "x", "V": 0.2, "area": "face"}, {"name": "x", "area": "camera"},
                   {"name": "x", "V": -0.2}, {"name": "x", "V": 0}, {"name": "x", "V": "long"}):

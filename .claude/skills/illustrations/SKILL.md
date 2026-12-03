@@ -74,8 +74,9 @@ is fine. A `rejected` style or variant is never proposed.
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video).
 6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
-   video preset measures `camera_crop` around the face. `slide_crop` is not used with `--panel`, but must fit in
-   the frame. 👀 The preview goes to review as always.
+   video preset stays on `presets/tiktok-vertical.json` and measures `camera_crop` around the face (a
+   `camera-vertical` preset has no slide panel, so `render.py` refuses `--panel` there). `slide_crop` is not used
+   with `--panel`, but must fit in the frame. 👀 The preview goes to review as always.
 
 **Resuming.** Read `videos/<name>/illustration/style.json` (`style`, `variant`) and that style's `style.md` before
 touching `index.html`. No `style.json` (made before the catalog): it is `cards` `default`.

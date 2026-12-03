@@ -21,7 +21,8 @@ already has on a piece the range shortens) is skipped before anything renders.
 Unlike cuts.py, WHY the gap was removed is not checked (filler, retake): the author is watching. A variant with only
 a name renders the excerpt as the plan has it; in --range mode the plan's own J-cuts stay on the other pieces.
 Default in --join mode: hard cut, punch-in 1.1, J-cut V 0.25 and 0.6 (add {"V": .., "area": "camera"} or "slide"
-for one area only).
+for one area only). With a camera-only preset (no slide panel) the camera is the only area: "both" becomes
+"camera", and "slide" is an error.
 
 The excerpt is rendered by render.render_plan, as the real video will be. Out: <tag>_<k>-<name>.mkv per variant (picture
 and PCM sound copied from render.py's final.mov; its work/ is deleted) and <tag>_report.json (join measurements,
@@ -77,15 +78,29 @@ def _problem(plan, k, fps):
     return None
 
 
-def apply(ex, variant, k, fps):
+def camera_only(plan, name):
+    """No slide panel (a camera-only preset): the camera is the whole picture, so every J/L-cut's area becomes
+    "camera"; a slide-only one would move nothing and is an error."""
+    for c in plan:
+        j = c.get("j")
+        if not j: continue
+        if len(j) > 1 and j[1] == "slide":
+            raise SystemExit(f"variants: {name}: a slide-only J/L-cut, and the preset has no slide panel (camera "
+                             "only): use \"camera\" or leave the area out")
+        c["j"] = [j[0], "camera"]
+
+
+def apply(ex, variant, k, fps, slide=True):
     """Excerpt + one variant on its piece k -> (plan for render.py, report entry). The entry has "skipped" when
     the variant can't be rendered (a V longer than the silent footage, a lead that leaves a piece no picture). k
-    None: a variant that changes nothing (the excerpt as the plan has it)."""
+    None: a variant that changes nothing (the excerpt as the plan has it). slide=False: a camera-only preset
+    (camera_only())."""
     check_names([variant])
     plan = copy.deepcopy(ex)
     if k is None:
         if any(key != "name" for key in variant):
             raise SystemExit(f"variants: {variant['name']}: say which piece it changes (\"piece\": index in plan.json)")
+        if not slide: camera_only(plan, variant["name"])
         for c in plan: c.pop("_i", None)
         info = {"name": variant["name"]}
         why = _problem(plan, None, fps)
@@ -119,6 +134,7 @@ def apply(ex, variant, k, fps):
                     lead_speech_s=round(max(0.0, lead - pre), 3))
         if lead < V + pre - 1.0 / fps:
             info["skipped"] = f"needs {V + pre:.2f} s of silent footage after the cut, only {max(0.0, avail):.2f} s"
+    if not slide: camera_only(plan, variant["name"])
     if T.get("j"): info.setdefault("picture_lead_s", round(float(T["j"][0]), 3))
     if not info.get("skipped"):
         why = _problem(plan, k, fps)
@@ -195,7 +211,7 @@ def main(argv=None):
         if k is None and i is not None:
             raise SystemExit(f"variants: {v.get('name')}: piece {i} is not in the excerpt "
                              f"(pieces {[c['_i'] for c in ex]}; set \"piece\")")
-        vplan, info = apply(ex, v, k, fps)
+        vplan, info = apply(ex, v, k, fps, slide=preset.has_slide(P))
         report["variants"].append(info)
         if info.get("skipped"):
             print(f"skipped {v['name']}: {info['skipped']}"); continue

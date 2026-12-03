@@ -59,7 +59,8 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             against its craft rules (silent gap, mouth closed, enough footage, one transition per
                             join: skipped where the zoom changes, src/vtk/transitions.py; at most one J/L-cut every
                             10 s of final video: the later one skipped): shortened or skipped, the reason in
-                            edit-plan.md. Joins that could take one are listed there with that choice.
+                            edit-plan.md. Joins that could take one are listed there with that choice. With a
+                            camera-only preset (no slide panel) the area is always "camera"; "slide" is skipped.
   "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
                             end to word start, on the frame) instead of the style's beat. Length optional: the natural
                             pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
@@ -78,6 +79,9 @@ A short hesitation inside a sentence is not cut when the cut would leave a piece
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
 sound still heard in a kept pause is listed under "Sound in kept pauses" in edit-plan.md, for review (pauses.stray).
+A hard cut's kept tail (the beat after the last word) ends before the mouth opens in it (craft rule,
+src/vtk/tails.py): getting ready for the next sentence, or forming a sound the cut removed. Listed under "Tails cut
+before the mouth opens" in edit-plan.md; without MediaPipe nothing is capped (warning).
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -102,6 +106,7 @@ from vtk import jcut
 from vtk import lang as lng
 from vtk import pauses
 from vtk import preset
+from vtk import tails
 from vtk import timeline
 from vtk.timeline import snap
 from vtk import video as workspace
@@ -219,7 +224,7 @@ def removals(words, reason, spans, total, trims=(), fps=30.0):
 
 def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(), max_chars=60, zoom=0,
            warnings=None, *, lang, mouth=None, jcuts=None, line_chars=None, jump=None, held=None,
-           sounds=None):
+           sounds=None, tail=None, capped=None, slide=True):
     """Returns (plan, removed, possible_retakes). Times of 'removed' and 'possible_retakes' in the original recording.
     max_chars / line_chars = the preset's subtitles max_chars_per_event / max_chars_per_line: each caption event fits
     both (fits()). zoom > 1 turns on the skill's zoom suggestion (camera only, in render.py); 0 leaves every piece unzoomed.
@@ -228,10 +233,13 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     the skill's other keys go straight to it. 'warnings' (list) gets what needs review.
     mouth = jcut.mouth_meter(...) (None: not measured, camera J/L-cuts refused); 'jcuts' (dict) gets "applied"
     [(join, V, area, note)] and "candidates" [(join, time, V, area, why)] for edit-plan.md, and the same for L-cuts
-    in "l_applied" and "l_candidates".
+    in "l_applied" and "l_candidates". slide = the preset draws a slide panel (preset.has_slide); False (camera
+    only): every J/L-cut's area is "camera" (src/vtk/jcut.py).
     jump = pauses.jump_meter(...) (None: not measured, only the short-piece test of the pause rule runs); 'held'
     (list) gets [(recording time, seconds heard, why)] for each pause kept whole or held (edit-plan.md); 'sounds'
-    (list) gets pauses.stray(): the sounds at speech level heard in the kept pauses, for review (edit-plan.md)."""
+    (list) gets pauses.stray(): the sounds at speech level heard in the kept pauses, for review (edit-plan.md).
+    tail = tails.tail_meter(...) (None: not measured, no tail capped): each hard cut's piece ends before the mouth
+    opens in its kept tail (src/vtk/tails.py); 'capped' (list) gets [(old end = the cut, new end, why)] (edit-plan.md)."""
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
@@ -289,6 +297,13 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         t = min(snap(float(spec["outro"]), fps), snap(total, fps, math.floor))
         if t > spans[-1][1]: spans[-1] = (spans[-1][0], round(t, 6))
         else: warnings.append(f"outro {t:.2f} s is not after the last piece ({spans[-1][1]:.2f} s): ignored")
+    if tail is not None:  # craft rule (tails.py): the kept tail ends before the mouth opens
+        # joins the author decided keep their tail: a pause held in edit.json, a J/L-cut asked there
+        rough = [{"s": s, "e": e} for s, e in spans]
+        leave = {n for n in range(len(spans) - 1) if any(spans[n][0] <= words[p]["end"] < spans[n][1] for p in asked)}
+        leave |= {jcut.nearest_join(rough, jcut.parse(it)[0]) for it in spec.get("jcut", []) + spec.get("lcut", [])}
+        spans = tails.cap(spans, words, reason, vends, removals(words, reason, spans, total, spec.get("trim", []), fps),
+                          tail, fps, [] if capped is None else capped, MIN_PIECE, leave)
     if sounds is not None: sounds += pauses.stray(words, reason, spans, list(db), floor, total, vends, speech)
     removed = removals(words, reason, spans, total, spec.get("trim", []), fps)
     first = {w["start"]: i for i, w in reversed(list(enumerate(words)))}
@@ -331,7 +346,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     # the split edits measure V to the voice's end (engine.voice_ends), not to the transcriber's early word end
     ends = vends if db else [w["end"] for w in words]
     ctx = {"kept": [(w["start"], x) for w, x, r in zip(words, ends, reason) if r is None], "scenes": list(scenes),
-           "pointing": lang_preset["pointing_words"]}
+           "pointing": lang_preset["pointing_words"], "slide": slide}
     # a join asked for both a J-cut and an L-cut takes neither (one transition per join, no craft rule picks one)
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
     applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
@@ -377,10 +392,10 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
-def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), *, fps):
+def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
-    sounds at speech level in the kept pauses. fps: the duration is the render's (timeline.py)."""
+    sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py)."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -419,6 +434,11 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
         o.append("## Pauses kept (inside the talking; recording time)\n")
         o += [f"- {mmss(t)}: {secs:.1f} s, " + ("" if why.startswith("held") else "pause kept: ") + why
               for t, secs, why in sorted(held)] + [""]
+    if capped:
+        o.append("## Tails cut before the mouth opens (hard cuts: the piece ends before the face gets ready to speak "
+                 "or forms a removed sound; recording time)\n")
+        o += [f"- {mmss(was)}: piece ends at {now:.2f} instead of {was:.2f} s ({was - now:.2f} s less; {why})"
+              for was, now, why in capped] + [""]
     if sounds:
         o.append("## Sound in kept pauses (listen; a stutter or stray sound -> \"trim\" in edit.json; the end of a "
                  "word the transcript timed short stays; recording time)\n")
@@ -467,20 +487,22 @@ def main():
     db, floor = ev.audio_energy(a.video)
     blacks, scenes = ev.visual_events(a.video)
     if a.no_scenes: scenes = []
-    warnings, jcuts, held, sounds = [], {}, [], []
+    warnings, jcuts, held, sounds, capped = [], {}, [], [], []
     mouth = jcut.mouth_meter(a.video, P["source"]["camera_crop"], warnings)
+    tail = tails.tail_meter(a.video, P["source"]["camera_crop"], warnings)
     jump = pauses.jump_meter(a.video, P["source"]["camera_crop"], warnings)
     try:
         plan, removed, maybe = decide(words, edit, total, fps, db, floor, blacks, scenes,
                                       P["subtitles"]["max_chars_per_event"], zoom=a.zoom, warnings=warnings, lang=lang,
                                       mouth=mouth, jcuts=jcuts, line_chars=P["subtitles"].get("max_chars_per_line"),
-                                      jump=jump, held=held, sounds=sounds)
+                                      jump=jump, held=held, sounds=sounds, tail=tail, capped=capped,
+                                      slide=preset.has_slide(P))
     except timeline.TimelineError as e:
         sys.exit(f"cuts: {e}")
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
-    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, fps=fps)
+    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

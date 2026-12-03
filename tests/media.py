@@ -35,3 +35,13 @@ def tiny_preset(path):
           "source": {"w": W, "h": H, "camera_crop": [160, 120, 160, 0], "slide_crop": [160, 240, 0, 0]},
           "layout": {"camera": {"y": 10, "h": 90}, "slide": {"x": 10, "y": 110, "w": 160, "h": 150}}}, path)
     return path
+
+
+def tiny_camera_preset(path, **over):
+    """The camera-only preset (presets/camera-vertical.json) shrunk to a 180x320 canvas over the W x H recording:
+    the full-height 9:16 crop of its middle (136x240 at x 92) fills the canvas. Captions sized for the small canvas.
+    over: top-level keys merged in. Returns its path."""
+    dump({"base": os.path.join(ROOT, "presets/camera-vertical.json"), "canvas": {"w": 180, "h": 320},
+          "source": {"w": W, "h": H, "camera_crop": [136, 240, 92, 0]}, "layout": {"camera": {"y": 0, "h": 320}},
+          "subtitles": {"size": 18, "outline": 2, "margin_v": 30, "max_chars_per_line": 14}, **over}, path)
+    return path
