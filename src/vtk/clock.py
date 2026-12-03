@@ -22,6 +22,8 @@ written in a note is not moved).
 import argparse, json, os, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from vtk import video as workspace
 ALIGN = "aresample=first_pts=0"   # ffmpeg audio filter: sample 0 = pts 0 of the recording
 CLOCK = "pts"                     # transcript.json "clock" of a transcript measured on the picture's timeline
 # edit.json times that move with an older transcript: the ones read off it or off the audio (intro and outro are
@@ -119,9 +121,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Bring an older video's transcript and edit.json onto the picture's clock.")
     ap.add_argument("--name", required=True); ap.add_argument("--video", required=True)
     a = ap.parse_args(argv)
-    vdir = os.path.join(ROOT, "videos", a.name)
-    if not os.path.isfile(os.path.join(vdir, "transcript.json")): sys.exit(f"clock: {vdir} has no transcript.json")
-    migrate(vdir, a.video)
+    v = workspace.named(ap, a.name).require()
+    if not os.path.isfile(v.path(workspace.TRANSCRIPT)): sys.exit(f"clock: {v.dir} has no {workspace.TRANSCRIPT}")
+    migrate(v.dir, a.video)
 
 
 if __name__ == "__main__":
