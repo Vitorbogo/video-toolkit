@@ -59,7 +59,8 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             against its craft rules (silent gap, mouth closed, enough footage, one transition per
                             join: skipped where the zoom changes, src/vtk/transitions.py; at most one J/L-cut every
                             10 s of final video: the later one skipped): shortened or skipped, the reason in
-                            edit-plan.md. Joins that could take one are listed there with that choice.
+                            edit-plan.md. Joins that could take one are listed there with that choice. With a
+                            camera-only preset (no slide panel) the area is always "camera"; "slide" is skipped.
   "pause": [[t, 1.2, "note"]]  hold the pause between the kept words nearest t (within 2 s): heard for 1.2 s (word
                             end to word start, on the frame) instead of the style's beat. Length optional: the natural
                             pause, up to 1.5 s. Never past the real silence (kept whole, with a warning); refused when
@@ -223,7 +224,7 @@ def removals(words, reason, spans, total, trims=(), fps=30.0):
 
 def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(), max_chars=60, zoom=0,
            warnings=None, *, lang, mouth=None, jcuts=None, line_chars=None, jump=None, held=None,
-           sounds=None, tail=None, capped=None):
+           sounds=None, tail=None, capped=None, slide=True):
     """Returns (plan, removed, possible_retakes). Times of 'removed' and 'possible_retakes' in the original recording.
     max_chars / line_chars = the preset's subtitles max_chars_per_event / max_chars_per_line: each caption event fits
     both (fits()). zoom > 1 turns on the skill's zoom suggestion (camera only, in render.py); 0 leaves every piece unzoomed.
@@ -232,7 +233,8 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     the skill's other keys go straight to it. 'warnings' (list) gets what needs review.
     mouth = jcut.mouth_meter(...) (None: not measured, camera J/L-cuts refused); 'jcuts' (dict) gets "applied"
     [(join, V, area, note)] and "candidates" [(join, time, V, area, why)] for edit-plan.md, and the same for L-cuts
-    in "l_applied" and "l_candidates".
+    in "l_applied" and "l_candidates". slide = the preset draws a slide panel (preset.has_slide); False (camera
+    only): every J/L-cut's area is "camera" (src/vtk/jcut.py).
     jump = pauses.jump_meter(...) (None: not measured, only the short-piece test of the pause rule runs); 'held'
     (list) gets [(recording time, seconds heard, why)] for each pause kept whole or held (edit-plan.md); 'sounds'
     (list) gets pauses.stray(): the sounds at speech level heard in the kept pauses, for review (edit-plan.md).
@@ -344,7 +346,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     # the split edits measure V to the voice's end (engine.voice_ends), not to the transcriber's early word end
     ends = vends if db else [w["end"] for w in words]
     ctx = {"kept": [(w["start"], x) for w, x, r in zip(words, ends, reason) if r is None], "scenes": list(scenes),
-           "pointing": lang_preset["pointing_words"]}
+           "pointing": lang_preset["pointing_words"], "slide": slide}
     # a join asked for both a J-cut and an L-cut takes neither (one transition per join, no craft rule picks one)
     jitems, litems = jcut.same_join(plan, spec.get("jcut", []), spec.get("lcut", []), warnings)
     applied = jcut.apply(plan, jitems, removed, fps, mouth, warnings, **ctx)
@@ -493,7 +495,8 @@ def main():
         plan, removed, maybe = decide(words, edit, total, fps, db, floor, blacks, scenes,
                                       P["subtitles"]["max_chars_per_event"], zoom=a.zoom, warnings=warnings, lang=lang,
                                       mouth=mouth, jcuts=jcuts, line_chars=P["subtitles"].get("max_chars_per_line"),
-                                      jump=jump, held=held, sounds=sounds, tail=tail, capped=capped)
+                                      jump=jump, held=held, sounds=sounds, tail=tail, capped=capped,
+                                      slide=preset.has_slide(P))
     except timeline.TimelineError as e:
         sys.exit(f"cuts: {e}")
     bak = os.path.exists(pp)

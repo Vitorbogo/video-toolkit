@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Renders each plan piece in 9:16 (face + slide + captions), from a preset, and joins them all.
+"""Renders each plan piece in 9:16 (face + slide + captions), from a preset, and joins them all. A camera-only preset
+("layout": {"slide": null}, src/vtk/preset.py) draws no slide panel: the camera alone fills its box (the whole
+canvas), its crop of that box's shape (checked: it would stretch), with blur, zoom, camera_filter and captions as
+always; it takes no --panel and no slide-only J/L-cut ("slide" in a piece's "j").
 
 Usage:
   python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
@@ -36,7 +39,7 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 (src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
-crops/boxes inside the frame.
+crops/boxes inside the frame (camera only: the camera crop of its box's shape).
 
 In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=) -> RenderResult (what was
 rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
@@ -55,6 +58,7 @@ from vtk import captions, ff, timeline, transitions
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
+STRETCH_PX = 2  # camera only: a crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 4  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
@@ -113,13 +117,26 @@ def check_plan(plan, fps):
     return tl, [zoom_of(c, n) for n, c in enumerate(plan)]
 
 
-def check_source(S, size, plan):
-    """List of problems: resolution different from source.w/h, crop or blur box outside the frame."""
+def check_source(S, size, plan, fill=None):
+    """List of problems: resolution different from source.w/h, crop or blur box outside the frame. fill = (w, h)
+    of the box a camera-only preset's camera fills (preset.has_slide false; layout.camera_box): slide_crop is then
+    not read, and a camera_crop of another shape is a problem (scaled into the box, it would stretch)."""
     W, H = size; errs = []
     if "w" in S and "h" in S and (S["w"], S["h"]) != (W, H):
         errs.append(f"the recording is {W}x{H}, but the preset expects {S['w']}x{S['h']} (source.w/h). "
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
-    boxes = [("camera_crop", S["camera_crop"]), ("slide_crop", S["slide_crop"])]
+    boxes = [("camera_crop", S["camera_crop"])]
+    if fill:
+        cw, ch = S["camera_crop"][:2]; fw, fh = fill
+        if abs(cw - ch * fw / fh) > STRETCH_PX:
+            errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box (camera only): it "
+                        f"would stretch. Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)}); "
+                        "src/vtk/layout.py writes the largest centered one.")
+    elif S.get("slide_crop") is None:
+        errs.append("slide_crop is missing, and the preset draws a slide panel (layout.slide). A camera-only preset "
+                    "sets \"layout\": {\"slide\": null} (presets/camera-vertical.json).")
+    else:
+        boxes.append(("slide_crop", S["slide_crop"]))
     for n, c in enumerate(plan):
         boxes += [(f"piece {n} {key} {b}", [b[4], b[5], b[2], b[3]]) for key in BLUR_KEYS for b in c.get(key, [])]
     for name, (w, h, x, y) in boxes:
@@ -175,27 +192,28 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     cv, L, S = P["canvas"], P["layout"], P["source"]
     fps = cv["fps"]; W, H = even(cv["w"]), even(cv["h"])
     cam_h, cam_y = even(L["camera"]["h"]), even(L["camera"]["y"])
-    sl_w, sl_h, sl_x, sl_y = (even(L["slide"][k]) for k in ("w", "h", "x", "y"))
-    sw, sh, sx, sy = S["slide_crop"]
     cw, ch, cx, cy = zoom_crop(S["camera_crop"], z)
+    cam = f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{cam_h}{cam_extra}[cam];"
     bg, src = blur_graph(c.get("blur", []), size)
     D = nq / fps
-    apart = not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
+    has_slide = preset.has_slide(P)
+    apart = has_slide and not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
     grab = lambda: f"setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
-    if panel:
-        slide = f"[{src}]crop={cw}:{ch}:{cx}:{cy},scale={W}:{cam_h}{cam_extra}[cam];" \
-                f"[2:v]{grab()},scale={sl_w}:{sl_h}[sl];"
-    elif apart:  # slide from another moment of the recording: its own input and its own blur
-        bs, ssrc = blur_graph(c.get("bs", []), size, "w0", "s")
-        slide = f"[{src}]crop={cw}:{ch}:{cx}:{cy},scale={W}:{cam_h}{cam_extra}[cam];" \
-                f"[2:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+    if not has_slide:  # camera only: no slide panel, the camera alone on the canvas (render_plan refuses a panel)
+        pic = f"[{src}]{cam}[bg][cam]overlay=0:{cam_y}:shortest=1[t2];"
     else:
-        slide = f"[{src}]split=2[a][b];" \
-                f"[a]crop={cw}:{ch}:{cx}:{cy},scale={W}:{cam_h}{cam_extra}[cam];" \
-                f"[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+        sl_w, sl_h, sl_x, sl_y = (even(L["slide"][k]) for k in ("w", "h", "x", "y"))
+        sw, sh, sx, sy = S["slide_crop"]
+        if panel:
+            slide = f"[{src}]{cam}[2:v]{grab()},scale={sl_w}:{sl_h}[sl];"
+        elif apart:  # slide from another moment of the recording: its own input and its own blur
+            bs, ssrc = blur_graph(c.get("bs", []), size, "w0", "s")
+            slide = f"[{src}]{cam}[2:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+        else:
+            slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+        pic = slide + f"[bg][cam]overlay=0:{cam_y}:shortest=1[t1];[t1][sl]overlay={sl_x}:{sl_y}[t2];"
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
-          f"[0:v]{grab()}[v0];{bg}" + slide +
-          f"[bg][cam]overlay=0:{cam_y}:shortest=1[t1];[t1][sl]overlay={sl_x}:{sl_y}[t2];"
+          f"[0:v]{grab()}[v0];{bg}" + pic +
           f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]")
     extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
              ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
@@ -303,13 +321,23 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     if panel:
         panel = os.path.abspath(panel)
         if not os.path.exists(panel): raise RenderError(f"render: --panel {panel} does not exist")
+    slide = preset.has_slide(P)
+    if panel and not slide:
+        raise RenderError("render: --panel goes in place of the slide panel, and this preset has none (camera only, "
+                          "\"layout\": {\"slide\": null}). An illustration needs the screen + camera layout: "
+                          "base presets/tiktok-vertical.json with camera_crop around the face.")
     fps = P["canvas"]["fps"]
     tl, zooms = check_plan(plan, fps)
+    for n, c in enumerate(plan):
+        if not slide and c.get("j") and len(c["j"]) > 1 and c["j"][1] == "slide":
+            raise RenderError(f"render: piece {n} has a slide-only J/L-cut (\"j\": [.., \"slide\"]), and this preset "
+                              "has no slide panel (camera only): only the camera can wait. Run cuts.py --force "
+                              "(it writes \"camera\").")
     try:
         p = ff.probe(video); size = (p.w, p.h)
     except ff.FFmpegError as e:
         raise RenderError(f"render: {e}")
-    errs = check_source(P["source"], size, plan)
+    errs = check_source(P["source"], size, plan, None if slide else (P["canvas"]["w"], P["layout"]["camera"]["h"]))
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
     try:

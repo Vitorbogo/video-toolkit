@@ -1,0 +1,24 @@
+{
+  "base": "presets/tiktok-vertical.json",
+  "name": "camera-vertical",
+  "description": "Camera-only recording (a phone, or a camera with no screen to show) -> 9:16 with the camera filling the canvas, captions at the bottom.",
+  "source": {
+    "_note": "Camera only: \"layout\": {\"slide\": null} means no slide panel, so slide_crop is not read (null here). The camera fills layout.camera (the whole canvas): camera_crop must have its shape (9:16), or render.py refuses it (it would stretch). src/vtk/layout.py writes a video's preset.json with the largest centered 9:16 crop; check the face on frames from the whole video. --panel (illustration) needs a slide panel: use tiktok-vertical for that.",
+    "w": 1080,
+    "h": 1920,
+    "camera_crop": [
+      1080,
+      1920,
+      0,
+      0
+    ],
+    "slide_crop": null
+  },
+  "layout": {
+    "camera": {
+      "y": 0,
+      "h": 1920
+    },
+    "slide": null
+  }
+}

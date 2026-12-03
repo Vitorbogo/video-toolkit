@@ -46,6 +46,8 @@ Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
 Area, when edit.json gives none: "both". No craft rule picks an area, so this is the neutral default: the split
 edit's plain form, the whole picture moving. An author who prefers otherwise has it in profile/brand.md, and the
 edit-video skill writes that area in each edit.json item. The pointing-at-the-screen craft rule above overrides it.
+A camera-only preset (no slide panel, preset.has_slide) has one area, the camera: "both" and the default become
+"camera", an item asking for "slide" is skipped (it would move nothing) and the pointing rule has no slide to apply to.
 Whether to use J-cuts or L-cuts at all is the author's (profile/brand.md): the code applies one only when edit.json
 asks for it.
 """
@@ -263,16 +265,22 @@ def split_name(c):
     return None if not lead else JCUT.name if lead > 0 else LCUT.name
 
 
-def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=(), pointing=(), kind=JCUT):
+def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=(), pointing=(), kind=JCUT,
+          slide=True):
     """edit.json "jcut" (or, kind=LCUT, "lcut") items -> "j": [lead, area] on the piece each join leads into (a
     negative lead for the L-cut). Returns [(n, V, area, why)]. Length and area the item leaves out are chosen by
     choose(). A join that already has a transition (a zoom change, a split edit placed before) is skipped. The
-    spacing between split edits is skip_too_close()'s, once both kinds are placed."""
+    spacing between split edits is skip_too_close()'s, once both kinds are placed. slide=False (a camera-only
+    preset, preset.has_slide): the camera is the whole picture, so every area is "camera" and an item asking for
+    "slide" (which would move nothing) is skipped."""
     warnings = [] if warnings is None else warnings
-    pointing = pointing if kind.pointing else ()
+    pointing = pointing if kind.pointing and slide else ()
     done = []
     for it in items:
         t, v, area, note = parse(it)
+        if not slide and area == "slide":
+            warnings.append(f"{kind.key} at {t:.2f} s skipped: area \"slide\", and the preset has no slide panel "
+                            f"(camera only): write \"camera\" or leave the area out"); continue
         n = nearest_join(plan, t)
         if n is None:
             warnings.append(f"{kind.key} at {t:.2f} s: no join within {JOIN_WITHIN:g} s"); continue
@@ -285,7 +293,7 @@ def apply(plan, items, removed, fps, mouth=None, warnings=None, kept=(), scenes=
                             f"{transitions.article(transitions.names(other))} (one "
                             f"transition per join; to keep the {kind.name}, drop it in edit.json)"); continue
         auto_area, auto_v, why = choose(plan, n, kept, scenes, pointing)
-        area = area or auto_area
+        area = (area or auto_area) if slide else "camera"
         vmax, limit = kind.check(plan, n, removed, fps, area, mouth, kept)
         if vmax is None:
             warnings.append(f"{kind.key} at {t:.2f} s (join {plan[n]['e']:.2f}|{plan[n + 1]['s']:.2f}) skipped: {limit}"); continue
@@ -336,11 +344,11 @@ def same_join(plan, jitems, litems, warnings):
     return keep(jitems), keep(litems)
 
 
-def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), kind=JCUT):
+def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), kind=JCUT, slide=True):
     """Joins that could take a J-cut (or, kind=LCUT, an L-cut), for edit-plan.md: [(n, recording time, V, area, why)]
     with the length and area choose() would pick, capped by the footage, at least MIN_SPACING s (final video) from
-    any J/L-cut or other candidate."""
-    pointing = pointing if kind.pointing else ()
+    any J/L-cut or other candidate. slide=False (camera only): the area is "camera", as apply()'s."""
+    pointing = pointing if kind.pointing and slide else ()
     out = []
     tl = timeline.Timeline(plan, fps)
     at = [j.sound for j in tl.joins()]  # final time of each join
@@ -350,6 +358,7 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
         if "j" in plan[n + 1] or n in busy or not sentence_end(plan[n]): continue
         if any(too_close(at[n], x) for x in taken): continue
         area, v, why = choose(plan, n, kept, scenes, pointing)
+        area = area if slide else "camera"
         vmax, limit = kind.check(plan, n, removed, fps, area, mouth, kept)
         if vmax is None: continue
         v, why = fallback(v, vmax, limit, why)

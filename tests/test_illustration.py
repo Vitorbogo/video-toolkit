@@ -370,6 +370,10 @@ class CheckArgs(unittest.TestCase):
     def test_missing_preset(self):
         self.assertIn("does not exist", self.run_main("--preset", "/nonexistent.json"))
 
+    def test_camera_only_preset_has_no_panel(self):
+        camera = os.path.join(illustration.ROOT, "presets", "camera-vertical.json")
+        self.assertIn("camera only", self.run_main("--preset", camera, "--style", "cards"))
+
 
 if __name__ == "__main__":
     unittest.main()

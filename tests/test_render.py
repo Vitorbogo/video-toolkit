@@ -68,6 +68,20 @@ class Crops(unittest.TestCase):
         self.assertEqual(len(errs), 1)
         self.assertIn("blur_rec", errs[0])
 
+    def test_camera_only_needs_no_slide_crop_but_the_boxs_shape(self):
+        S, fill = {"w": 320, "h": 240, "camera_crop": [136, 240, 92, 0]}, (180, 320)
+        self.assertEqual(render.check_source(S, (320, 240), [SEG], fill=fill), [])
+        errs = render.check_source(dict(S, camera_crop=[320, 240, 0, 0]), (320, 240), [SEG], fill=fill)
+        self.assertEqual(len(errs), 1)
+        self.assertIn("stretch", errs[0]); self.assertIn("135x240", errs[0])
+        errs = render.check_source(dict(S, camera_crop=[136, 240, 200, 0]), (320, 240), [SEG], fill=fill)
+        self.assertEqual(len(errs), 1); self.assertIn("outside", errs[0])
+
+    def test_a_slide_panel_without_slide_crop_is_a_problem(self):
+        S = {k: v for k, v in self.S.items() if k != "slide_crop"}
+        errs = render.check_source(S, (320, 240), [SEG])
+        self.assertEqual(len(errs), 1); self.assertIn("slide_crop", errs[0])
+
     def test_base_preset_has_resolution(self):
         self.assertEqual((P["source"]["w"], P["source"]["h"]), (2518, 1726))
         self.assertEqual(render.check_source(P["source"], (2518, 1726), [SEG]), [])
@@ -299,6 +313,60 @@ class Panel(Rendered):
         self.assertGreater(px[0], 200); self.assertLess(px[1], 60)  # panel red in the middle of the slide area
 
 
+CYAN = lambda px: px[0] < 60 and px[1] > 190 and px[2] > 190  # the red recording through camera_filter "negate"
+
+
+@media.skip_without_ffmpeg
+class CameraOnly(Rendered):
+    """A camera-only preset (layout.slide null): the full-height 9:16 crop of the recording's middle fills the
+    180x320 canvas, through the camera filter, with the captions on it. The recording is red in that middle, green
+    and blue at the sides: a whole-frame scale would show them, a slide panel or a border would show canvas.bg."""
+    PLAN = [{"s": 0.2, "e": 0.8, "ev": [[0, 0.5, "Um dois"]]}, {"s": 1.0, "e": 1.6, "z": 1.1, "ev": [[0, 0.5, "três"]]}]
+    N = [18, 18]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d0 = tempfile.mkdtemp()
+        cls.rec = media.recording(os.path.join(cls.d0, "rgb.mov"), d=2,
+                                  video=f"color=c=red:s={media.W}x{media.H}:r={media.FPS}:d=2,"
+                                        "drawbox=x=0:y=0:w=60:h=240:color=green:t=fill,"
+                                        "drawbox=x=260:y=0:w=60:h=240:color=blue:t=fill")
+        cls.cam_preset = media.tiny_camera_preset(os.path.join(cls.d0, "camera.json"),
+                                                  camera_filter={"mode": "negate", "negate": "negate"})
+        super().setUpClass()
+
+    @classmethod
+    def render(cls, plan, **opts):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return render.render_plan(plan, preset.load(cls.cam_preset), cls.rec, cls.out, **opts)
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass(); shutil.rmtree(cls.d0)
+
+    def frame(self, t):
+        b = ff.grab(self.path("final.mov"), t, None, (180, 320))
+        return [b[i:i + 3] for i in range(0, len(b), 3)]
+
+    def test_frames_and_size(self):
+        self.assertEqual((self.result.clips, self.result.camera_filter), (2, "negate"))
+        p = ff.probe(self.path("final.mov"))
+        self.assertEqual((p.w, p.h), (180, 320))
+        self.assertEqual(len(ff.frames(self.path("final.mov"))), sum(self.N))
+
+    def test_camera_fills_the_canvas_through_its_filter(self):
+        for t in (0.2, 0.9):  # plain and zoomed piece
+            px = self.frame(t)
+            top = px[:180 * 200]  # above the captions: every pixel is the filtered camera, edge to edge
+            self.assertTrue(all(CYAN(p) for p in top), (t, [tuple(p) for p in top if not CYAN(p)][:3]))
+
+    def test_captions_drawn_inside_the_frame(self):
+        px = self.frame(0.2)
+        white = [i // 180 for i, p in enumerate(px) if p[0] > 200]  # caption text (the camera is cyan: no red)
+        self.assertGreater(len(white), 20)
+        self.assertTrue(200 <= min(white) and max(white) < 320 - 10, (min(white), max(white)))
+
+
 @media.skip_without_ffmpeg
 class Budget(Rendered):
     PLAN = RealRender.PLAN
@@ -317,6 +385,17 @@ class Errors(unittest.TestCase):
             with self.assertRaises(render.RenderError) as e:
                 render.render_plan([SEG], P, os.path.join(d, "v.mov"), d, panel=os.path.join(d, "none.mp4"))
         self.assertIn("none.mp4", str(e.exception))
+
+    def test_camera_only_refuses_a_panel_and_a_slide_only_split_edit(self):
+        C = preset.load(os.path.join(ROOT, "presets/camera-vertical.json"))
+        with tempfile.TemporaryDirectory() as d:
+            panel = os.path.join(d, "panel.mp4"); open(panel, "w").close()
+            with self.assertRaises(render.RenderError) as e:
+                render.render_plan([SEG], C, os.path.join(d, "v.mov"), d, panel=panel)
+            self.assertIn("slide panel", str(e.exception)); self.assertIn("camera only", str(e.exception))
+            with self.assertRaises(render.RenderError) as e:
+                render.render_plan([SEG, dict(SEG, s=3.0, e=4.5, j=[0.3, "slide"])], C, os.path.join(d, "v.mov"), d)
+            self.assertIn("piece 1", str(e.exception)); self.assertIn("\"slide\"", str(e.exception))
 
     @media.skip_without_ffmpeg
     def test_a_missing_font_is_a_render_error(self):

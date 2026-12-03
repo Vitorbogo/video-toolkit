@@ -333,6 +333,9 @@ def check(out, brand, preset_path, style=None, variant=None):
     """check_one for every style x variant (or the one asked); prints `ok`/`FAIL` per line on stdout. Returns
     {name: problems}."""
     P = preset.load(preset_path)
+    if not preset.has_slide(P):
+        raise SystemExit(f"check: {preset_path} is camera only (\"layout\": {{\"slide\": null}}): the illustration goes "
+                         "in place of the slide panel, and this preset has none")
     results = {}
     for s in ([style] if style else styles()):
         vs = available_variants(s, brand)

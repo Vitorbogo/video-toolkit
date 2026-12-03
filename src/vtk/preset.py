@@ -7,6 +7,11 @@ A per-video preset (videos/<name>/preset.json) keeps only what changes, for exam
 
 The rest comes from the base preset. Dicts are merged key by key; lists and plain values are replaced whole.
 "base" is relative to the repository root (or absolute). Old presets, with everything copied, still work.
+
+Two layouts. Screen + camera (presets/tiktok-vertical.json): the camera window on top, the slide (screen) panel in
+the middle. Camera only (presets/camera-vertical.json): "layout": {"slide": null}, no slide panel, and the camera
+fills its box (the whole canvas); source.slide_crop is then not read. has_slide(P) tells them apart. The starting
+preset of a video, picked from the recording's format: src/vtk/layout.py.
 """
 import json, os
 
@@ -30,6 +35,11 @@ def resolve(path):
 def fps(P):
     """The preset's canvas fps (30 when it has none): the frame grid cuts.py and sfx.py put times on."""
     return float(P.get("canvas", {}).get("fps", 30))
+
+
+def has_slide(P):
+    """Does the preset draw a slide panel? False for a camera-only preset ("layout": {"slide": null})."""
+    return P.get("layout", {}).get("slide") is not None
 
 
 def load(path, _seen=None):
