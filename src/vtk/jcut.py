@@ -376,37 +376,52 @@ def face_tools(warnings, who, consequence):
     return np, mp, mpt, vision, face
 
 
-def mouth_meter(video, crop, warnings=None):
-    """-> mouth(t0, t1, last=False): (recording time, why) the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN)
-    in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
-    frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
-    (not measurable) without MediaPipe or the model."""
+def face_reader(video, crop, tools, pose=False):
+    """-> read(t0, t1): yields (recording time, FaceLandmarker result) for the camera crop at MOUTH_FPS between t0 and
+    t1 (nothing when ffmpeg reads no frame). tools = face_tools(); pose=True also asks for the transformation matrix
+    (face.pose). The one frame loop of the mouth meters (here, src/vtk/tails.py)."""
     from vtk import ff
-    tools = face_tools(warnings, "J/L-cut", "the mouth can't be checked (camera J/L-cuts refused)")
-    if tools is None: return None
     np, mp, mpt, vision, face = tools
     cw, ch, cx, cy = crop
     W = 480; H = int(ch * W / cw) // 2 * 2
     opts = vision.FaceLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=face.MODEL),
-                                        running_mode=vision.RunningMode.IMAGE, num_faces=1, output_face_blendshapes=True)
+                                        running_mode=vision.RunningMode.IMAGE, num_faces=1, output_face_blendshapes=True,
+                                        output_facial_transformation_matrixes=pose)
 
-    def mouth(t0, t1, last=False):
-        if t1 - t0 < 1.0 / MOUTH_FPS: return None
+    def read(t0, t1):
         try:
             raw = ff.run(["-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}", "-i", video,
                           "-vf", f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{H},fps={MOUTH_FPS}",
                           "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], binary=True).stdout
         except ff.FFmpegError:
-            raw = b""  # no frame read: nothing measured
-        size, states = W * H * 3, []
+            return  # no frame read: nothing measured
+        size = W * H * 3
         with vision.FaceLandmarker.create_from_options(opts) as lm:
             for i in range(len(raw) // size):
                 img = np.frombuffer(raw[i * size:(i + 1) * size], np.uint8).reshape(H, W, 3)
-                r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(img)))
-                if not r.face_landmarks: states.append(None)  # turned away: not measured
-                else:
-                    bs = {c.category_name: c.score for c in r.face_blendshapes[0]}
-                    states.append(face.penalties(bs)["mouth"] > MOUTH_OPEN)
-                if states[-1] is not False and not last: break
+                yield t0 + i / MOUTH_FPS, lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB,
+                                                             data=np.ascontiguousarray(img)))
+    return read
+
+
+def mouth_meter(video, crop, warnings=None):
+    """-> mouth(t0, t1, last=False): (recording time, why) the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN)
+    in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
+    frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
+    (not measurable) without MediaPipe or the model."""
+    tools = face_tools(warnings, "J/L-cut", "the mouth can't be checked (camera J/L-cuts refused)")
+    if tools is None: return None
+    face = tools[4]
+    read = face_reader(video, crop, tools)
+
+    def mouth(t0, t1, last=False):
+        if t1 - t0 < 1.0 / MOUTH_FPS: return None
+        states = []
+        for _, r in read(t0, t1):
+            if not r.face_landmarks: states.append(None)  # turned away: not measured
+            else:
+                bs = {c.category_name: c.score for c in r.face_blendshapes[0]}
+                states.append(face.penalties(bs)["mouth"] > MOUTH_OPEN)
+            if states[-1] is not False and not last: break
         return scan(states, t0, t1, last)
     return mouth
