@@ -5,10 +5,11 @@ The real-clip tests build a clip whose audio starts 0.1 s after its picture (ffm
 """
 import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 import numpy as np
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock, engine, ff, preset, render
+from vtk import clock, engine, ff, preset, render, video
 from vtk import transcribe_words as T
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
@@ -100,6 +101,36 @@ class Migrate(unittest.TestCase):
             self.assertEqual(clock.migrate(self.d, "/r.mov", offset=lambda v: 0.0), 0.0)
         self.assertEqual(self.read("transcript.json"), dict(OLD, clock=clock.CLOCK))
         self.assertEqual(self.read("edit.json"), EDIT)
+
+
+class Main(unittest.TestCase):
+    """--name goes through the video workspace: the same folder rules and messages as every other CLI."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, self.d)
+        p = mock.patch.object(video, "VIDEOS", self.d); p.start(); self.addCleanup(p.stop)
+        os.mkdir(os.path.join(self.d, "empty"))
+
+    def run_main(self, *argv):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            clock.main(list(argv))
+        return cm.exception.code
+
+    def test_a_bad_name_is_a_usage_error(self):
+        self.assertEqual(self.run_main("--name", "../x", "--video", "/r.mov"), 2)
+
+    def test_a_missing_folder_lists_the_existing_ones(self):
+        self.assertIn("existing: empty", self.run_main("--name", "typo", "--video", "/r.mov"))
+
+    def test_a_folder_without_a_transcript_names_it(self):
+        self.assertIn("has no transcript.json", self.run_main("--name", "empty", "--video", "/r.mov"))
+
+    def test_migrates_videos_name(self):
+        d = os.path.join(self.d, "v"); os.mkdir(d)
+        with open(os.path.join(d, "transcript.json"), "w", encoding="utf-8") as fh: json.dump(OLD, fh)
+        with mock.patch.object(clock, "audio_offset", lambda v: 0.0), contextlib.redirect_stdout(io.StringIO()):
+            clock.main(["--name", "v", "--video", "/r.mov"])
+        with open(os.path.join(d, "transcript.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["clock"], clock.CLOCK)
 
 
 class Transcriber(unittest.TestCase):
