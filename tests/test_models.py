@@ -1,0 +1,54 @@
+"""src/vtk/models.py: where models/ is. A git worktree of the repo (an agent's, under .claude/worktrees/) has no
+models/ of its own (ignored by git, 644 MB) and uses the main checkout's.
+
+    python3 -m unittest discover tests
+"""
+import os, sys, tempfile, unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+from vtk import models
+
+
+class Folder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.main = os.path.join(self.tmp.name, "main")
+        os.makedirs(os.path.join(self.main, ".git", "worktrees", "agent-x"))
+        self.wt = os.path.join(self.main, ".claude", "worktrees", "agent-x")
+        os.makedirs(self.wt)
+        with open(os.path.join(self.wt, ".git"), "w") as f:
+            f.write(f"gitdir: {os.path.join(self.main, '.git', 'worktrees', 'agent-x')}\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_the_main_checkout_uses_its_own(self):
+        self.assertEqual(models.folder(self.main), os.path.join(self.main, "models"))
+
+    def test_a_worktree_without_models_uses_the_main_checkouts(self):
+        os.makedirs(os.path.join(self.main, "models"))
+        self.assertEqual(models.folder(self.wt), os.path.join(self.main, "models"))
+
+    def test_a_worktree_with_its_own_models_keeps_them(self):
+        os.makedirs(os.path.join(self.main, "models"))
+        os.makedirs(os.path.join(self.wt, "models"))
+        self.assertEqual(models.folder(self.wt), os.path.join(self.wt, "models"))
+
+    def test_a_relative_gitdir_resolves_from_the_worktree(self):
+        os.makedirs(os.path.join(self.main, "models"))
+        with open(os.path.join(self.wt, ".git"), "w") as f:
+            f.write("gitdir: ../../../.git/worktrees/agent-x\n")
+        self.assertEqual(os.path.realpath(models.folder(self.wt)), os.path.realpath(os.path.join(self.main, "models")))
+
+    def test_nothing_anywhere_names_its_own_folder(self):
+        # the error message then points at the place to download into
+        self.assertEqual(models.folder(self.wt), os.path.join(self.wt, "models"))
+
+    def test_no_git_at_all(self):
+        bare = os.path.join(self.tmp.name, "unzipped")
+        os.makedirs(bare)
+        self.assertEqual(models.folder(bare), os.path.join(bare, "models"))
+
+
+if __name__ == "__main__":
+    unittest.main()
