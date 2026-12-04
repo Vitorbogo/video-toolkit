@@ -21,22 +21,41 @@ DEFAULT_FONT = "assets/fonts/Poppins-ExtraBold.ttf"
 LINES = 2  # lines the caption strip holds (overlay's height)
 
 
-def wrap(text, line_chars, lang_preset=None):
-    """The caption's lines, as overlay() draws them: as few as fit line_chars (a longer word takes a line of its
-    own), with the breaks where lang.break_cost allows (never after "a", "alguma", "quando"..., best after a comma),
-    then balanced. lang_preset=None (language unknown): only punctuation and balance count."""
-    ws = text.split()
-    best = [(0, 0.0, None)] + [None] * len(ws)  # (lines, cost, start of the last line)
-    for j in range(1, len(ws) + 1):
-        for i in range(j - 1, -1, -1):
-            n = len(" ".join(ws[i:j]))
-            if n > line_chars and j - i > 1: break
-            c = n * n + (line_chars ** 2 * lang.break_cost(ws[j - 1], ws[j], lang_preset) if j < len(ws) else 0)
-            cand = (best[i][0] + 1, best[i][1] + c, i)
-            if best[j] is None or cand[:2] < best[j][:2]: best[j] = cand
-    out, j = [], len(ws)
-    while j: out.insert(0, " ".join(ws[best[j][2]:j])); j = best[j][2]
+def split(n, cost):
+    """The best split of n words into consecutive pieces, [(i, j)] (words i..j-1 each): the one with the smallest
+    sum of cost(i, j), tuples added element by element and compared in order (so each element outranks the next);
+    cost None = that piece is not allowed. The one search behind wrap (lines) and caption_text (captions)."""
+    best = [((), 0)] + [(None, None)] * n  # (total cost, start of the last piece)
+    for j in range(1, n + 1):
+        for i in range(j):
+            if best[i][0] is None: continue
+            c = cost(i, j)
+            if c is None: continue
+            tot = tuple(x + y for x, y in zip(best[i][0], c)) if best[i][0] else c
+            if best[j][0] is None or tot < best[j][0]: best[j] = (tot, i)
+    out, j = [], n
+    while j: out.insert(0, (best[j][1], j)); j = best[j][1]
     return out
+
+
+def wrap(text, line_chars, lang_preset=None):
+    """The caption's lines, as overlay() draws them, chosen in this order: as few as fit line_chars (a longer word
+    takes a line of its own); fewest breaks lang.break_cost forbids (after "a", "alguma", "quando"..., before
+    "de"); the most natural breaks (after punctuation, before "e"); then balanced. lang_preset=None (language
+    unknown): only punctuation and balance count."""
+    ws = text.split()
+
+    def cost(i, j):
+        n = len(" ".join(ws[i:j]))
+        if n > line_chars and j - i > 1: return None
+        b = lang.break_cost(ws[j - 1], ws[j], lang_preset) if j < len(ws) else 0.0
+        return 1, int(b >= lang.NEVER), b, n * n
+    return [" ".join(ws[i:j]) for i, j in split(len(ws), cost)]
+
+
+def forbidden_breaks(lines, lang_preset):
+    """How many of the breaks between lines lang.break_cost forbids."""
+    return sum(lang.break_cost(a.split()[-1], b.split()[0], lang_preset) >= lang.NEVER for a, b in zip(lines, lines[1:]))
 
 
 def fits(text, line_chars, lines=LINES):

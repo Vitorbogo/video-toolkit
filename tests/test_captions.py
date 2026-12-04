@@ -52,6 +52,13 @@ class Wrap(unittest.TestCase):
                          ["when the AI compacts", "your whole conversation?"])
         self.assertEqual(captions.wrap("Well, every conversation with the AI", 26, self.EN),
                          ["Well, every conversation", "with the AI"])
+        # "de" leans on the word before ("binds_prev"): a lone "ela" is the only clean break
+        self.assertEqual(captions.wrap("ela tem um limite de memória,", 26, self.PT), ["ela", "tem um limite de memória,"])
+        self.assertEqual(captions.wrap("importante pro teu momento atual,", 26, self.PT),
+                         ["importante", "pro teu momento atual,"])
+
+    def test_a_comma_outranks_balance(self):
+        self.assertEqual(captions.wrap("Bom, ela guarda tudo isso aí", 26, self.PT), ["Bom,", "ela guarda tudo isso aí"])
 
     def test_language_unknown_keeps_punctuation_and_balance(self):
         self.assertEqual(captions.wrap("Bom, toda conversa com a IA", 26), ["Bom,", "toda conversa com a IA"])

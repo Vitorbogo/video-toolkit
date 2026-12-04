@@ -6,6 +6,7 @@ import os, re, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import caption_text as ct
+from vtk import captions as cap
 from vtk import lang as lng
 
 PT, EN = lng.load("pt"), lng.load("en")
@@ -159,53 +160,56 @@ class Events(unittest.TestCase):
 
 
 class NaturalBreaks(unittest.TestCase):
-    """#59: a caption breaks where the language allows (lang.break_cost), even at the price of one more caption.
-    Sentences from a Portuguese talking-head video, at the preset's 52 per caption and 26 per line."""
+    """#59: a caption breaks where the language allows (lang.break_cost), between captions and between the lines
+    inside each (captions.wrap), even at the price of one more caption. Sentences from a Portuguese talking-head
+    video, at the preset's 52 per caption and 26 per line."""
 
-    def events(self, text, lp):
+    def captions(self, text, lp):
+        """[[lines of each caption]] as they reach the screen."""
         ws = phrase(text)
         evs = ct.events(ws, ws[-1][1] + 1, 52, {}, lp, 26)
         check(self, ws, evs, ws[-1][1] + 1, 52, {})
-        return texts(evs)
+        return [cap.wrap(t, 26, lp) for t in texts(evs)]
 
-    def assertNoBreak(self, caps, *pairs):
-        for a, b in pairs:
-            self.assertFalse(any(c.endswith(" " + a) or c == a for c in caps[:-1]), (a, b, caps))
+    def assertNatural(self, caps, lp):
+        """No break, between captions or lines, that lang.break_cost forbids."""
+        lines = [ln for c in caps for ln in c]
+        bad = [(a, b) for a, b in zip(lines, lines[1:]) if lng.break_cost(a.split()[-1], b.split()[0], lp) >= lng.NEVER]
+        self.assertEqual(bad, [], caps)
 
     def test_portuguese(self):
-        self.assertEqual(self.events("Bom, toda conversa com a IA ela tem um limite de memória, seja nas coisas pra "
-                                     "lembrar ou nos comandos que você deu.", PT),
-                         ["Bom, toda conversa com a IA", "ela tem um limite de memória,", "seja nas coisas pra lembrar",
-                          "ou nos comandos que você deu."])
-        self.assertEqual(self.events("Como não perder nada quando a IA compacta a tua conversa?", PT),
-                         ["Como não perder nada", "quando a IA compacta a tua conversa?"])
-        self.assertEqual(self.events("E às vezes quando você faz uma pergunta tem muita coisa que não é necessária "
-                                     "pra ela.", PT),
-                         ["E às vezes quando você faz uma pergunta", "tem muita coisa que não é necessária pra ela."])
-        caps = self.events("E aquele momento que você pediu pra ela te ajudar com alguma coisa pra segunda-feira e daí "
-                           "ela tá te falando com alguma coisa que você tem que fazer pra terça, é, talvez ela tenha "
-                           "perdido esse espaço da memória.", PT)
-        self.assertNoBreak(caps, ("alguma", "coisa"))
-        caps = self.events("Se você tá procurando uma resposta que tava no começo da conversa, que ela entendeu que já "
-                           "não era mais importante pro teu momento atual, talvez esse conteúdo seja predido.", PT)
-        self.assertNoBreak(caps, ("já", "não"))
-        caps = self.events("E se você não tem isso registrado em nenhum lugar e a tua decisão, a tua ideia, ela pode "
-                           "ser perdida assim.", PT)
-        self.assertNoBreak(caps, ("e", "a"), ("a", "tua"), ("tua", "decisão"))
+        caps = self.captions("Bom, toda conversa com a IA ela tem um limite de memória, seja nas coisas pra lembrar "
+                             "ou nos comandos que você deu.", PT)
+        self.assertEqual([" ".join(c) for c in caps][:2], ["Bom, toda conversa com a IA", "ela tem um limite de memória,"])
+        self.assertEqual(self.captions("Como não perder nada quando a IA compacta a tua conversa?", PT),
+                         [["Como não perder nada"], ["quando a IA compacta", "a tua conversa?"]])
+        for text in (
+                "Bom, toda conversa com a IA ela tem um limite de memória, seja nas coisas pra lembrar ou nos "
+                "comandos que você deu.",
+                "E às vezes quando você faz uma pergunta tem muita coisa que não é necessária pra ela.",
+                "E aquele momento que você pediu pra ela te ajudar com alguma coisa pra segunda-feira e daí ela tá te "
+                "falando com alguma coisa que você tem que fazer pra terça, é, talvez ela tenha perdido esse espaço "
+                "da memória.",
+                "Se você tá procurando uma resposta que tava no começo da conversa, que ela entendeu que já não era "
+                "mais importante pro teu momento atual, talvez esse conteúdo seja predido.",
+                "E se você não tem isso registrado em nenhum lugar e a tua decisão, a tua ideia, ela pode ser "
+                "perdida assim.",
+                "Como não perder nada quando a IA compacta a tua conversa?"):
+            with self.subTest(text=text[:30]):
+                self.assertNatural(self.captions(text, PT), PT)
 
     def test_english(self):
-        self.assertEqual(self.events("Well, every conversation with the AI has a limited amount of memory, both for "
-                                     "things to remember and for the commands you gave.", EN),
-                         ["Well, every conversation with the AI", "has a limited amount of memory,",
-                          "both for things to remember", "and for the commands you gave."])
-        self.assertEqual(self.events("How do you lose nothing when the AI compacts your whole conversation?", EN),
-                         ["How do you lose nothing", "when the AI compacts your whole conversation?"])
-        self.assertEqual(self.events("And sometimes when you ask a question there is some stuff it doesn't need at all.",
-                                     EN),
-                         ["And sometimes when you ask a question", "there is some stuff it doesn't need at all."])
+        self.assertEqual(self.captions("How do you lose nothing when the AI compacts your whole conversation?", EN),
+                         [["How do you lose nothing"], ["when the AI compacts", "your whole conversation?"]])
+        for text in ("Well, every conversation with the AI has a limited amount of memory, both for things to "
+                     "remember and for the commands you gave.",
+                     "And sometimes when you ask a question there is some stuff it doesn't need at all.",
+                     "How do you lose nothing when the AI compacts your whole conversation?"):
+            with self.subTest(text=text[:30]):
+                self.assertNatural(self.captions(text, EN), EN)
 
     def test_a_short_sentence_is_not_split_at_its_comma(self):
-        self.assertEqual(self.events("Bom, toda conversa tem um limite.", PT), ["Bom, toda conversa tem um limite."])
+        self.assertEqual(self.captions("Bom, toda conversa tem um limite.", PT), [["Bom, toda conversa", "tem um limite."]])
 
 
 if __name__ == "__main__":

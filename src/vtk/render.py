@@ -331,6 +331,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                           "\"layout\": {\"slide\": null}). An illustration needs the screen + camera layout: "
                           "base presets/tiktok-vertical.json with camera_crop around the face.")
     fps = P["canvas"]["fps"]
+    lp = lng.load(lang) if lang else None  # the caption line breaks' language
     tl, zooms = check_plan(plan, fps)
     for n, c in enumerate(plan):
         if not slide and c.get("j") and len(c["j"]) > 1 and c["j"][1] == "slide":
@@ -371,7 +372,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
             done += 1; continue
         if time.time() - t0 > budget: print("time budget reached"); break
         caption = captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), scale,
-                                   lng.load(lang) if lang else None)
+                                   lp)
         try:
             ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn), cwd=out)
         except ff.FFmpegError as e:
@@ -391,7 +392,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
 
 def caption_lang(v):
     """Spoken language of --name's video, as cuts.py resolves it (lang.resolve), for the caption line breaks. None
-    without --name or when it can't be told: the lines then break by punctuation and balance only."""
+    without --name, or when it can't be told or isn't supported (cuts.py exits there; a render only loses the
+    language's line-break words): the lines then break by punctuation and balance only."""
     if v is None: return None
     t = v.transcript() if os.path.exists(v.path(workspace.TRANSCRIPT)) else {}
     try: return lng.resolve(v.edit(), t)[0]
