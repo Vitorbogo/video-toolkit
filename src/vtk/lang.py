@@ -7,6 +7,8 @@ Each supported language has presets/fillers-<lang>.json (two-letter code) with:
   "soft_retake_cues" phrases that are also ordinary speech ("pera aí"): a retake only when a restart follows
   "short_words"     a caption line should not end on these (articles, prepositions...)
   "break_before"    conjunctions: breaking a caption line before them reads naturally
+  "binds_next"      words that lean on the next one (determiners, quantifiers, "tem", "is"): a caption never
+                    ends on them. Apart from "short_words", which the engine also reads for retakes
   "function_words"  common words of the language, for detect()
 Adding a language = adding that file. The transcription model (Parakeet TDT v3) does not report the language.
 
@@ -45,12 +47,31 @@ def load(code):
     return {"lang": code, "fillers": lower("fillers"), "extra_fillers": lower("extra_fillers"),
             "retake_cues": lower("retake_cues"), "soft_retake_cues": lower("soft_retake_cues"),
             "short_words": frozenset(lower("short_words")), "break_before": frozenset(lower("break_before")),
+            "binds_next": frozenset(lower("binds_next")),
             "function_words": frozenset(lower("function_words")), "pointing_words": frozenset(lower("pointing_words"))}
 
 
 def clean(word):
     """Lowercase word without punctuation, curly apostrophe as straight. engine.py imports it."""
     return re.sub(r"[^\w']", "", word.lower().replace("’", "'"))
+
+
+NEVER = 1.0       # break_cost of a break a caption must not take
+AFTER_PUNCT = -0.25   # after , . ? ; : (and an ellipsis): the most natural break
+BEFORE_CONJ = -0.125  # before a "break_before" word
+
+
+def break_cost(left, right, preset=None):
+    """Cost of a caption break (between two lines or two captions) between the words left and right: NEVER after a
+    "short_words", "break_before" or "binds_next" word (it would hang at the end: "um limite | de memória",
+    "alguma | coisa", "nada quando | a IA"), negative where a break reads naturally (after punctuation, the best;
+    before a "break_before" word), 0 anywhere else. preset=None (language unknown): only punctuation counts.
+    caption_text.py (captions) and captions.py (lines) weigh it against their balance."""
+    if left.endswith((",", ".", "?", "!", ";", ":", "…")): return AFTER_PUNCT
+    if preset is None: return 0.0
+    w = clean(left)
+    if w in preset["short_words"] or w in preset["break_before"] or w in preset["binds_next"]: return NEVER
+    return BEFORE_CONJ if clean(right) in preset["break_before"] else 0.0
 
 
 def tokens(text):

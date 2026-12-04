@@ -158,5 +158,55 @@ class Events(unittest.TestCase):
         self.assertTrue(all(t for t in texts(evs)), evs)
 
 
+class NaturalBreaks(unittest.TestCase):
+    """#59: a caption breaks where the language allows (lang.break_cost), even at the price of one more caption.
+    Sentences from a Portuguese talking-head video, at the preset's 52 per caption and 26 per line."""
+
+    def events(self, text, lp):
+        ws = phrase(text)
+        evs = ct.events(ws, ws[-1][1] + 1, 52, {}, lp, 26)
+        check(self, ws, evs, ws[-1][1] + 1, 52, {})
+        return texts(evs)
+
+    def assertNoBreak(self, caps, *pairs):
+        for a, b in pairs:
+            self.assertFalse(any(c.endswith(" " + a) or c == a for c in caps[:-1]), (a, b, caps))
+
+    def test_portuguese(self):
+        self.assertEqual(self.events("Bom, toda conversa com a IA ela tem um limite de memória, seja nas coisas pra "
+                                     "lembrar ou nos comandos que você deu.", PT),
+                         ["Bom, toda conversa com a IA", "ela tem um limite de memória,", "seja nas coisas pra lembrar",
+                          "ou nos comandos que você deu."])
+        self.assertEqual(self.events("Como não perder nada quando a IA compacta a tua conversa?", PT),
+                         ["Como não perder nada", "quando a IA compacta a tua conversa?"])
+        self.assertEqual(self.events("E às vezes quando você faz uma pergunta tem muita coisa que não é necessária "
+                                     "pra ela.", PT),
+                         ["E às vezes quando você faz uma pergunta", "tem muita coisa que não é necessária pra ela."])
+        caps = self.events("E aquele momento que você pediu pra ela te ajudar com alguma coisa pra segunda-feira e daí "
+                           "ela tá te falando com alguma coisa que você tem que fazer pra terça, é, talvez ela tenha "
+                           "perdido esse espaço da memória.", PT)
+        self.assertNoBreak(caps, ("alguma", "coisa"))
+        caps = self.events("Se você tá procurando uma resposta que tava no começo da conversa, que ela entendeu que já "
+                           "não era mais importante pro teu momento atual, talvez esse conteúdo seja predido.", PT)
+        self.assertNoBreak(caps, ("já", "não"))
+        caps = self.events("E se você não tem isso registrado em nenhum lugar e a tua decisão, a tua ideia, ela pode "
+                           "ser perdida assim.", PT)
+        self.assertNoBreak(caps, ("e", "a"), ("a", "tua"), ("tua", "decisão"))
+
+    def test_english(self):
+        self.assertEqual(self.events("Well, every conversation with the AI has a limited amount of memory, both for "
+                                     "things to remember and for the commands you gave.", EN),
+                         ["Well, every conversation with the AI", "has a limited amount of memory,",
+                          "both for things to remember", "and for the commands you gave."])
+        self.assertEqual(self.events("How do you lose nothing when the AI compacts your whole conversation?", EN),
+                         ["How do you lose nothing", "when the AI compacts your whole conversation?"])
+        self.assertEqual(self.events("And sometimes when you ask a question there is some stuff it doesn't need at all.",
+                                     EN),
+                         ["And sometimes when you ask a question", "there is some stuff it doesn't need at all."])
+
+    def test_a_short_sentence_is_not_split_at_its_comma(self):
+        self.assertEqual(self.events("Bom, toda conversa tem um limite.", PT), ["Bom, toda conversa tem um limite."])
+
+
 if __name__ == "__main__":
     unittest.main()

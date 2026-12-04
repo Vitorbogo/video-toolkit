@@ -11,9 +11,11 @@ Craft rules:
 - A key's words always land in one caption, even across a sentence end ("quê? Ou"), so a fix applies whole or not
   at all. fix() replaces exactly the spans events() refuses to break inside: both read the same matcher.
 - A caption fits the screen (_fits): at most max_chars after fixes and, with line_chars, at most captions.LINES lines
-  as captions.py wraps it (a third line would go under the slide panel), unless one word or one glued key is longer. A sentence breaks into as
-  few pieces as possible, balanced (no orphan word), avoiding a break after a short word and preferring one after a
-  comma or before "and", "but"... (the language preset's "short_words" and "break_before").
+  as captions.py wraps it (a third line would go under the slide panel), unless one word or one glued key is longer.
+- A sentence breaks where the language allows first (lang.break_cost: never after "short_words", "break_before" or
+  "binds_next" words, so "um limite | de memória", "alguma | coisa", "nada quando | a IA" don't happen; best after
+  punctuation, then before "e", "mas"...), even at the price of one more caption; then into as few pieces as
+  possible; then balanced (no orphan word). The same rule picks the line break inside a caption (captions.wrap).
 - A caption stays at least 1 s on screen, stretching up to the next one; if even that does not reach 1 s, it joins a
   neighbour when the two still fit. A caption a fix leaves empty always joins a neighbour.
 """
@@ -106,24 +108,22 @@ def _glued(ws, replace):
 
 
 def _break_sentence(ws, max_chars, replace, lang_preset, line_chars=None):
-    """Sentence -> pieces that fit (_fits): as few as possible, balanced, never inside a matched replace key."""
+    """Sentence -> pieces that fit (_fits), never inside a matched replace key. Cost of a split: each piece's length
+    squared (balance), a piece's own cost (as few as possible) and lang.break_cost at each break, weighted so that
+    a break the language forbids costs more than an extra piece, and a natural one less."""
     glued = _glued(ws, replace)
-    penalty = max_chars ** 2 / 12
-    best = [(0, 0, 0.0, None)] + [None] * len(ws)  # (pieces too long, pieces, cost, start)
+    piece, weight = max_chars ** 2 / 2, max_chars ** 2
+    best = [(0, 0.0, None)] + [None] * len(ws)  # (pieces too long, cost, start)
     for j in range(1, len(ws) + 1):
         if j < len(ws) and j - 1 in glued: continue
         for i in range(j):
             if best[i] is None: continue
             text = _text(ws[i:j], replace)
-            n = len(text)
-            c = n * n
-            if j < len(ws):
-                last = ws[j - 1][2]
-                c += (penalty * (lng.clean(last) in lang_preset["short_words"]) - penalty * last.endswith((",", ";", ":"))
-                      - penalty / 2 * (lng.clean(ws[j][2]) in lang_preset["break_before"]))
+            c = len(text) ** 2 + piece
+            if j < len(ws): c += weight * lng.break_cost(ws[j - 1][2], ws[j][2], lang_preset)
             atomic = all(k in glued for k in range(i, j - 1))  # one word or one glued key: can't break further
-            cand = (best[i][0] + (not _fits(text, max_chars, line_chars) and not atomic), best[i][1] + 1, best[i][2] + c, i)
-            if best[j] is None or cand[:3] < best[j][:3]: best[j] = cand
+            cand = (best[i][0] + (not _fits(text, max_chars, line_chars) and not atomic), best[i][1] + c, i)
+            if best[j] is None or cand[:2] < best[j][:2]: best[j] = cand
     out, j = [], len(ws)
-    while j: out.insert(0, ws[best[j][3]:j]); j = best[j][3]
+    while j: out.insert(0, ws[best[j][2]:j]); j = best[j][2]
     return out

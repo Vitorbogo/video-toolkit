@@ -12,16 +12,31 @@ The strip holds LINES lines of max_chars_per_line (the preset's subtitles): a lo
 above the strip, under the slide panel. cuts.py splits each event to fit (fits()); here a block that still doesn't
 fit (text edited in review) is split again.
 """
-import os, textwrap
+import os
+
+from vtk import lang
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_FONT = "assets/fonts/Poppins-ExtraBold.ttf"
 LINES = 2  # lines the caption strip holds (overlay's height)
 
 
-def wrap(text, line_chars):
-    """The caption's lines, as overlay() draws them."""
-    return textwrap.wrap(text, line_chars, break_long_words=False)
+def wrap(text, line_chars, lang_preset=None):
+    """The caption's lines, as overlay() draws them: as few as fit line_chars (a longer word takes a line of its
+    own), with the breaks where lang.break_cost allows (never after "a", "alguma", "quando"..., best after a comma),
+    then balanced. lang_preset=None (language unknown): only punctuation and balance count."""
+    ws = text.split()
+    best = [(0, 0.0, None)] + [None] * len(ws)  # (lines, cost, start of the last line)
+    for j in range(1, len(ws) + 1):
+        for i in range(j - 1, -1, -1):
+            n = len(" ".join(ws[i:j]))
+            if n > line_chars and j - i > 1: break
+            c = n * n + (line_chars ** 2 * lang.break_cost(ws[j - 1], ws[j], lang_preset) if j < len(ws) else 0)
+            cand = (best[i][0] + 1, best[i][1] + c, i)
+            if best[j] is None or cand[:2] < best[j][:2]: best[j] = cand
+    out, j = [], len(ws)
+    while j: out.insert(0, " ".join(ws[best[j][2]:j])); j = best[j][2]
+    return out
 
 
 def fits(text, line_chars, lines=LINES):
@@ -90,8 +105,9 @@ def _rgb(h):
     h = h.lstrip("#"); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def overlay(seg, folder, prefix, sub, width, k=1.0):
-    """Writes the PNGs and the concat list in `folder`; returns (list_path, strip_height)."""
+def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
+    """Writes the PNGs and the concat list in `folder`; returns (list_path, strip_height). lang_preset: the spoken
+    language's preset (lang.load), for the line breaks (wrap)."""
     from PIL import Image, ImageDraw, ImageFont
     size = max(8, int(round(sub["size"] * k)))
     f = ImageFont.truetype(font_path(sub), size)
@@ -103,7 +119,7 @@ def overlay(seg, folder, prefix, sub, width, k=1.0):
     def draw(block, active, name):
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
         lines, i = [], 0
-        for ln in wrap(" ".join(block), sub["max_chars_per_line"]) or [""]:
+        for ln in wrap(" ".join(block), sub["max_chars_per_line"], lang_preset) or [""]:
             n = len(ln.split()); lines.append(list(range(i, i + n))); i += n
         top = height - stroke * 2 - lh * len(lines)
         for li, idx in enumerate(lines):

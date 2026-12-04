@@ -20,7 +20,7 @@ class Presets(unittest.TestCase):
     def test_every_preset_has_the_lists(self):
         for code in lang.supported():
             p = lang.load(code)
-            for k in ("fillers", "extra_fillers", "short_words", "break_before", "function_words"):
+            for k in ("fillers", "extra_fillers", "short_words", "break_before", "binds_next", "function_words"):
                 self.assertTrue(p[k] or k == "extra_fillers", (code, k))
             self.assertTrue(all(w == w.lower() for w in p["fillers"]), code)
 
