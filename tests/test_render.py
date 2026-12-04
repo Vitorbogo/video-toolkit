@@ -142,6 +142,17 @@ class Resume(unittest.TestCase):
         self.assertFalse(render.ready(d, 0, "other"))
 
 
+class CaptionLang(unittest.TestCase):
+    """The caption line breaks follow the spoken language, resolved as cuts.py does (#59)."""
+    def test_from_the_folder_else_none(self):
+        self.assertIsNone(render.caption_lang(None))
+        with tempfile.TemporaryDirectory() as d:
+            v = video.Video(d)
+            self.assertIsNone(render.caption_lang(v))  # no transcript, no "lang": punctuation and balance only
+            with open(v.path("edit.json"), "w", encoding="utf-8") as f: f.write('{"lang": "en"}')
+            self.assertEqual(render.caption_lang(video.Video(d)), "en")  # Video caches edit.json: a fresh one
+
+
 class Font(unittest.TestCase):
     def test_repository_font(self):
         render.captions.check_font(P["subtitles"])

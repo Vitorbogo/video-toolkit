@@ -11,9 +11,13 @@ Craft rules:
 - A key's words always land in one caption, even across a sentence end ("quê? Ou"), so a fix applies whole or not
   at all. fix() replaces exactly the spans events() refuses to break inside: both read the same matcher.
 - A caption fits the screen (_fits): at most max_chars after fixes and, with line_chars, at most captions.LINES lines
-  as captions.py wraps it (a third line would go under the slide panel), unless one word or one glued key is longer. A sentence breaks into as
-  few pieces as possible, balanced (no orphan word), avoiding a break after a short word and preferring one after a
-  comma or before "and", "but"... (the language preset's "short_words" and "break_before").
+  as captions.py wraps it (a third line would go under the slide panel), unless one word or one glued key is longer.
+- A sentence breaks where the language allows first (lang.break_cost: never after "short_words", "break_before" or
+  "binds_next" words nor before "binds_prev" ones, so "um limite | de memória", "alguma | coisa", "nada quando |
+  a IA" don't happen), counting the line break inside each caption too (captions.wrap), even at the price of one
+  more caption; then into as few pieces as possible; then balanced, weighed against the natural breaks (after
+  punctuation, then before "e", "mas"...), so a caption is never a lone "Bom,". Inside a caption the lines put
+  the natural break before balance (captions.wrap): a comma ends a line whenever one can.
 - A caption stays at least 1 s on screen, stretching up to the next one; if even that does not reach 1 s, it joins a
   neighbour when the two still fit. A caption a fix leaves empty always joins a neighbour.
 """
@@ -106,24 +110,19 @@ def _glued(ws, replace):
 
 
 def _break_sentence(ws, max_chars, replace, lang_preset, line_chars=None):
-    """Sentence -> pieces that fit (_fits): as few as possible, balanced, never inside a matched replace key."""
+    """Sentence -> pieces, never inside a matched replace key, chosen in this order: all fit (_fits); fewest breaks
+    lang.break_cost forbids, between captions and between the lines inside each (captions.wrap); fewest pieces;
+    then balance weighed against the natural breaks (a comma is worth a quarter of max_chars squared: enough to
+    move a break, not to leave "Bom," alone on screen)."""
     glued = _glued(ws, replace)
-    penalty = max_chars ** 2 / 12
-    best = [(0, 0, 0.0, None)] + [None] * len(ws)  # (pieces too long, pieces, cost, start)
-    for j in range(1, len(ws) + 1):
-        if j < len(ws) and j - 1 in glued: continue
-        for i in range(j):
-            if best[i] is None: continue
-            text = _text(ws[i:j], replace)
-            n = len(text)
-            c = n * n
-            if j < len(ws):
-                last = ws[j - 1][2]
-                c += (penalty * (lng.clean(last) in lang_preset["short_words"]) - penalty * last.endswith((",", ";", ":"))
-                      - penalty / 2 * (lng.clean(ws[j][2]) in lang_preset["break_before"]))
-            atomic = all(k in glued for k in range(i, j - 1))  # one word or one glued key: can't break further
-            cand = (best[i][0] + (not _fits(text, max_chars, line_chars) and not atomic), best[i][1] + 1, best[i][2] + c, i)
-            if best[j] is None or cand[:3] < best[j][:3]: best[j] = cand
-    out, j = [], len(ws)
-    while j: out.insert(0, ws[best[j][3]:j]); j = best[j][3]
-    return out
+
+    def cost(i, j):
+        if j < len(ws) and j - 1 in glued: return None
+        text = _text(ws[i:j], replace)
+        atomic = all(k in glued for k in range(i, j - 1))  # one word or one glued key: can't break further
+        fits = _fits(text, max_chars, line_chars)
+        b = lng.break_cost(ws[j - 1][2], ws[j][2], lang_preset) if j < len(ws) else 0.0
+        inner = cap.forbidden_breaks(cap.wrap(text, line_chars, lang_preset), lang_preset) if line_chars and fits else 0
+        # a forbidden break between captions counts double: one inside a caption is still read in one go
+        return int(not fits and not atomic), 2 * int(b >= lng.NEVER) + inner, 1, len(text) ** 2 + b * max_chars ** 2 / 4
+    return [ws[i:j] for i, j in cap.split(len(ws), cost)]

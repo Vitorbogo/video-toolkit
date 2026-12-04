@@ -175,6 +175,7 @@ def main(argv=None):
     ap.add_argument("--scale", type=float, default=1.0); ap.add_argument("--crf", default="20")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": "variants"})
+    lang = render.caption_lang(v)
 
     P = preset.load(a.preset); fps = P["canvas"]["fps"]
     plan = workspace.load_plan(a.plan, v)
@@ -216,7 +217,8 @@ def main(argv=None):
         if info.get("skipped"):
             print(f"skipped {v['name']}: {info['skipped']}"); continue
         try:
-            r = render.render_plan(vplan, P, a.video, os.path.join(out, "work", v["name"]), scale=a.scale, crf=a.crf)
+            r = render.render_plan(vplan, P, a.video, os.path.join(out, "work", v["name"]), scale=a.scale, crf=a.crf,
+                                   lang=lang)
         except render.RenderError as e:
             raise SystemExit(f"variants: {v['name']}: {e}")
         if r.final is None:

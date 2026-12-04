@@ -41,11 +41,12 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
 crops/boxes inside the frame (camera only: the camera crop of its box's shape).
 
-In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=) -> RenderResult (what was
+In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=) -> RenderResult (what was
 rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
 
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
-("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file.
+("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file. A caption's
+line break follows the spoken language (lang.break_cost): main() resolves it as cuts.py does (caption_lang).
 """
 import argparse, hashlib, json, math, os, re, sys, time
 from dataclasses import dataclass, field
@@ -55,12 +56,13 @@ if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
 from vtk import captions, ff, timeline, transitions
+from vtk import lang as lng
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
 STRETCH_PX = 2  # camera only: a crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
-VERSION = 4  # changes when the way of rendering changes: forces the clips to be redone
+VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
 CAPTION_RE = re.compile(r"^c(\d+)-cap[-.]")
 FINAL_RENDER = {"out": workspace.RENDER, "scale": 1.0, "crf": "20"}  # --name's output folder and quality
@@ -168,7 +170,7 @@ def blur_graph(boxes, size, src="v0", tag=""):
     return "".join(g), cur
 
 
-def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None):
+def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None):
     """Hash of everything that changes the clip: if it changes, the clip is redone."""
     clean = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
     st = os.stat(video)
@@ -176,7 +178,7 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None):
             "ss": c.get("ss"), "bs": c.get("bs", []),
             "canvas": clean(P["canvas"]), "source": clean(P["source"]), "layout": P["layout"],
             "subtitles": clean(P["subtitles"]),
-            "cam": cam_extra, "scale": scale, "crf": str(crf),
+            "cam": cam_extra, "scale": scale, "crf": str(crf), "lang": lang,
             "video": [video, st.st_size, int(st.st_mtime)]}
     if panel:  # (file, start in the final video): the illustration changed or the piece moved in the timeline
         pt = os.stat(panel[0]); data["panel"] = [panel[0], pt.st_size, int(pt.st_mtime), round(panel[1], 4)]
@@ -311,11 +313,13 @@ def sound(outdir, plan, nframes, P, video):
     with open(meta, "w", encoding="utf-8") as f: json.dump({"hash": h}, f)
 
 
-def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None):
+def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
+                lang=None):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
-    the slide. Raises RenderError."""
+    the slide. lang: spoken language code, for the caption line breaks (None: punctuation and balance only).
+    Raises RenderError."""
     # ffmpeg runs with cwd=out (the caption list points to the PNGs there): relative paths used to break
     out, video = os.path.abspath(out), os.path.abspath(video)
     if panel:
@@ -327,6 +331,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                           "\"layout\": {\"slide\": null}). An illustration needs the screen + camera layout: "
                           "base presets/tiktok-vertical.json with camera_crop around the face.")
     fps = P["canvas"]["fps"]
+    lp = lng.load(lang) if lang else None  # the caption line breaks' language
     tl, zooms = check_plan(plan, fps)
     for n, c in enumerate(plan):
         if not slide and c.get("j") and len(c["j"]) > 1 and c["j"][1] == "slide":
@@ -361,12 +366,13 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     even = lambda x: int(round(x * scale / 2)) * 2
     for n, (c, nq, z, start) in enumerate(pics):
         pn = (panel, start) if panel else None
-        h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn)
+        h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn, lang)
         base = os.path.join(out, f"c{n:02d}")
         if ready(out, n, h):
             done += 1; continue
         if time.time() - t0 > budget: print("time budget reached"); break
-        caption = captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), scale)
+        caption = captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), scale,
+                                   lp)
         try:
             ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn), cwd=out)
         except ff.FFmpegError as e:
@@ -382,6 +388,16 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         concat(out, len(pics))
         res.final = os.path.join(out, "final.mov")
     return res
+
+
+def caption_lang(v):
+    """Spoken language of --name's video, as cuts.py resolves it (lang.resolve), for the caption line breaks. None
+    without --name, or when it can't be told or isn't supported (cuts.py exits there; a render only loses the
+    language's line-break words): the lines then break by punctuation and balance only."""
+    if v is None: return None
+    t = v.transcript() if os.path.exists(v.path(workspace.TRANSCRIPT)) else {}
+    try: return lng.resolve(v.edit(), t)[0]
+    except ValueError: return None
 
 
 def main(argv=None):
@@ -405,7 +421,7 @@ def main(argv=None):
     plan = workspace.load_plan(a.plan, v)
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
-                        camera_filter=a.camera_filter, panel=a.panel)
+                        camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v))
     except RenderError as e:
         raise SystemExit(str(e))
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"

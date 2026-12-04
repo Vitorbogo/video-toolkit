@@ -175,7 +175,7 @@ Limits:
   o comando. Vamos de novo. Rode o comando com sudo."). Both show in `edit-plan.md`.
 
 Adding a language: create `presets/fillers-<code>.json` (two-letter code) with `fillers`, `extra_fillers`,
-`retake_cues`, `soft_retake_cues`, `short_words`, `break_before` and `function_words` (see the `_note` in
+`retake_cues`, `soft_retake_cues`, `short_words`, `break_before`, `binds_next`, `binds_prev` and `function_words` (see the `_note` in
 `fillers-en.json` and `fillers-pt.json` for what each one means and what to leave out), and add cases to
 `tests/test_fillers.py` and `tests/test_retakes.py`. Nothing else changes: `lang.py` finds the
 presets by file name. The language must be one Parakeet TDT v3 transcribes.
