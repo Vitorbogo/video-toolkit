@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Finds the frames with the most neutral face in the final video, for the cover (local and free: MediaPipe, no network).
 
-Looks at the face strip (the camera box of the video's layout, above the captions when they sit on it: src/vtk/facestrip.py;
---layout, default videos/<name>/preset.json) a few frames per second and scores each one:
+Reads videos/<name>/clean.mp4 (the final render without captions, render.py) when present, else final.mp4. Looks at
+the face strip (the camera box of the video's layout; on final.mp4 above the captions when they sit on it:
+src/vtk/facestrip.py; --layout, default videos/<name>/preset.json) a few frames per second and scores each one:
 0 is ideal. Penalises closed eyes (blink), open mouth (mid-word), wide smile, frowning or raised brow, turned head
 and blurry image, each expression measured against your own resting face in that video (its lowest level,
 10th percentile). A frame's score is the worst of it and its neighbours, to prefer an expression that held (not
@@ -20,7 +21,7 @@ In thumb.json: "time_s": "auto" uses the candidate at the variant's position (A 
 "face_x": "auto" centres the 16:9 on the face in that frame (face_y: where a tall strip is cut). Same video + same
 weights = same result.
 
-  python3 src/vtk/face.py --name <name>     # reads videos/<name>/final.mp4 (or --video)
+  python3 src/vtk/face.py --name <name>     # reads videos/<name>/clean.mp4, else final.mp4 (or --video)
 Requires: pip install mediapipe numpy Pillow, and the model at models/face_landmarker.task (see README).
 """
 import argparse, json, math, os, subprocess, sys
@@ -278,7 +279,8 @@ def frame_at(video, strip, t):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--video", help="final video, the same one that goes to thumb.py (default: videos/<name>/final.mp4)")
+    ap.add_argument("--video", help="final video, the same one that goes to thumb.py (default: videos/<name>/clean.mp4, "
+                    "else final.mp4)")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--name", help="reads and writes in videos/<name>/")
     g.add_argument("--out", help="output folder")
@@ -288,13 +290,13 @@ def main(argv=None):
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
                     "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json); the same one thumb.py uses")
     a = ap.parse_args(argv)
-    v = workspace.fill(ap, a, {"video": workspace.FINAL})
+    v = workspace.fill(ap, a, {"video": facestrip.source})
     if not os.path.isfile(a.video): sys.exit("face: video not found: %s" % a.video)
     P = preset.load(a.preset)
     if a.candidates: P.setdefault("neutral", {})["candidates"] = a.candidates
     out = a.out or v.dir
     os.makedirs(out, exist_ok=True)
-    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v))
+    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v, a.video))
     p = os.path.join(out, "face.json")
     with open(p, "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, indent=1)
     print("%d frames (%d without a face) -> %s" % (R["frames"], R["no_face"], p))

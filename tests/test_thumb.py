@@ -211,6 +211,10 @@ class Integration(unittest.TestCase):
             self.assertIn("preset.json", out.getvalue())  # says where the strip came from
             with quiet(): p = thumb.main(["--name", "clip", "--sheet", "1", "--layout", "presets/tiktok-vertical.json"])
             with Image.open(p) as im: self.assertEqual(im.height, 202 + 6)  # 1080x607
+            shutil.copy(os.path.join(d, "clip", "final.mp4"), os.path.join(d, "clip", "clean.mp4"))
+            with quiet() as out: p = thumb.main(["--name", "clip", "--sheet", "1"])
+            with Image.open(p) as im: self.assertEqual(im.height, 288 + 6)  # clean.mp4: the whole 1080x864 camera box
+            self.assertIn("clean.mp4", out.getvalue())
 
     def test_time_past_the_end(self):
         with tempfile.TemporaryDirectory() as d:
