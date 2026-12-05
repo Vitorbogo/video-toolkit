@@ -12,7 +12,7 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - highlight: word(s) of the title painted in the highlight colour. Compared without punctuation and case
     ("homem" finds "homem?"); several words = a sequence in the title. Not found: warning.
   - face_x (fraction 0-1 of the width) only affects the 16:9: centres the square face crop. The 9:16 uses the
-    whole face strip, cut to a band around the face when it is taller than the preset's face max_h (camera only).
+    whole face strip, cut to a band around the face when it is taller than its face box (camera only).
     Without face_x it tries OpenCV (Haar) and, last, the centre; the band's face_y comes from face.json, else the same.
   - Automatic neutral face (run src/vtk/face.py first; it writes face.json next to the spec):
     "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...); "auto:3" uses the 3rd.
@@ -26,6 +26,11 @@ Craft rule: the face strip never holds the burned captions (a caption across the
 clean.mp4 (render.py's picture without them, the same frames as final.mp4) when present, and the strip is the whole
 camera box; on final.mp4, when they sit on the camera, facestrip.strip() keeps the larger side of it, and face.py
 marks the faces that side cuts (EDGE).
+Craft rule (9:16 face box): the title is the hook, so it keeps its natural size (the preset's, shrunk only to fit
+max_lines) as long as the face box keeps face.min_h; the face box takes the room left between the title and the
+footer (footer anchored at the bottom of the safe zone), up to face.max_h and never taller than the strip at the box
+width (a face is never zoomed past the frame: a taller strip is cut around the face), centred in that room. When
+the room is under min_h the title shrinks toward size_min; if it still is, error (shorten the texts).
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
@@ -303,8 +308,8 @@ def square(im, face_x, face_y=None):
 
 
 def fit_face(im, fw, max_h, face_x, face_y=None):
-    """The strip for the 9:16 face box fw wide: whole when its height at that width is up to max_h; a taller strip
-    (camera only, a tall split) is cut to a band of max_h around the face, so the box keeps its width."""
+    """The strip for the 9:16 face box fw x max_h: whole when its height at that width is up to max_h; a taller strip
+    (camera only, a tall split) is cut to a band of max_h around the face, so the box keeps its width (never zoomed)."""
     if fw * im.height <= max_h * im.width: return im
     bh = int(round(max_h * im.width / fw)); _, cy = face_center(im, face_x, face_y)
     y0 = band(im.height, bh, cy / im.height)
@@ -337,16 +342,17 @@ class Cover:
         by = K["y"] + B["dy"] + extra
         d.rectangle((mx, by, mx + B["w"], by + B["h"]), fill=C["highlight"])
         ty = T["y"] + extra
-        fw = W - 2 * Fc["margin_x"]
-        face = fit_face(face, fw, Fc.get("max_h", H), o["face_x"], o.get("face_y")); fh = int(fw * face.height / face.width)
+        fw = W - 2 * Fc["margin_x"]; nat = int(fw * face.height / face.width); low = min(Fc["min_h"], nat)
         lim, r = bot, None
         if o["footer"].strip():
             r = fit(o["footer"], self.F_X, Ft, tw, name="footer (9:16)")
             ry = min(Ft["y"], bot - block_h(r)); lim = ry - Fc["footer_gap"]
-        t = fit(o["title"], self.F_T, T, tw, lim - fh - Fc["dy"] - ty, name="title (9:16)")
+        t = fit(o["title"], self.F_T, T, tw, lim - low - Fc["dy"] - ty, name="title (9:16)")
         y = draw_lines(d, mx, ty, t, C["text"], boxes, "title", highlight(t[1], o["highlight"]), C["highlight"])
-        fy = max(y + Fc["dy"], Fc["y_min"])
-        if fy + fh > lim: sys.exit("cover 9:16: the face does not fit between the title and the footer; shorten the texts")
+        fh = min(nat, Fc["max_h"], lim - y - Fc["dy"])
+        if fh < low: sys.exit("cover 9:16: the face does not fit between the title and the footer; shorten the texts")
+        fy = y + Fc["dy"] + (lim - y - Fc["dy"] - fh) // 2  # centred in the room left
+        face = fit_face(face, fw, fh, o["face_x"], o.get("face_y"))
         f = rounded(face.resize((fw, fh)), Fc["radius"]); im.paste(f, (Fc["margin_x"], fy), f)
         boxes.append(("face", (Fc["margin_x"], fy, Fc["margin_x"] + fw, fy + fh)))
         if r: draw_lines(d, mx, ry, r, C["muted"], boxes, "footer")
