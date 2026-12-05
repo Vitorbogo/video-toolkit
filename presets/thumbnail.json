@@ -5,7 +5,7 @@
     "title": "assets/fonts/Poppins-ExtraBold.ttf",
     "text": "assets/fonts/Poppins-Bold.ttf"
   },
-  "_note_face_region": "the face strip comes from the video's layout (layout.camera in videos/<name>/preset.json, above the captions when they sit on it: thumb.strip). A \"face_region\": {x, y, w, h} here, in canvas pixels, overrides it (a per-video copy of this preset, --preset).",
+  "_note_face_region": "the face strip comes from the video's layout (layout.camera in videos/<name>/preset.json, above the captions when they sit on it: facestrip.strip). A video's own strip goes in its thumb.json (\"face_region\": {x, y, w, h}, canvas pixels: facestrip.py); one here (a per-video copy of this preset, --preset) still works, below thumb.json's.",
   "image": { "contrast": 1.07, "saturation": 1.10, "brightness": 1.03 },
   "neutral": {
     "_note": "face.py: score of each frame (0 = neutral). Higher weight = that flaw counts more. fps = frames analysed per second; spacing_s = minimum gap between candidates; margin_s = ignores the start and the end",

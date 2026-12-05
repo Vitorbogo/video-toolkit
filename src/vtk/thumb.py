@@ -18,6 +18,9 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...); "auto:3" uses the 3rd.
     "face_x": "auto" centres the 16:9 on the face in that frame (or in the nearest analysed frame).
     The times used go to covers/covers.json (publish.py reads the TikTok frame from there).
+  - "face_region": {"x", "y", "w", "h"} (top level only): this video's face strip, in pixels of the 1080x1920 canvas,
+    when the layout's camera box doesn't match the video. Wins over the thumbnail preset's and over the layout
+    (--layout); face.py reads it from the same file. Outside the canvas: error. Precedence: src/vtk/facestrip.py.
   - Keys starting with "_" are comments. Unknown key, wrong type or text that does not fit: error.
 Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): --name reads
 clean.mp4 (render.py's picture without them, the same frames as final.mp4) when present, and the strip is the whole
@@ -30,7 +33,8 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   python3 src/vtk/thumb.py --name <name> --only youtube
   python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
-  The face strip comes from the video's layout (src/vtk/facestrip.py): videos/<name>/preset.json, or --layout.
+  The face strip comes from thumb.json's "face_region", else the video's layout (src/vtk/facestrip.py):
+  videos/<name>/preset.json, or --layout.
   --face <face.json> (default: the one next to the spec) for the "auto" values.
 """
 import argparse, functools, glob, json, os, re, sys, unicodedata
@@ -87,7 +91,7 @@ def resolve(S, v, fmt, time=None, face_x=None):
 def validate(S):
     if not isinstance(S, dict): sys.exit("spec: thumb.json must be an object {...}")
     errors = []
-    _check(S, "spec", OPTIONS + FORMATS + ("variants",), errors)
+    _check(S, "spec", OPTIONS + FORMATS + ("variants", "face_region"), errors)
     for f in FORMATS:
         if f in S: _check(S[f], f, OPTIONS, errors)
     if "variants" in S:
@@ -139,8 +143,9 @@ def read_face(path, video, region=None):
               % (path, R["video"], os.path.basename(video)))
     keys = ("x", "y", "w", "h")
     if region and R.get("strip") and [R["strip"].get(k) for k in keys] != [region[k] for k in keys]:
-        sys.exit("%s was made on another face strip (%s) than this one (%s), so its face positions point elsewhere: run "
-                 "face.py again with the same --layout as this run (python3 src/vtk/face.py --video %s --out %s)"
+        sys.exit("%s was made on another face strip (%s) than this one (%s): the strip changed (face_region or layout), "
+                 "so its face positions point elsewhere: run face.py again with the same face_region and --layout as "
+                 "this run (python3 src/vtk/face.py --video %s --out %s)"
                  % (path, {k: R["strip"].get(k) for k in keys}, {k: region[k] for k in keys}, video,
                     os.path.dirname(path) or "."))
     return R
@@ -385,7 +390,7 @@ def run(video, S, P, out, only=None, time=None, face_x=None, face=None, region=N
     face: dict from face.json (needed if the spec uses "auto"). region: the face strip (facestrip.strip(); default:
     the base layout's)."""
     validate(S)
-    region = region or facestrip.strip(P)
+    region = region or facestrip.strip(P, region=S.get("face_region"))
     fmts = (only,) if only else FORMATS
     cover, frames, imgs, used = Cover(P), {}, [], {}
     for vi, v in enumerate(variants(S)):
@@ -439,7 +444,7 @@ def main(argv=None):
     except (OSError, ValueError) as e: sys.exit("spec: could not read %s: %s" % (a.spec, e))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
     P = preset.load(a.preset)
-    region = facestrip.for_cli(P, a.layout, v, a.video)
+    region = facestrip.for_cli(P, a.layout, v, a.video, a.spec)
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
     validate(S)

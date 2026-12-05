@@ -74,3 +74,68 @@ class Source(unittest.TestCase):
         self.assertEqual(on_final["h"], 672)  # above the captions
         self.assertEqual(on_clean["h"], 864)  # the whole camera box
         self.assertIn("clean.mp4", out.getvalue())
+
+
+class VideoRegion(unittest.TestCase):
+    """A per-video face strip: "face_region" in videos/<name>/thumb.json. It wins over the thumbnail preset's and over
+    the layout (--layout, preset.json); a region outside the canvas is refused."""
+    R = {"x": 0, "y": 380, "w": 1080, "h": 1000}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.v = video.Video(self.tmp.name)
+        self.thumb = self.v.path("thumb.json")
+
+    def write(self, spec):
+        with open(self.thumb, "w", encoding="utf-8") as f: json.dump(spec, f)
+
+    def test_the_videos_region_wins_over_the_presets_and_the_layout(self):
+        mine = dict(self.R, y=100)
+        self.assertEqual(facestrip.strip(dict(THUMB, face_region=self.R), CAMERA, region=mine), dict(mine, canvas=[1080, 1920]))
+        self.assertEqual(facestrip.strip(THUMB, SPLIT, captions=False, region=self.R), dict(self.R, canvas=[1080, 1920]))
+
+    def test_used_as_is_on_clean_and_on_final_off_the_captions(self):
+        self.assertEqual(facestrip.strip(THUMB, SPLIT, captions=False, region=self.R)["h"], 1000)
+        above = dict(self.R, y=0, h=672)  # SPLIT's captions start at y 672
+        self.assertEqual(facestrip.strip(THUMB, SPLIT, region=above)["h"], 672)
+
+    def test_a_region_on_the_burned_captions_is_refused(self):
+        # final.mp4 without clean.mp4: the captions are in the picture, a region across them puts one on the chin
+        for P, R, where in ((THUMB, self.R, "thumb.json"), (dict(THUMB, face_region=self.R), None, "thumbnail preset")):
+            with self.subTest(where=where), self.assertRaises(SystemExit) as e:
+                facestrip.strip(P, SPLIT, region=R)
+            m = str(e.exception.code)
+            self.assertIn(where, m); self.assertIn("captions", m); self.assertIn("clean.mp4", m)
+
+    def test_a_region_outside_the_canvas_is_refused(self):
+        for bad in (dict(self.R, y=1000), dict(self.R, x=-1), dict(self.R, w=1081), dict(self.R, h=0),
+                    dict(self.R, y=380.5), {"x": 0, "y": 0, "w": 1080}, [0, 0, 1080, 1920], dict(self.R, z=1)):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit) as e:
+                facestrip.strip(THUMB, SPLIT, region=bad)
+            self.assertIn("face_region", str(e.exception.code)); self.assertIn("1080x1920", str(e.exception.code))
+        with self.assertRaises(SystemExit) as e:  # the thumbnail preset's too
+            facestrip.strip(dict(THUMB, face_region=dict(self.R, h=1600)), SPLIT)
+        self.assertIn("thumbnail preset", str(e.exception.code))
+
+    def test_for_cli_reads_thumb_json_and_prints_its_source(self):
+        self.write({"title": "t", "time_s": 1, "face_region": self.R})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            R = facestrip.for_cli(dict(THUMB, face_region=dict(self.R, y=0)), "presets/camera-vertical.json", self.v,
+                                  self.v.path("clean.mp4"), self.thumb)
+        self.assertEqual({k: R[k] for k in ("x", "y", "w", "h", "canvas")}, dict(self.R, canvas=[1080, 1920]))
+        self.assertEqual(R["source"], "face_region of %s" % os.path.relpath(self.thumb))  # face.py's warning names it
+        self.assertIn(R["source"], out.getvalue())
+        self.assertNotIn("whole", out.getvalue())
+
+    def test_for_cli_refusal_names_the_file(self):
+        self.write({"face_region": dict(self.R, x=100)})
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+            facestrip.for_cli(THUMB, None, self.v, self.v.path("final.mp4"), self.thumb)
+        self.assertIn("thumb.json", str(e.exception.code))
+
+    def test_for_cli_without_thumb_json_or_its_key_takes_the_layout(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(facestrip.for_cli(THUMB, None, self.v, self.v.path("final.mp4"), self.thumb)["h"], 607)
+            self.write({"title": "t"})
+            self.assertEqual(facestrip.for_cli(THUMB, None, self.v, self.v.path("final.mp4"), self.thumb)["h"], 607)
+        self.assertIn("layout.camera", out.getvalue())

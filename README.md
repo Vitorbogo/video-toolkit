@@ -132,8 +132,9 @@ python3 src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else fi
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
 #    the 16:9 on the face. Score weights in presets/thumbnail.json ("neutral"). A fixed number in time_s still works.
 #    The face strip is the camera box of the video's layout (videos/<name>/preset.json, or --layout): whole on
-#    clean.mp4; on final.mp4 above the captions when they sit on it. face.py warns when a candidate is cut by its edge, or a large share of the frames
-#    are (EDGE_SHARE in face.py).
+#    clean.mp4; on final.mp4 above the captions when they sit on it. "face_region": {x, y, w, h} in thumb.json sets
+#    it by hand for that video (face.py and thumb.py; it wins over --layout). face.py warns when a candidate is cut
+#    by its edge, or a large share of the frames are (EDGE_SHARE in face.py).
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
 python3 src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/

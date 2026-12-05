@@ -119,6 +119,7 @@ class Validation(unittest.TestCase):
     def test_good_spec(self):
         thumb.validate(dict(SPEC, _note="comment"))
         thumb.validate({"time_s": 0, "title": "t"})
+        thumb.validate({"time_s": 0, "title": "t", "face_region": {"x": 0, "y": 0, "w": 1080, "h": 900}})
 
     def test_errors(self):
         cases = [({"title": "t"}, "missing time_s"),
@@ -131,6 +132,7 @@ class Validation(unittest.TestCase):
                  ({"time_s": 1, "title": "t", "face_x": 1.5}, "face_x must be"),
                  ({"time_s": 1, "title": 3}, "title must be text"),
                  ({"time_s": 1, "title": "t", "youtube": {"time": 2}}, "youtube: unknown key"),
+                 ({"time_s": 1, "title": "t", "youtube": {"face_region": {}}}, "youtube: unknown key 'face_region'"),
                  ({"time_s": 1, "title": "t", "vertical": []}, "vertical must be an object"),
                  ({"time_s": 1, "title": "t", "variants": []}, "at least one variant"),
                  ({"time_s": 1, "title": "t", "variants": [{"time_s": 2}]}, "name is required"),
