@@ -111,6 +111,71 @@ class Framing(unittest.TestCase):
         self.assertEqual(thumb.band(600, 700, 0.3), 0)      # band taller than the strip: the whole strip
 
 
+def face_box(strip, title="Contexto cheio", footer="parte 1 de 3", P=P):
+    """The 9:16 cover of a plain red strip of that size: (top, bottom, width) of the red box on it."""
+    from PIL import Image
+    o = {"title": title, "highlight": "", "kicker": "Claude Code", "footer": footer, "face_x": 0.5, "face_y": 0.5}
+    with quiet(): im = thumb.Cover(P).vertical(Image.new("RGB", strip, (255, 0, 0)), o)
+    red = im.point(lambda v: 255 if v > 200 else 0).split()[0]
+    red = Image.composite(red, Image.new("L", im.size), im.split()[1].point(lambda v: 255 if v < 60 else 0))
+    x0, y0, x1, y1 = red.getbbox()
+    return y0, y1, x1 - x0
+
+
+class FaceBox(unittest.TestCase):
+    """The 9:16 face box takes the height the texts leave, between face.min_h and face.max_h, never taller than the
+    strip at the box width (no zoom); a taller strip is cut around the face. The title keeps its natural size first."""
+    Fc, bot = P["vertical_9x16"]["face"], P["vertical_9x16"]["safe"][1]
+
+    def test_split_strip_is_whole_under_a_short_title(self):
+        y0, y1, w = face_box((1080, 864))
+        self.assertEqual((w, y1 - y0), (960, 768))  # the whole strip at 960 wide, not cut to a fixed band
+        self.assertLess(y1, P["vertical_9x16"]["footer"]["y"])
+
+    def test_strip_shorter_than_min_h_is_refused(self):
+        with self.assertRaises(SystemExit) as c: face_box((1080, 300))  # 266 px at 960 wide: zooming it would blur
+        self.assertIn("face_region", str(c.exception.code))
+
+    def test_tall_strip_is_cut_to_max_h_when_there_is_room(self):
+        y0, y1, w = face_box((1080, 1602), footer="")
+        self.assertEqual((w, y1 - y0), (960, self.Fc["max_h"]))
+
+    def test_tall_strip_takes_the_room_a_long_title_leaves(self):
+        y0, y1, w = face_box((1080, 1602), "Por que o Claude Code avisa quando faltam 400 mil tokens no contexto")
+        self.assertEqual(w, 960)
+        self.assertTrue(self.Fc["min_h"] <= y1 - y0 < self.Fc["max_h"], y1 - y0)
+        short = face_box((1080, 1602))
+        self.assertGreater(short[1] - short[0], y1 - y0)
+
+    def test_title_keeps_its_size_while_the_face_has_min_h(self):
+        T = P["vertical_9x16"]["title"]
+        long = "Por que o Claude Code avisa quando faltam 400 mil tokens no contexto"
+        free = P["vertical_9x16"]["footer"]["y"] - self.Fc["footer_gap"] - self.Fc["dy"] - T["y"] - self.Fc["min_h"]
+        f, _, lines, lh = thumb.fit(long, F_T, T, 900)  # its natural size: the largest in max_lines
+        self.assertEqual(thumb.fit(long, F_T, T, 900, free)[0].size, f.size)  # still fits with min_h left
+        y0, y1, _ = face_box((1080, 1602), long)
+        self.assertGreaterEqual(y0, T["y"] + len(lines) * lh + self.Fc["dy"])  # so it is drawn at that size
+
+    def test_title_shrinks_to_keep_min_h(self):
+        Q = copy.deepcopy(P); Q["vertical_9x16"]["face"]["min_h"] = 800; T = P["vertical_9x16"]["title"]
+        long = "Por que o Claude Code avisa quando faltam 400 mil tokens no contexto"
+        f, _, lines, lh = thumb.fit(long, F_T, T, 900)  # natural size: leaves under 800 px for the face
+        y0, y1, _ = face_box((1080, 1602), long, P=Q)
+        self.assertGreaterEqual(y1 - y0, 800)
+        self.assertLess(y0, T["y"] + len(lines) * lh + self.Fc["dy"])  # the title was drawn smaller
+
+    def test_preset_without_min_h_or_with_y_min_is_refused(self):
+        for drop, add, msg in (("min_h", {}, "min_h"), ("max_h", {}, "max_h"), (None, {"y_min": 940}, "y_min")):
+            Q = copy.deepcopy(P); Fc = Q["vertical_9x16"]["face"]; Fc.pop(drop, None); Fc.update(add)
+            with self.subTest(msg=msg), self.assertRaises(SystemExit) as c: thumb.check_face(Q, "copy.json")
+            self.assertIn(msg, str(c.exception.code)); self.assertIn("copy.json", str(c.exception.code))
+        thumb.check_face(P, "presets/thumbnail.json")
+
+    def test_no_room_for_min_h_is_refused(self):
+        Q = copy.deepcopy(P); Q["vertical_9x16"]["face"]["min_h"] = 1100
+        with self.assertRaises(SystemExit): face_box((1080, 1602), P=Q)
+
+
 class Validation(unittest.TestCase):
     def error(self, S):
         with self.assertRaises(SystemExit) as c: thumb.validate(S)

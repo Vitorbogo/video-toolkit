@@ -20,7 +20,7 @@
     "kicker": { "y": 300, "size": 38, "size_min": 28, "max_lines": 2, "line_height": 1.25 },
     "bar": { "dy": 60, "w": 110, "h": 8 },
     "title": { "y": 410, "size": 112, "size_min": 64, "max_lines": 4, "line_height": 1.12 },
-    "face": { "_note": "max_h: a taller strip (camera only) is cut to a band this tall around the face", "margin_x": 60, "y_min": 940, "dy": 60, "radius": 36, "footer_gap": 40, "max_h": 600 },
+    "face": { "_note": "the face box takes the room the title (at its natural size) leaves above the footer: between min_h and max_h, never taller than the strip at its width (a taller strip, camera only, is cut around the face); under min_h the title shrinks first (thumb.py)", "margin_x": 60, "dy": 60, "radius": 36, "footer_gap": 40, "min_h": 480, "max_h": 960 },
     "footer": { "y": 1590, "size": 36, "size_min": 28, "max_lines": 2, "line_height": 1.3 }
   },
   "youtube_16x9": {
