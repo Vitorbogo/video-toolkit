@@ -12,7 +12,9 @@ Craft rules, true for any author:
 - **Silence in the audio is not a closed mouth.** On the first test, 4 of 6 "silent" joins had the mouth opening
   before the next word (getting ready to speak). `cuts.py` measures the mouth (MediaPipe) and caps the lead there;
   without MediaPipe a camera J-cut is refused. A frame where no face is found (turned away, in profile) is not a
-  closed mouth: the lead stops before it too ("face not found" in `edit-plan.md`). The meter errs on the safe
+  closed mouth: the lead stops before it too ("face not found" in `edit-plan.md`). Nor is a face turned 15 degrees
+  or more ("face turned"): in three-quarter view the meter reads an open mouth as closed (#15: teste2 1:16 opened to
+  breathe and scored under 0.07, so a candidate would have shown it under the next voice). The meter errs on the safe
   side: a hand over the mouth or a pout can read as open (#11 found 4 such frames in 31 kept tails), so a J-cut
   refused for "mouth opens" may be fine. Look at the frames before asking for a shorter one.
 - **Length is measured as voice-before-picture, from the next piece's first word**, not from the cut: the engine
@@ -25,7 +27,7 @@ Craft rules, true for any author:
   change with the voice: only the camera waits (`"camera"`). `cuts.py` picks that from `pointing_words` in
   `presets/fillers-<lang>.json`.
 - **Not too often:** at most one J-cut or L-cut every ~10 s of final video, or the device shows. Candidates keep
-  that spacing; of two asked for closer together, `cuts.py` skips the later one in the video (reason in
+  that spacing, the join with the most closed-mouth footage winning (the safest); of two asked for closer together, `cuts.py` skips the later one in the video (reason in
   `edit-plan.md`). To keep the later one, drop the earlier from `edit.json`.
 - One transition per join: a J-cut takes no whoosh or zoom punch-in on the same join (one check,
   `src/vtk/transitions.py`: `cuts.py` skips a J-cut where the zoom changes, reason in `edit-plan.md`; `sfx.py

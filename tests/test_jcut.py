@@ -53,6 +53,15 @@ class Rules(unittest.TestCase):
         self.assertEqual(jcut.scan([True, None, False], 2.0, 3.0, last=True), (2.0 + 2 / 15, jcut.NO_FACE))
         self.assertEqual(jcut.scan([None, True, False], 2.0, 3.0, last=True), (2.0 + 2 / 15, "mouth opens"))
 
+    def test_a_turned_face_is_not_a_closed_mouth(self):
+        # #15, teste2 1:16: at 20 degrees of yaw the mouth opened to breathe and scored closed
+        st = [False, jcut.FACE_TURNED, True]
+        self.assertEqual(jcut.scan(st, 2.0, 3.0), (2.0 + 1 / 15, jcut.FACE_TURNED))
+        self.assertEqual(jcut.scan([jcut.FACE_TURNED, False], 2.0, 3.0, last=True), (2.0 + 1 / 15, jcut.FACE_TURNED))
+        turned = lambda t0, t1, last=False: (t0 + 0.4, jcut.FACE_TURNED)
+        v, why = jcut.check(two(), 0, SILENT, 30, "both", turned)
+        self.assertIsNone(v); self.assertIn(jcut.FACE_TURNED, why)
+
     def test_face_not_found_caps_the_lead_with_its_reason(self):
         lost = lambda t0, t1, last=False: (t0 + 0.8, jcut.NO_FACE)  # turns away 0.8 s after the cut
         v, why = jcut.check(two(), 0, SILENT, 30, "both", lost)
@@ -194,6 +203,16 @@ class Apply(unittest.TestCase):
         joins = timeline.Timeline(plan, 30).joins()
         got = [joins[c[0]].sound for c in jcut.candidates(plan, removed, 30, CLOSED)]
         self.assertEqual(got, [4.0, 16.0])
+
+    def test_close_candidates_keep_the_one_with_the_most_footage(self):
+        # #15, grilling: the earliest of three close joins had 0.27 s of closed mouth, the middle one 1.1 s
+        plan = [{"s": i * 5.0, "e": i * 5.0 + 4.0, "ev": [[0.3, 3.8, "Uma ideia."]], "wt": [[0.3, 1.0]]}
+                for i in range(3)]
+        removed = [(4.0, 5.0, "silence", ""), (9.0, 10.0, "silence", "")]
+        opens = lambda t0, t1, last=False: (t0 + (0.55 if t0 < 5 else 0.9), "mouth opens")  # join 0 short, 1 long
+        got = jcut.candidates(plan, removed, 30, opens)
+        self.assertEqual([c[0] for c in got], [1])
+        self.assertEqual([c[0] for c in jcut.candidates(plan, removed, 30, CLOSED)], [0])  # a tie: the earlier
 
     def test_too_close_is_one_boundary_for_asked_and_candidates(self):
         M = jcut.MIN_SPACING  # exactly MIN_SPACING apart (float noise included) is far enough, a frame less is not
