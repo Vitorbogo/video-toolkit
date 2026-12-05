@@ -24,8 +24,10 @@ peak exceeds the target, it redoes it with more headroom. Off target (|I - targe
 exits with an error.
 
 Sound effects (optional): --sfx videos/<name>/sfx.json (taken by --name when it exists) mixes the effects from sfx/ (src/vtk/sfx.py, skill
-sound-effects) into an intermediate PCM file before the chain; the final loudness stays on target. They go through
-the compressor together with the voice (2:1, gentle: doesn't change their sound audibly).
+sound-effects) into an intermediate file before the chain, in both modes; the final loudness stays on target. They go
+through the compressor together with the voice (2:1, gentle: doesn't change their sound audibly). The intermediate is
+float PCM (pcm_f32le): a hot voice (chain off keeps a phone's, near 0 dBFS) plus an effect can sum
+over full scale, and 16-bit PCM would clip those samples flat before the final limiter could act on them.
 Before any ffmpeg call the effects are checked against plan.json's timeline.Timeline (sfx.check, as sfx.py check: a
 whoosh on a J/L-cut join, a cue past the end): --plan, default videos/<name>/plan.json with --name, else plan.json
 next to --sfx. With cues and no plan found it refuses (--no-plan, only when there is no plan: the basic check only). It also refuses an --in whose duration differs from the
@@ -214,7 +216,8 @@ def check_duration(inp, tl):
 
 
 def mix_sfx(inp, cues, tmp, tl=None):
-    """Mixes the effects into the audio track (PCM, video copied) and returns the path of the intermediate file.
+    """Mixes the effects into the audio track (float PCM, so a sum over 0 dBFS reaches the final limiter unclipped;
+    video copied) and returns the path of the intermediate file.
     With tl (plan.json's timeline.Timeline), the cues get sfx.check against it (a whoosh on a J/L-cut join, a cue
     past the end) and inp must last as long as the plan; without it, only the basic check. Every refusal comes
     before any ffmpeg call."""
@@ -226,7 +229,7 @@ def mix_sfx(inp, cues, tmp, tl=None):
     ins = [x for c in cues for x in ("-i", sfx.path(c["sound"]))]
     try:
         ff.run(["-y", "-i", inp, *ins, "-filter_complex", "[0:a:0]anull[voice];" + sfx.mix_filter(cues),
-                "-map", "0:v?", "-map", "[mix]", "-c:v", "copy", "-c:a", "pcm_s16le", "-ar", "48000", "-f", "mov", tmp])
+                "-map", "0:v?", "-map", "[mix]", "-c:v", "copy", "-c:a", "pcm_f32le", "-ar", "48000", "-f", "mov", tmp])
     except ff.FFmpegError as e: sys.exit(f"could not mix the effects: {e}")
     print("sound effects: %d mixed" % len(cues))
     return tmp

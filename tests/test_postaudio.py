@@ -191,6 +191,28 @@ class Integration(unittest.TestCase):
             self.assertRegex(info, r"Audio: aac.*48000 Hz")
             self.assertEqual(sorted(os.listdir(d)), ["final.mov", "final.mp4"])
 
+    def test_a_hot_voice_plus_an_effect_goes_over_full_scale_in_the_mix_and_the_final_limiter_catches_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            inp = os.path.join(d, "final.mov")
+            # a phone voice near 0 dBFS (chain off keeps it there) and an effect at full volume on top of it
+            subprocess.run([FF, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "aevalsrc=0.9*sin(2*PI*220*t):s=48000:d=3",
+                            "-c:a", "pcm_s16le", inp], check=True, stdin=subprocess.DEVNULL)
+            loud = os.path.join(d, "loud.wav")
+            subprocess.run([FF, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "aevalsrc=0.9:s=48000:d=0.3",
+                            "-c:a", "pcm_s16le", loud], check=True, stdin=subprocess.DEVNULL)
+            cues = [{"t": 1.0, "sound": "click", "vol": 1.0}]
+            with unittest.mock.patch.object(pa.sfx, "path", lambda sound: loud), contextlib.redirect_stdout(io.StringIO()):
+                mixed = pa.mix_sfx(inp, cues, os.path.join(d, "mix.sfx.mov"))
+                raw = subprocess.run([FF, "-v", "error", "-nostdin", "-i", mixed, "-map", "0:a:0", "-f", "f32le", "-"],
+                                     capture_output=True, check=True, stdin=subprocess.DEVNULL).stdout
+                peak = max(abs(x) for x in memoryview(raw).cast("f"))
+                self.assertGreater(peak, 1.5)  # 0.9 + 0.9: kept, not clipped at 1.0 before the limiter
+                for B in ({"chain": "off", "loudnorm": {"TP": -1.5}, "bitrate": "160k"}, A):
+                    out = os.path.join(d, "final-%s.mp4" % pa.mode(B))
+                    r = pa.run(inp, out, B, cues)
+                    self.assertLessEqual(r["TP"], -1.5, pa.mode(B))
+                    self.assertFalse(os.path.exists(os.path.splitext(out)[0] + ".sfx.mov"))
+
 
 class Name(unittest.TestCase):
     """--name: in = render/final.mov, out = final.mp4, the video's preset, sfx.json when it exists."""
