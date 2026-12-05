@@ -149,6 +149,17 @@ class Edge(unittest.TestCase):
         self.assertTrue(face.edge_line(dict(R, edge_frames=at)).startswith("note:"))  # at the threshold: a note
         self.assertTrue(face.edge_line(dict(R, edge_frames=at + 1)).startswith("WARNING"))
 
+    def test_the_threshold_counts_only_the_frames_with_a_face(self):
+        R = {"frames": 60, "no_face": 10, "edge_sides": ["top"], "candidates": [{"edge": []}]}
+        at = int(face.EDGE_SHARE * 50)
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at)).startswith("note:"))
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at + 1)).startswith("WARNING"))
+
+    def test_no_candidates(self):
+        R = {"frames": 100, "no_face": 0, "edge_sides": ["left"], "candidates": []}
+        self.assertTrue(face.edge_line(dict(R, edge_frames=1)).startswith("note:"))
+        self.assertIn("0 of the 0 candidates", face.edge_line(dict(R, edge_frames=90)))
+
     def test_a_cut_candidate_warns_even_below_the_threshold(self):
         R = {"frames": 250, "no_face": 8, "edge_frames": 1, "edge_sides": ["left"],
              "candidates": [{"edge": []}, {"edge": ["left"]}]}
