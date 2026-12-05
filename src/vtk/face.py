@@ -10,8 +10,9 @@ and blurry image, each expression measured against your own resting face in that
 an instant between two grimaces). Weights in the preset ("neutral").
 A face whose landmarks reach the edge of the strip is cut by it (a layout the strip does not match, the author
 leaning out). Craft rule, a cut face is no cover: those frames rank after every uncut one as candidates (pick), and
-face.json counts them ("edge_frames", "edge_sides"), each candidate says which sides ("edge"), the sheet marks it
-EDGE and the run prints a WARNING.
+face.json counts them ("edge_frames", "edge_sides"), each candidate says which sides ("edge") and the sheet marks it
+EDGE. The run prints a WARNING only when a candidate is cut or more than EDGE_SHARE of the face frames are (edge_line);
+fewer, a one-line note.
 
 Output in videos/<name>/ (or --out):
   face.json             the strip, candidates in order (t, score, face_x, face_y, edge and the detail) and, for every
@@ -122,16 +123,28 @@ def at_edge(pts):
     return tuple(k for k in SIDES if hit[k])
 
 
-def edge_warning(result):
-    """The WARNING line for a face.json result whose faces reach the edge of the strip, or None. Candidates the strip
-    cuts were ranked last (pick); the line says how many are left among them."""
+EDGE_SHARE = 0.2  # share of the face frames the strip may cut before face.py warns (edge_line)
+
+
+def edge_line(result):
+    """The line for a face.json result whose faces reach the edge of the strip, or None when none does.
+    Craft rule: a WARNING only when it matters, so it is not ignored: a picked candidate is cut (pick ranked it after
+    the uncut ones because there weren't enough of those), or more than EDGE_SHARE of the frames with a face are cut.
+    A cut that frequent is the strip, not the author: a layout the strip doesn't match, or the captions on the face;
+    a few frames under it are the author leaning out for a moment, and the uncut frames still give the candidates.
+    Below it, a one-line note with the count."""
     R = result
     if not R["edge_frames"]: return None
-    n_cut = sum(bool(c.get("edge")) for c in R.get("candidates", []))
+    faces, sides = R["frames"] - R["no_face"], "/".join(R["edge_sides"])
+    cands = R.get("candidates", [])
+    n_cut = sum(bool(c.get("edge")) for c in cands)
+    if not n_cut and R["edge_frames"] <= EDGE_SHARE * faces:
+        return ("note: in %d of %d frames with a face it reaches the %s of the strip (the author leaning out?); no "
+                "candidate is cut" % (R["edge_frames"], faces, sides))
     return ("WARNING: in %d of %d frames with a face it reaches the %s of the strip (cut by it; EDGE on "
             "face_candidates.jpg; %d of the %d candidates, ranked after the uncut ones): check the strip against the "
             "video's layout (layout.camera, --layout)%s"
-            % (R["edge_frames"], R["frames"] - R["no_face"], "/".join(R["edge_sides"]), n_cut, len(R.get("candidates", [])),
+            % (R["edge_frames"], faces, sides, n_cut, len(cands),
                "; a bottom cut on a strip that stops above the captions means the captions sit on the face"
                if "bottom" in R["edge_sides"] else ""))
 
@@ -300,7 +313,7 @@ def main(argv=None):
     p = os.path.join(out, "face.json")
     with open(p, "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, indent=1)
     print("%d frames (%d without a face) -> %s" % (R["frames"], R["no_face"], p))
-    w = edge_warning(R)
+    w = edge_line(R)
     if w: print(w)
     for k, c in enumerate(R["candidates"], 1):
         print("  #%d  %6.2fs  score %.2f  eyes %.2f mouth %.2f smile %.2f brow %.2f pose %.2f sharpness %.2f"

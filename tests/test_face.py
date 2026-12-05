@@ -130,10 +130,40 @@ class Edge(unittest.TestCase):
     def test_warning_counts_the_frames_and_names_the_captions_on_a_bottom_cut(self):
         R = {"frames": 10, "no_face": 2, "edge_frames": 6, "edge_sides": ["bottom"],
              "candidates": [{"edge": []}, {"edge": ["bottom"]}]}
-        w = face.edge_warning(R)
-        self.assertIn("6 of 8 frames", w); self.assertIn("1 of the 2 candidates", w); self.assertIn("bottom", w); self.assertIn("captions sit on the face", w)
-        self.assertNotIn("captions", face.edge_warning(dict(R, edge_sides=["top", "left"])))
-        self.assertIsNone(face.edge_warning(dict(R, edge_frames=0, edge_sides=[])))
+        w = face.edge_line(R)
+        self.assertTrue(w.startswith("WARNING")); self.assertIn("6 of 8 frames", w); self.assertIn("1 of the 2 candidates", w)
+        self.assertIn("bottom", w); self.assertIn("captions sit on the face", w)
+        self.assertNotIn("captions", face.edge_line(dict(R, edge_sides=["top", "left"])))
+        self.assertIsNone(face.edge_line(dict(R, edge_frames=0, edge_sides=[])))
+
+    def test_a_few_cut_frames_and_no_cut_candidate_is_a_note(self):
+        # one frame of 242 (the author leaning out for a second): a one-line note, not a WARNING
+        R = {"frames": 250, "no_face": 8, "edge_frames": 1, "edge_sides": ["left"], "candidates": [{"edge": []}] * 6}
+        n = face.edge_line(R)
+        self.assertTrue(n.startswith("note:")); self.assertIn("1 of 242 frames", n); self.assertNotIn("WARNING", n)
+        self.assertNotIn("\n", n)
+
+    def test_the_share_of_cut_frames_decides_both_sides_of_the_threshold(self):
+        R = {"frames": 100, "no_face": 0, "edge_sides": ["top"], "candidates": [{"edge": []}]}
+        at = int(face.EDGE_SHARE * 100)
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at)).startswith("note:"))  # at the threshold: a note
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at + 1)).startswith("WARNING"))
+
+    def test_the_threshold_counts_only_the_frames_with_a_face(self):
+        R = {"frames": 60, "no_face": 10, "edge_sides": ["top"], "candidates": [{"edge": []}]}
+        at = int(face.EDGE_SHARE * 50)
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at)).startswith("note:"))
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at + 1)).startswith("WARNING"))
+
+    def test_no_candidates(self):
+        R = {"frames": 100, "no_face": 0, "edge_sides": ["left"], "candidates": []}
+        self.assertTrue(face.edge_line(dict(R, edge_frames=1)).startswith("note:"))
+        self.assertIn("0 of the 0 candidates", face.edge_line(dict(R, edge_frames=90)))
+
+    def test_a_cut_candidate_warns_even_below_the_threshold(self):
+        R = {"frames": 250, "no_face": 8, "edge_frames": 1, "edge_sides": ["left"],
+             "candidates": [{"edge": []}, {"edge": ["left"]}]}
+        self.assertTrue(face.edge_line(R).startswith("WARNING"))
 
 
 class Cli(unittest.TestCase):
