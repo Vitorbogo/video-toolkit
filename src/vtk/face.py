@@ -8,8 +8,9 @@ and blurry image, each expression measured against your own resting face in that
 10th percentile). A frame's score is the worst of it and its neighbours, to prefer an expression that held (not
 an instant between two grimaces). Weights in the preset ("neutral").
 A face whose landmarks reach the edge of the strip is cut by it (a layout the strip does not match, the author
-leaning out): face.json counts those frames ("edge_frames", "edge_sides"), each candidate says which sides ("edge"), the sheet
-marks it EDGE and the run prints a WARNING.
+leaning out). Craft rule, a cut face is no cover: those frames rank after every uncut one as candidates (pick), and
+face.json counts them ("edge_frames", "edge_sides"), each candidate says which sides ("edge"), the sheet marks it
+EDGE and the run prints a WARNING.
 
 Output in videos/<name>/ (or --out):
   face.json             the strip, candidates in order (t, score, face_x, face_y, edge and the detail) and, for every
@@ -83,11 +84,14 @@ def smooth(scores):
     return out
 
 
-def pick(ts, scores, k, spacing, start=0.0, end=float("inf")):
-    """Up to k indices with the lowest scores, at least `spacing` s apart, within [start, end]."""
-    order = sorted((n, i) for i, n in enumerate(scores) if n is not None and start <= ts[i] <= end)
+def pick(ts, scores, k, spacing, start=0.0, end=float("inf"), cut=None):
+    """Up to k indices with the lowest scores, at least `spacing` s apart, within [start, end]. cut[i] True = the
+    strip cuts that face (at_edge): ranked after every uncut face, whatever its score (craft rule: a cut face is no
+    cover), and offered only when there aren't k uncut ones."""
+    cut = cut or [False] * len(scores)
+    order = sorted((bool(cut[i]), n, i) for i, n in enumerate(scores) if n is not None and start <= ts[i] <= end)
     picked = []
-    for n, i in order:
+    for _, n, i in order:
         if all(abs(ts[i] - ts[j]) >= spacing for j in picked):
             picked.append(i)
             if len(picked) == k: break
@@ -106,23 +110,27 @@ def pose(m):
 
 
 EDGE = 0.01  # landmarks within 1% of a side of the strip: the face is cut by it
+SIDES = ("top", "left", "right", "bottom")
 
 
 def at_edge(pts):
     """The sides of the strip the face landmarks (normalised to it, 0-1) reach, in (top, left, right, bottom) order;
     () when the face is inside. A bottom cut on a strip that stops above the captions: the captions sit on the face."""
     xs = [p.x for p in pts]; ys = [p.y for p in pts]
-    hit = (("top", min(ys) <= EDGE), ("left", min(xs) <= EDGE), ("right", max(xs) >= 1 - EDGE),
-           ("bottom", max(ys) >= 1 - EDGE))
-    return tuple(k for k, on in hit if on)
+    hit = dict(zip(SIDES, (min(ys) <= EDGE, min(xs) <= EDGE, max(xs) >= 1 - EDGE, max(ys) >= 1 - EDGE)))
+    return tuple(k for k in SIDES if hit[k])
 
 
-def edge_warning(R):
-    """The WARNING line for a face.json result whose faces reach the edge of the strip, or None."""
+def edge_warning(result):
+    """The WARNING line for a face.json result whose faces reach the edge of the strip, or None. Candidates the strip
+    cuts were ranked last (pick); the line says how many are left among them."""
+    R = result
     if not R["edge_frames"]: return None
+    n_cut = sum(bool(c.get("edge")) for c in R.get("candidates", []))
     return ("WARNING: in %d of %d frames with a face it reaches the %s of the strip (cut by it; EDGE on "
-            "face_candidates.jpg): check the strip against the video's layout (layout.camera, --layout)%s"
-            % (R["edge_frames"], R["frames"] - R["no_face"], "/".join(R["edge_sides"]),
+            "face_candidates.jpg; %d of the %d candidates, ranked after the uncut ones): check the strip against the "
+            "video's layout (layout.camera, --layout)%s"
+            % (R["edge_frames"], R["frames"] - R["no_face"], "/".join(R["edge_sides"]), n_cut, len(R.get("candidates", [])),
                "; a bottom cut on a strip that stops above the captions means the captions sit on the face"
                if "bottom" in R["edge_sides"] else ""))
 
@@ -144,12 +152,12 @@ def resolve_ref(R, ref, var_idx=0):
 
 # ---------- video ----------
 
-def frames(video, R, fps, width):
+def frames(video, strip, fps, width):
     """Yields (t, RGB numpy image) of the camera strip, at `fps` frames per second."""
     import numpy as np
-    h = int(round(R["h"] * width / R["w"] / 2)) * 2
+    h = int(round(strip["h"] * width / strip["w"] / 2)) * 2
     cmd = ["ffmpeg", "-v", "error", "-i", video, "-vf",
-           "fps=%g,%s,scale=%d:%d" % (fps, facestrip.crop_vf(R, ""), width, h),
+           "fps=%g,%s,scale=%d:%d" % (fps, facestrip.crop_vf(strip, lanczos=False), width, h),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -224,12 +232,13 @@ def analyze(video, P, model=MODEL, region=None):
     faces = [f for f in raw if f]
     sm = smooth(scores)
     dur = ts[-1] + 1.0 / N["fps"]
-    idx = pick(ts, sm, N["candidates"], N["spacing_s"], N["margin_s"], dur - N["margin_s"])
+    idx = pick(ts, sm, N["candidates"], N["spacing_s"], N["margin_s"], dur - N["margin_s"],
+               [bool(f and f["edge"]) for f in raw])
     return {
         "video": os.path.basename(video), "strip": region, "fps": N["fps"], "weights": N["weights"],
         "baseline": {k: round(v, 3) for k, v in base.items()},
         "frames": len(ts), "no_face": sum(b is None for b in raw), "edge_frames": sum(bool(f["edge"]) for f in faces),
-        "edge_sides": [k for k in ("top", "left", "right", "bottom") if any(k in f["edge"] for f in faces)],
+        "edge_sides": [k for k in SIDES if any(k in f["edge"] for f in faces)],
         "candidates": [candidate(ts, i, raw, det, sm) for i in idx],
         "all": [[round(t, 3), None if n is None else round(n, 3)] + ([None, None] if f is None else
                 [round(f["x"], 3), round(f["y"], 3)]) for t, n, f in zip(ts, sm, raw)],
@@ -258,13 +267,13 @@ def contact_sheet(video, result, P, out):
     return p
 
 
-def frame_at(video, R, t):
+def frame_at(video, strip, t):
     import numpy as np
     try:
-        b = ff.grab(video, t, facestrip.crop_vf(R, ""), (R["w"], R["h"]))
+        b = ff.grab(video, t, facestrip.crop_vf(strip, lanczos=False), (strip["w"], strip["h"]))
     except ff.FFmpegError as e:
         sys.exit("face: could not extract the frame at %gs: %s" % (t, e))
-    yield np.frombuffer(b, np.uint8).reshape(R["h"], R["w"], 3)
+    yield np.frombuffer(b, np.uint8).reshape(strip["h"], strip["w"], 3)
 
 
 def main(argv=None):

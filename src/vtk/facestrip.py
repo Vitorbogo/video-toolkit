@@ -44,8 +44,10 @@ def for_cli(P, layout=None, v=None):
     return R
 
 
-def crop_vf(R, flags=":flags=lanczos"):
-    """ffmpeg filter: the strip R out of a frame scaled to the canvas (a smaller preview, --scale 0.5, is upscaled
-    first: the strip is in canvas pixels)."""
-    W, H = R.get("canvas", (1080, 1920))
-    return "scale=%d:%d%s,crop=%d:%d:%d:%d" % (W, H, flags, R["w"], R["h"], R["x"], R["y"])
+def crop_vf(strip, lanczos=True):
+    """ffmpeg filter: the strip out of a frame scaled to the canvas (a smaller preview, --scale 0.5, is upscaled
+    first: the strip is in canvas pixels). The frame must be the final video's shape (9:16): a landscape recording
+    would be stretched. lanczos: the sharper scaler, for the covers; face.py's analysis takes ffmpeg's default."""
+    W, H = strip.get("canvas", (1080, 1920))
+    return "scale=%d:%d%s,crop=%d:%d:%d:%d" % (W, H, ":flags=lanczos" if lanczos else "",
+                                               strip["w"], strip["h"], strip["x"], strip["y"])

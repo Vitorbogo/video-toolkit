@@ -37,7 +37,7 @@ class Strip(unittest.TestCase):
         self.assertEqual(facestrip.strip(THUMB, odd)["h"], 852 - 178)
 
     def test_crop_filter_scales_to_the_canvas_first(self):
-        self.assertEqual(facestrip.crop_vf({"x": 0, "y": 0, "w": 1080, "h": 672, "canvas": [1080, 1920]}, ""),
+        self.assertEqual(facestrip.crop_vf({"x": 0, "y": 0, "w": 1080, "h": 672, "canvas": [1080, 1920]}, lanczos=False),
                          "scale=1080:1920,crop=1080:672:0:0")
 
     def test_an_explicit_face_region_in_the_thumbnail_preset_wins(self):
