@@ -19,6 +19,8 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     "face_x": "auto" centres the 16:9 on the face in that frame (or in the nearest analysed frame).
     The times used go to covers/covers.json (publish.py reads the TikTok frame from there).
   - Keys starting with "_" are comments. Unknown key, wrong type or text that does not fit: error.
+Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): when they sit
+on the camera, strip() keeps the larger side of it, and face.py marks the faces that side cuts (EDGE).
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
@@ -259,7 +261,7 @@ def strip(P, VP):
     cam = VP["layout"]["camera"]; y0, y1 = cam["y"], cam["y"] + cam["h"]
     sub = VP.get("subtitles")
     if sub:
-        c1 = cv["h"] - sub["margin_v"]; c0 = c1 - captions.strip_height(sub)
+        c1 = cv["h"] - int(round(sub["margin_v"] / 2)) * 2; c0 = c1 - captions.strip_height(sub)  # as render.py places it
         if c0 < y1 and c1 > y0:  # the captions sit on the camera: keep the larger side
             y0, y1 = (y0, c0) if c0 - y0 >= y1 - c1 else (c1, y1)
     return {"x": 0, "y": y0, "w": cv["w"], "h": y1 - y0, "canvas": canvas}
