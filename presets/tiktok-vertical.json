@@ -82,9 +82,11 @@
     "bitrate": "160k"
   },
   "camera_filter": {
-    "_note": "image treatment for the camera only. 'off' = none. Choose by looking at before/after.",
+    "_note": "image treatment for the camera only. 'off' = none. Each look: an ffmpeg filter string or {lut, lut_mix, temperature, vibrance, filters} (src/vtk/look.py). Choose by looking: look.py --name <name> draws the same frames under every look.",
     "mode": "natural",
     "off": "",
-    "natural": "hqdn3d=1.5:1.5:3:3,eq=contrast=1.07:brightness=0.02:saturation=1.10:gamma=0.98,unsharp=5:5:0.35:5:5:0.0"
+    "natural": "hqdn3d=1.5:1.5:3:3,eq=contrast=1.07:brightness=0.02:saturation=1.10:gamma=0.98,unsharp=5:5:0.35:5:5:0.0",
+    "warm": {"temperature": 5800, "vibrance": 0.15},
+    "cool": {"temperature": 7400}
   }
 }
