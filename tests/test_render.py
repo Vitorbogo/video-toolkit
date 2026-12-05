@@ -514,14 +514,32 @@ class Name(unittest.TestCase):
         dump([{"s": 0, "e": 1}], os.path.join(self.dir, "plan.json"))
         p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
 
-    def main(self, argv):
+    def main(self, argv, final=None):
         calls = []
         def fake(plan, P, vid, out, **kw):
             calls.append(dict(plan=plan, P=P, video=vid, out=out, **kw))
-            return render.RenderResult(out=out, final=None, clips=1)
-        with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()):
+            return render.RenderResult(out=out, final=final, clips=1)
+        with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()) as log:
             render.main(argv)
+        self.log = log.getvalue()
         return calls[0]
+
+    def test_a_finished_preview_says_final_not_run_again(self):
+        self.main(["--name", "clip", "--video", "rec.mov", "--preview"], final="f.mov")
+        self.assertIn("final: f.mov", self.log); self.assertNotIn("run again", self.log)
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertIn("run again", self.log)
+
+    def test_a_render_that_does_not_write_clean_mp4_deletes_the_old_one(self):
+        clean = os.path.join(self.dir, "clean.mp4")
+        for argv in (["--preview"], ["--out", "o"]):
+            open(clean, "w").close()
+            self.assertIsNone(self.main(["--name", "clip", "--video", "rec.mov", *argv])["clean_video"])
+            self.assertFalse(os.path.exists(clean), argv)  # it would no longer match the plan
+
+    def test_out_equal_to_the_render_folder_is_the_final_render(self):
+        c = self.main(["--name", "clip", "--video", "rec.mov", "--out", os.path.join(self.dir, "render")])
+        self.assertEqual(c["clean_video"], os.path.join(self.dir, "clean.mp4"))
 
     def test_name_fills_plan_out_and_the_base_preset_when_the_folder_has_none(self):
         c = self.main(["--name", "clip", "--video", "rec.mov"])

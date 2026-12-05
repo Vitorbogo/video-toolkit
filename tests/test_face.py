@@ -102,6 +102,18 @@ class ThumbAuto(unittest.TestCase):
                 thumb.read_face(os.path.join(d, "face.json"), "final.mp4")
             self.assertIn("face.py", str(e.exception))
 
+    def test_face_json_of_another_strip_is_refused(self):
+        # face_x/face_y are fractions of face.json's strip: on another strip (final.mp4's above the captions, now
+        # clean.mp4's whole camera box) they point elsewhere
+        on_final = {"x": 0, "y": 0, "w": 1080, "h": 672, "canvas": [1080, 1920]}
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "face.json")
+            with open(p, "w") as f: json.dump({"video": "final.mp4", "strip": on_final, "candidates": []}, f)
+            self.assertEqual(thumb.read_face(p, "final.mp4", dict(on_final))["strip"], on_final)
+            with self.assertRaises(SystemExit) as e:
+                thumb.read_face(p, "clean.mp4", dict(on_final, h=864))
+            self.assertIn("face.py", str(e.exception)); self.assertIn("strip", str(e.exception))
+
 
 class Edge(unittest.TestCase):
     """A face whose landmarks reach the edge of the strip is cut by it: the layout's strip is wrong for this video."""

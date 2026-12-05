@@ -93,7 +93,9 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   closes them) before moving the `trim`: the warning is often only the transcriber's early start.
 - **The cover uses the final render at 1080×1920**, and so does `face.py`: with `--name` both read `clean.mp4`, the
   final render's picture without the captions (the final `render.py --name` writes it; the same frames as
-  `final.mp4`, so `face.json` and `covers.json` times hold for both), else `final.mp4`; never the preview.
+  `final.mp4`, so `face.json` and `covers.json` times hold for both), else `final.mp4`; never the preview. Any other
+  `render.py --name` (a preview, another `--out`) deletes `clean.mp4`: run the final again before the covers.
+  `thumb.py` refuses a `face.json` made on the other strip (its face positions point elsewhere): run `face.py` again.
 - **The cover's face strip comes from the video's layout** (`layout.camera` in its `preset.json`, which `--name`
   reads), because a caption burned across the chin is no cover: never hand-patch the region, the frames or
   `covers.json`. On `clean.mp4` it is the whole camera box. On `final.mp4` (a video rendered before `clean.mp4`) it

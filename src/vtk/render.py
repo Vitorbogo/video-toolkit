@@ -12,12 +12,13 @@ Usage:
 Outputs in --out: c00.mov, c01.mov... (picture only, one clip per piece of the PICTURE timeline), sound.wav (the
 whole sound track, PCM 48 kHz), list.txt and, when all clips are ready, final.mov (clips joined without re-encoding,
 plus sound.wav). Then: vtk/postaudio.py --in <out>/final.mov.
-The final render of --name (no --preview, no --out) also writes videos/<name>/clean.mp4: the same picture without the
+The final render of --name (no --preview, no other --out) also writes videos/<name>/clean.mp4: the same picture without the
 captions (picture only, frame for frame with final.mov), from c00-clean.mov, c01-clean.mov... and list-clean.txt.
 face.py and thumb.py read it, so the face strip is the whole camera box (src/vtk/facestrip.py). Each clean clip has
 its own hash, without the captions: a caption fix redoes only the captioned clip. Always on, not a flag: it costs
 one more encode per clip only when the picture changes, and a clean.mp4 left from an older plan would give the
-covers the wrong frames (a run that does not finish deletes it).
+covers the wrong frames: any other --name render (a preview, another --out) and a run that does not finish delete
+it.
 
 Sound and picture are built apart. The plan's pieces are the sound timeline: sound.wav is each piece's audio,
 exactly round((e - s) * fps) frames long, with a short fade at each end, joined. The picture timeline has the same
@@ -218,21 +219,20 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     has_slide = preset.has_slide(P)
     apart = has_slide and not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
     grab = lambda: f"setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
+    ix = 1 if caption is None else 2  # the panel's or the slide's own input: after the caption list, when there is one
     if not has_slide:  # camera only: no slide panel, the camera alone on the canvas (render_plan refuses a panel)
         pic = f"[{src}]{cam}[bg][cam]overlay=0:{cam_y}:shortest=1[t2];"
     else:
         sl_w, sl_h, sl_x, sl_y = (even(L["slide"][k]) for k in ("w", "h", "x", "y"))
         sw, sh, sx, sy = S["slide_crop"]
         if panel:
-            slide = f"[{src}]{cam}[2:v]{grab()},scale={sl_w}:{sl_h}[sl];"
+            slide = f"[{src}]{cam}[{ix}:v]{grab()},scale={sl_w}:{sl_h}[sl];"
         elif apart:  # slide from another moment of the recording: its own input and its own blur
             bs, ssrc = blur_graph(c.get("bs", []), size, "w0", "s")
-            slide = f"[{src}]{cam}[2:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+            slide = f"[{src}]{cam}[{ix}:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         else:
             slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         pic = slide + f"[bg][cam]overlay=0:{cam_y}:shortest=1[t1];[t1][sl]overlay={sl_x}:{sl_y}[t2];"
-    if caption is None:  # no caption input: the panel or the slide's own recording is input 1
-        pic = pic.replace("[2:v]", "[1:v]")
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
           f"[0:v]{grab()}[v0];{bg}" + pic + ("" if caption is None else
           f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]"))
@@ -313,6 +313,7 @@ def concat(outdir, total, clean=None):
         ff.run(["-y", "-f", "concat", "-safe", "0", "-i", f"list{tag}.txt", *sound,
                 "-map", "0:v", "-c:v", "copy", "-f", "mp4" if clean else "mov", tmp], cwd=outdir)
     except ff.FFmpegError as e:
+        if os.path.exists(tmp): os.remove(tmp)
         raise RenderError(f"render: all {total} clips are ready, but joining them failed (run again to retry "
                           f"the join only): {e}")
     os.replace(tmp, dest)
@@ -455,24 +456,26 @@ def main(argv=None):
     ap.add_argument("--panel", help="illustration video (skill illustrations), in final video time, in place of the slide")
     a = ap.parse_args(argv)
     look = PREVIEW_RENDER if a.preview else FINAL_RENDER
-    out_given = a.out is not None
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": look["out"]})
     for k in ("scale", "crf"):
         if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     plan = workspace.load_plan(a.plan, v)
+    final = v and not a.preview and os.path.abspath(a.out) == os.path.abspath(v.path(workspace.RENDER))
+    clean = v.path(workspace.CLEAN) if v else None
+    if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
+        os.remove(clean); print("removed", clean, "(the final render writes it again)")
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
-                        clean_video=v.path(workspace.CLEAN) if v and not a.preview and not out_given else None)
+                        clean_video=clean if final else None)
     except RenderError as e:
         raise SystemExit(str(e))
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"
           + (f"; {r.jcuts} J-cuts" if r.jcuts else "") + (f"; {r.lcuts} L-cuts" if r.lcuts else ""))
     if r.final:
         print("final:", r.final)
-    if r.clean:
-        print("clean (no captions, for the covers):", r.clean)
+        if r.clean: print("clean (no captions, for the covers):", r.clean)
     else:
         print("run again to finish; final.mov only comes out with all clips")
     return r

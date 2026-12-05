@@ -123,8 +123,10 @@ def uses_auto(S):
                for o in (resolve(S, v, f) for v in variants(S) for f in FORMATS))
 
 
-def read_face(path, video):
-    """face.json from face.py. Warns if it was made from another video (stale analysis)."""
+def read_face(path, video, region=None):
+    """face.json from face.py. Warns if it was made from another video (stale analysis). Refuses one made on another
+    face strip than region (final.mp4's above the captions, now clean.mp4's whole camera box): its face_x/face_y are
+    fractions of that strip and would point elsewhere."""
     try:
         with open(path, encoding="utf-8") as f: R = json.load(f)
     except OSError:
@@ -135,6 +137,12 @@ def read_face(path, video):
     if R.get("video") and R["video"] != os.path.basename(video):
         print("WARNING: %s was made from %s, not %s: run face.py again if the video changed"
               % (path, R["video"], os.path.basename(video)))
+    keys = ("x", "y", "w", "h")
+    if region and R.get("strip") and [R["strip"].get(k) for k in keys] != [region[k] for k in keys]:
+        sys.exit("%s was made on another face strip (%s) than this one (%s), so its face positions point elsewhere: run "
+                 "face.py again (python3 src/vtk/face.py --video %s --out %s)"
+                 % (path, {k: R["strip"].get(k) for k in keys}, {k: region[k] for k in keys}, video,
+                    os.path.dirname(path) or "."))
     return R
 
 
@@ -437,7 +445,7 @@ def main(argv=None):
     validate(S)
     R = None
     if uses_auto(S) or a.face:
-        R = read_face(a.face or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "face.json"), a.video)
+        R = read_face(a.face or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "face.json"), a.video, region)
     return run(a.video, S, P, out, a.only, a.time, a.face_x, R, region)
 
 
