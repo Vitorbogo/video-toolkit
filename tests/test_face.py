@@ -173,6 +173,17 @@ class Cli(unittest.TestCase):
                 face.main(["--name", "clip"])
             self.assertIn(os.path.join(d, "clip", "final.mp4"), str(e.exception))
 
+    def test_name_takes_the_face_region_of_the_folders_thumb_json(self):
+        R = {"x": 0, "y": 200, "w": 1080, "h": 900}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            os.mkdir(os.path.join(d, "clip")); open(os.path.join(d, "clip", "final.mp4"), "w").close()
+            with open(os.path.join(d, "clip", "thumb.json"), "w") as f: json.dump({"face_region": R}, f)
+            seen = []
+            def analyze(video, P, model, region): seen.append(region); raise SystemExit("stop")
+            with mock.patch.object(face, "analyze", analyze), quiet(), self.assertRaises(SystemExit):
+                face.main(["--name", "clip"])
+            self.assertEqual(seen, [dict(R, canvas=[1080, 1920])])
+
     def test_out_without_video_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             face.main(["--out", "x"])

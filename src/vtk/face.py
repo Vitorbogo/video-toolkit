@@ -2,8 +2,9 @@
 """Finds the frames with the most neutral face in the final video, for the cover (local and free: MediaPipe, no network).
 
 Reads videos/<name>/clean.mp4 (the final render without captions, render.py) when present, else final.mp4. Looks at
-the face strip (the camera box of the video's layout; on final.mp4 above the captions when they sit on it:
-src/vtk/facestrip.py; --layout, default videos/<name>/preset.json) a few frames per second and scores each one:
+the face strip ("face_region" of the thumb.json in the output folder when it has one, else the camera box of the
+video's layout; on final.mp4 above the captions when they sit on it: src/vtk/facestrip.py; --layout, default
+videos/<name>/preset.json) a few frames per second and scores each one:
 0 is ideal. Penalises closed eyes (blink), open mouth (mid-word), wide smile, frowning or raised brow, turned head
 and blurry image, each expression measured against your own resting face in that video (its lowest level,
 10th percentile). A frame's score is the worst of it and its neighbours, to prefer an expression that held (not
@@ -309,7 +310,7 @@ def main(argv=None):
     if a.candidates: P.setdefault("neutral", {})["candidates"] = a.candidates
     out = a.out or v.dir
     os.makedirs(out, exist_ok=True)
-    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v, a.video))
+    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v, a.video, os.path.join(out, workspace.THUMB)))
     p = os.path.join(out, "face.json")
     with open(p, "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, indent=1)
     print("%d frames (%d without a face) -> %s" % (R["frames"], R["no_face"], p))
