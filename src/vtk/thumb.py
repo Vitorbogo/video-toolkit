@@ -140,7 +140,7 @@ def read_face(path, video, region=None):
     keys = ("x", "y", "w", "h")
     if region and R.get("strip") and [R["strip"].get(k) for k in keys] != [region[k] for k in keys]:
         sys.exit("%s was made on another face strip (%s) than this one (%s), so its face positions point elsewhere: run "
-                 "face.py again (python3 src/vtk/face.py --video %s --out %s)"
+                 "face.py again with the same --layout as this run (python3 src/vtk/face.py --video %s --out %s)"
                  % (path, {k: R["strip"].get(k) for k in keys}, {k: region[k] for k in keys}, video,
                     os.path.dirname(path) or "."))
     return R

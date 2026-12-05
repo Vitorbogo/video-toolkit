@@ -461,7 +461,7 @@ def main(argv=None):
         if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     plan = workspace.load_plan(a.plan, v)
-    final = v and not a.preview and os.path.abspath(a.out) == os.path.abspath(v.path(workspace.RENDER))
+    final = v and not a.preview and os.path.realpath(a.out) == os.path.realpath(v.path(workspace.RENDER))
     clean = v.path(workspace.CLEAN) if v else None
     if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
