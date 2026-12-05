@@ -51,6 +51,12 @@ class NoiseDb(unittest.TestCase):
         db, _ = voice.noise_db(x, SR, [(0.0, 1.0)])
         self.assertAlmostEqual(db, -60.0, delta=0.1)
 
+    def test_channels_by_mean_power(self):
+        x = np.zeros((SR, 2), np.float32)
+        x[:, 0] = 0.01 * np.sign(np.sin(np.arange(SR)))  # -40 dBFS on one channel, silence on the other
+        db, _ = voice.noise_db(x, SR, [(0.0, 1.0)])
+        self.assertAlmostEqual(db, -43.0, delta=0.1)
+
     def test_no_whole_window(self):
         self.assertEqual(voice.noise_db(np.zeros(SR, np.float32), SR, [(0.0, 0.01)]), (None, 0))
 
@@ -74,9 +80,9 @@ class IsPhone(unittest.TestCase):
 class Pick(unittest.TestCase):
     def test_phone_recording_measured_gets_near_neutral_at_its_level(self):
         # the iPhone recording the rule was calibrated on
-        p = voice.pick(voice.Measure(-49.6, 50, -16.2, 6.0, "iPhone"), -14)
+        p = voice.pick(voice.Measure(-49.2, 50, -16.2, 6.0, "iPhone"), -14)
         self.assertEqual(p.audio, {"highpass_hz": 20, "compressor": {"ratio": 1}, "loudnorm": {"I": -16.2}})
-        self.assertIn("-47.4 dBFS (> -60)", p.reason)
+        self.assertIn("-47.0 dBFS (> -60)", p.reason)
 
     def test_gated_mac_recording_keeps_the_default(self):
         p = voice.pick(voice.Measure(-90.0, 25, -27.0, 12.8, None), -14)
@@ -88,6 +94,14 @@ class Pick(unittest.TestCase):
         p = voice.pick(voice.Measure(-70.0, 20, -30.0, 7.0, None), -14)
         self.assertEqual(p.audio["loudnorm"], {"I": -20.0})
 
+    def test_the_limit_is_minus_60_at_the_target(self):
+        self.assertIsNone(voice.pick(voice.Measure(-66.0, 20, -20.0, 7.0, None), -14).audio)       # -60.0: kept
+        self.assertIsNotNone(voice.pick(voice.Measure(-65.9, 20, -20.0, 7.0, None), -14).audio)    # -59.9: picked
+
+    def test_never_above_the_target_after_rounding(self):
+        p = voice.pick(voice.Measure(-40.0, 20, -10.0, 7.0, None), -14.05)
+        self.assertLessEqual(p.audio["loudnorm"]["I"], -14.05)
+
     def test_never_below_the_recordings_own_level(self):
         p = voice.pick(voice.Measure(-40.0, 20, -20.0, 7.0, None), -14)
         self.assertEqual(p.audio["loudnorm"], {"I": -20.0})
@@ -97,8 +111,8 @@ class Pick(unittest.TestCase):
         self.assertEqual(p.audio["loudnorm"], {"I": -14})
 
     def test_unmeasured_phone_falls_back_to_the_device(self):
-        p = voice.pick(voice.Measure(None, 0.4, -16.2, 6.0, "iPhone 15"), -14)
-        self.assertEqual(p.audio["compressor"], {"ratio": 1})
+        p = voice.pick(voice.Measure(None, 0.4, -16.24, 6.0, "iPhone 15"), -14)
+        self.assertEqual(p.audio, {"highpass_hz": 20, "compressor": {"ratio": 1}, "loudnorm": {"I": -16.3}})
         self.assertIn("iPhone 15", p.reason)
 
     def test_unmeasured_other_keeps_the_default(self):
@@ -107,27 +121,41 @@ class Pick(unittest.TestCase):
 
 class Apply(unittest.TestCase):
     AUDIO = {"highpass_hz": 20, "compressor": {"ratio": 1}, "loudnorm": {"I": -16.2}}
+    P = voice.Pick(AUDIO, "why")
 
     def test_merges_and_keeps_the_rest(self):
         own = {"base": "presets/camera-vertical.json", "audio": {"eq": [["peak", 500, -3, 1.4]],
                                                                   "compressor": {"attack_ms": 5}}}
-        got = voice.apply(own, self.AUDIO)
+        got = voice.apply(own, self.P)
         self.assertEqual(got["base"], own["base"])
         self.assertEqual(got["audio"]["compressor"], {"attack_ms": 5, "ratio": 1})
         self.assertEqual(got["audio"]["eq"], own["audio"]["eq"])
+        self.assertEqual(got["audio"]["_voice"], {"wrote": self.AUDIO, "why": "why"})
 
-    def test_refuses_a_key_already_set(self):
+    def test_refuses_the_authors_key(self):
         with self.assertRaises(ValueError) as e:
-            voice.apply({"audio": {"loudnorm": {"I": -16}}}, self.AUDIO)
+            voice.apply({"audio": {"loudnorm": {"I": -16}}}, self.P)
         self.assertIn("audio.loudnorm.I", str(e.exception))
 
-    def test_a_rerun_with_the_same_pick_is_fine(self):
-        once = voice.apply({}, self.AUDIO)
-        self.assertEqual(voice.apply(once, self.AUDIO), once)
+    def test_a_rerun_replaces_its_own_earlier_pick(self):
+        once = voice.apply({}, self.P)
+        again = voice.apply(once, voice.Pick({**self.AUDIO, "loudnorm": {"I": -16.3}}, "why 2"))
+        self.assertEqual(again["audio"]["loudnorm"], {"I": -16.3})
+
+    def test_an_author_edit_after_the_pick_is_kept(self):
+        once = voice.apply({}, self.P)
+        once["audio"]["loudnorm"]["I"] = -15  # the author changed it by hand
+        with self.assertRaises(ValueError):
+            voice.apply(once, voice.Pick({**self.AUDIO, "loudnorm": {"I": -16.3}}, "why 2"))
+
+    def test_without_own_gives_back_the_preset_before_the_pick(self):
+        own = {"base": "presets/camera-vertical.json", "audio": {"compressor": {"attack_ms": 5}}}
+        self.assertEqual(voice.without_own(voice.apply(own, self.P)), own)
+        self.assertEqual(voice.without_own(voice.apply({"base": "b"}, self.P)), {"base": "b"})
 
     def test_force_replaces(self):
-        self.assertEqual(voice.apply({"audio": {"loudnorm": {"I": -16}}}, self.AUDIO, force=True)["audio"]["loudnorm"],
-                         {"I": -16.2})
+        got = voice.apply({"audio": {"loudnorm": {"I": -16}}}, self.P, force=True)
+        self.assertEqual(got["audio"]["loudnorm"], {"I": -16.2})
 
 
 def write_wav(path, x):
@@ -149,10 +177,13 @@ def speech(noise_rms, d=8.0, seed=1):
 
 @media.skip_without_ffmpeg
 class Cli(unittest.TestCase):
-    def run_cli(self, noise_rms, preset=None, force=False):
-        d = tempfile.mkdtemp()
-        rec = os.path.join(d, "rec.wav"); x, words = speech(noise_rms); write_wav(rec, x)
-        media.dump({"audio": rec, "duration": len(x) / SR, "words": words}, os.path.join(d, "transcript.json"))
+    def run_cli(self, noise_rms, preset=None, force=False, words=None, clock="pts", d=None):
+        d = d or tempfile.mkdtemp()
+        rec = os.path.join(d, "rec.wav"); x, w_ = speech(noise_rms); write_wav(rec, x)
+        t = {"audio": rec, "duration": len(x) / SR, "words": w_ if words is None else words}
+        if clock:
+            t["clock"] = clock
+        media.dump(t, os.path.join(d, "transcript.json"))
         if preset is not None:
             media.dump(preset, os.path.join(d, "preset.json"))
         out = io.StringIO()
@@ -163,6 +194,38 @@ class Cli(unittest.TestCase):
             return out.getvalue(), None
         with open(p, encoding="utf-8") as f:
             return out.getvalue(), json.load(f)
+
+    def test_rerun_after_the_noise_is_gone_goes_back_to_the_default(self):
+        d = tempfile.mkdtemp()
+        layout = {"base": "presets/camera-vertical.json"}
+        self.run_cli(10 ** (-45 / 20), preset=layout, d=d)
+        said, P = self.run_cli(0, d=d)  # same folder, the recording replaced by a clean one
+        self.assertIn("default chain kept", said)
+        self.assertEqual(P, layout)
+
+    def test_too_few_pauses_and_no_phone_keeps_the_default(self):
+        x, _ = speech(10 ** (-45 / 20))
+        said, P = self.run_cli(10 ** (-45 / 20), words=[w(0.1, len(x) / SR - 0.1)])
+        self.assertIn("pauses too short", said)
+        self.assertIsNone(P)
+
+    def test_chain_off_is_left_alone(self):
+        said, P = self.run_cli(10 ** (-45 / 20), preset={"base": "presets/camera-vertical.json",
+                                                         "audio": {"chain": "off"}})
+        self.assertIn("chain", said)
+        self.assertEqual(P["audio"], {"chain": "off"})
+
+    def test_a_transcript_from_before_the_clock_is_checked(self):
+        with mock.patch.object(voice.clock, "audio_offset", return_value=0.1):
+            with self.assertRaises(SystemExit) as e:
+                self.run_cli(10 ** (-45 / 20), clock=None)
+        self.assertIn("clock.py", str(e.exception))
+
+    def test_decodes_on_the_picture_clock(self):
+        real = voice.ff.pcm
+        with mock.patch.object(voice.ff, "pcm", side_effect=real) as pcm:
+            self.run_cli(0)
+        self.assertEqual(pcm.call_args.kwargs.get("af"), voice.clock.ALIGN)
 
     def test_noisy_recording_writes_near_neutral(self):
         said, P = self.run_cli(10 ** (-45 / 20))  # -45 dBFS noise
