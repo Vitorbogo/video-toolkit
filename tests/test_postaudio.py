@@ -105,6 +105,23 @@ class Chain(unittest.TestCase):
             pa.check_preset(dict(A, pre_limiter=1.0, limiter=0.84))  # old preset still works
 
 
+class Passthrough(unittest.TestCase):
+    """audio.chain "off": the voice as recorded; only loudnorm.TP and bitrate are required."""
+    OFF = {"chain": "off", "loudnorm": {"TP": -1.5}, "bitrate": "160k"}
+
+    def test_off_needs_only_the_peak_and_the_bitrate(self):
+        pa.check_preset(self.OFF)
+        for k in ("loudnorm", "bitrate"):
+            B = dict(self.OFF); B.pop(k)
+            with self.assertRaises(SystemExit): pa.check_preset(B)
+        with self.assertRaises(SystemExit): pa.check_preset(dict(self.OFF, loudnorm={"I": -16}))
+
+    def test_chain_takes_only_on_or_off(self):
+        pa.check_preset(dict(A, chain="on"))
+        with self.assertRaises(SystemExit) as c: pa.check_preset(dict(A, chain="raw"))
+        self.assertIn("audio.chain", str(c.exception.code))
+
+
 class Linear(unittest.TestCase):
     def test_excess(self):
         # -26.49 LUFS, peak -5.41: gain 12.49 -> peak 7.08, 9.58 dB above -2.5
@@ -141,12 +158,38 @@ class Integration(unittest.TestCase):
                 r = pa.run(inp, out, A)
             self.assertLessEqual(abs(r["I"] + 14), 0.5); self.assertLessEqual(r["TP"], A["loudnorm"]["TP"])
             self.assertEqual(r["normalization_type"], "linear"); self.assertIsNotNone(r["pre_limit_db"])
+            self.assertEqual(r["mode"], "on")
             info = subprocess.run([FF, "-hide_banner", "-i", out], capture_output=True, text=True).stderr
             self.assertRegex(info, r"Audio: aac.*48000 Hz")
             md5 = lambda p: subprocess.run([FF, "-v", "error", "-i", p, "-map", "0:v", "-c", "copy", "-f", "md5", "-"],
                                            capture_output=True, text=True, check=True).stdout
             self.assertEqual(md5(inp), md5(out))
             self.assertEqual(sorted(os.listdir(d)), ["final.mov", "final.mp4"])  # no leftover .tmp
+
+    def test_chain_off_keeps_the_loudness_and_only_limits_the_peak(self):
+        with tempfile.TemporaryDirectory() as d:
+            inp, out = os.path.join(d, "final.mov"), os.path.join(d, "final.mp4")
+            # steady tone at about -24 LUFS with a plosive near 0 dBFS: far from -14, peak above -1.5
+            voice = "0.1*sin(2*PI*440*t)+0.95*sin(2*PI*110*t)*between(t,2,2.02)"
+            subprocess.run([FF, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:r=30:d=4",
+                            "-f", "lavfi", "-i", "aevalsrc=%s:s=48000:d=4" % voice.replace(",", "\\,"),
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", inp], check=True)
+            before = pa.measure(inp, "anull", "I=-14:TP=-1.5:LRA=11")
+            B = {"chain": "off", "loudnorm": {"TP": -1.5}, "bitrate": "160k"}
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                r = pa.run(inp, out, B)
+            self.assertEqual(r["mode"], "off")
+            self.assertLessEqual(r["TP"], -1.5)
+            # no gain toward a loudness target: only the limiter takes a little off (the burst is 1.5 LU of the 4 s)
+            self.assertLessEqual(abs(r["I"] - before["input_i"]), 1.0)
+            self.assertGreater(abs(r["I"] + 14), 5)
+            ok = [l for l in buf.getvalue().splitlines() if l.startswith("ok")][0]
+            self.assertIn("chain off", ok); self.assertIn("%.1f LUFS" % r["I"], ok)
+            self.assertNotIn("highpass", buf.getvalue())
+            info = subprocess.run([FF, "-hide_banner", "-i", out], capture_output=True, text=True).stderr
+            self.assertRegex(info, r"Audio: aac.*48000 Hz")
+            self.assertEqual(sorted(os.listdir(d)), ["final.mov", "final.mp4"])
 
 
 class Name(unittest.TestCase):
@@ -179,6 +222,14 @@ class Name(unittest.TestCase):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
         _, _, _, cues, tl = self.main(["--name", "clip"])
         self.assertEqual((cues, tl.plan, tl.fps), ([{"t": 1.0, "sound": "click"}], [{"s": 0.0, "e": 9.0, "ev": []}], 30.0))
+
+    def test_a_video_preset_with_only_chain_off_keeps_the_base_peak_and_bitrate(self):
+        with open(os.path.join(self.dir, "preset.json"), "w") as f:
+            json.dump({"base": "presets/tiktok-vertical.json", "audio": {"chain": "off"}}, f)
+        audio = self.main(["--name", "clip"])[2]
+        self.assertEqual(pa.mode(audio), "off")
+        self.assertEqual((audio["loudnorm"]["TP"], audio["bitrate"]), (-1.5, "160k"))
+        pa.check_preset(audio)
 
     def test_no_sfx_skips_an_existing_sfx_json(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
