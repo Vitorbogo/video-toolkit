@@ -212,6 +212,16 @@ class Integration(unittest.TestCase):
                     r = pa.run(inp, out, B, cues)
                     self.assertLessEqual(r["TP"], -1.5, pa.mode(B))
                     self.assertFalse(os.path.exists(os.path.splitext(out)[0] + ".sfx.mov"))
+                    if pa.mode(B) != "off":
+                        continue  # chain on compresses and normalizes first, which hides the flat tops
+                    # no flat tops in the effect window: a clipped intermediate leaves many samples
+                    # pinned at the peak (about 0.47), a float one about as few as a sine (about 0.04)
+                    raw = subprocess.run([FF, "-v", "error", "-nostdin", "-i", out, "-map", "0:a:0", "-f", "f32le", "-"],
+                                         capture_output=True, check=True, stdin=subprocess.DEVNULL).stdout
+                    x = memoryview(raw).cast("f")[int(48000 * 1.05):int(48000 * 1.25)]
+                    top = max(abs(v) for v in x)
+                    flat = sum(1 for v in x if abs(v) >= 0.995 * top) / len(x)
+                    self.assertLess(flat, 0.15)
 
 
 class Name(unittest.TestCase):
