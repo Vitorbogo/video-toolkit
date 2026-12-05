@@ -67,7 +67,12 @@ def load(path, _seen=None):
         raise SystemExit("preset: circular inheritance in %s" % path)
     seen.add(path)
     with open(path, encoding="utf-8") as f:
-        P = json.load(f)
-    base = P.pop("base", None)
-    P = merge(load(base, seen), P) if base else P
+        P = inherit(json.load(f), seen)
     return P if _seen else check(P, path)
+
+
+def inherit(P, _seen=None):
+    """A preset dict (as read from a file) with its "base" inheritance resolved, not checked; P is not changed."""
+    P = dict(P)
+    base = P.pop("base", None)
+    return merge(load(base, _seen), P) if base else P
