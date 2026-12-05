@@ -3,7 +3,7 @@ CLI that merges it into videos/<name>/preset.json.
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, os, sys, tempfile, unittest, wave
+import contextlib, io, json, os, subprocess, sys, tempfile, unittest, wave
 from unittest import mock
 
 import numpy as np
@@ -110,6 +110,15 @@ class Pick(unittest.TestCase):
         p = voice.pick(voice.Measure(-40.0, 20, -10.0, 7.0, None), -14)
         self.assertEqual(p.audio["loudnorm"], {"I": -14})
 
+    def test_the_compressors_cut_counts_in_the_gain(self):
+        # already at the target: no gain for the raw level, but the 2:1 compressor takes the speech 3 dB down and
+        # loudnorm gives it back, lifting the pauses with it (-62 -> -59)
+        self.assertIsNone(voice.pick(voice.Measure(-62.0, 20, -14.0, 7.0, None), -14).audio)
+        p = voice.pick(voice.Measure(-62.0, 20, -14.0, 7.0, None, -17.0), -14)
+        self.assertIn("-59.0 dBFS (> -60)", p.reason)
+        self.assertIn("-17.0 after the compressor", p.reason)
+        self.assertEqual(p.audio["loudnorm"], {"I": -14})  # measured against the raw level: no compressor in it
+
     def test_unmeasured_phone_falls_back_to_the_device(self):
         p = voice.pick(voice.Measure(None, 0.4, -16.24, 6.0, "iPhone 15"), -14)
         self.assertEqual(p.audio, {"highpass_hz": 20, "compressor": {"ratio": 1}, "loudnorm": {"I": -16.3}})
@@ -177,9 +186,14 @@ def speech(noise_rms, d=8.0, seed=1):
 
 @media.skip_without_ffmpeg
 class Cli(unittest.TestCase):
-    def run_cli(self, noise_rms, preset=None, force=False, words=None, clock="pts", d=None):
+    def run_cli(self, noise_rms, preset=None, force=False, words=None, clock="pts", d=None, model=None):
         d = d or tempfile.mkdtemp()
         rec = os.path.join(d, "rec.wav"); x, w_ = speech(noise_rms); write_wav(rec, x)
+        if model:  # a phone's recording: the same audio in a .mov with the model tag
+            mov = os.path.join(d, "rec.mov")
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", rec, "-c:a", "pcm_s16le", "-movflags",
+                            "use_metadata_tags", "-metadata", f"com.apple.quicktime.model={model}", mov], check=True)
+            rec = mov
         t = {"audio": rec, "duration": len(x) / SR, "words": w_ if words is None else words}
         if clock:
             t["clock"] = clock
@@ -208,6 +222,16 @@ class Cli(unittest.TestCase):
         said, P = self.run_cli(10 ** (-45 / 20), words=[w(0.1, len(x) / SR - 0.1)])
         self.assertIn("pauses too short", said)
         self.assertIsNone(P)
+
+    def test_too_few_pauses_on_a_phone_gets_near_neutral(self):
+        x, _ = speech(0)
+        said, P = self.run_cli(0, words=[w(0.1, len(x) / SR - 0.1)], model="iPhone 14 Pro Max")
+        self.assertIn("phone recording (iPhone 14 Pro Max)", said)
+        self.assertEqual(P["audio"]["compressor"], {"ratio": 1})
+
+    def test_measures_through_the_presets_compressor(self):
+        said, _ = self.run_cli(0)
+        self.assertIn("after the compressor", said)
 
     def test_chain_off_is_left_alone(self):
         said, P = self.run_cli(10 ** (-45 / 20), preset={"base": "presets/camera-vertical.json",

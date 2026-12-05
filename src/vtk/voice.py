@@ -12,8 +12,11 @@ samples sit on the transcript's picture clock, and a transcript from before that
     ends, so word onsets and tails stay out; pauses shorter than MIN_PAUSE skipped). The median, not the minimum: a
     phone or a Mac often gates the pauses to digital silence for a moment, and breaths sit in them too;
   - loudness: integrated loudness and loudness range (LRA) from ffmpeg's ebur128;
-  - the gain the default chain adds: the preset's loudnorm target minus the integrated loudness. Every dB of gain
-    lifts the noise by the same dB, so the noise at the target = noise + gain.
+  - the gain the default chain adds to the pauses: the preset's loudnorm target minus the integrated loudness measured
+    after the chain's filters before loudnorm (postaudio.chain: highpass, EQ, compressor). The compressor turns the
+    speech down and leaves the quieter pauses alone, so loudnorm's gain lifts the pauses by the compressor's cut on
+    top of the gap to the target; the noise at the target = noise + that gain. Not counted: the pre-limiter, which
+    takes off only short peaks (a fraction of a dB of loudness).
 
 Craft rules (also in the edit-video skill's gotchas):
   - Noise at the target above NOISE_MAX (-60 dBFS, ACX's noise-floor limit for spoken audio) means the default chain
@@ -42,7 +45,7 @@ from collections import namedtuple
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock, ff, preset
+from vtk import clock, ff, postaudio, preset
 from vtk import video as workspace
 
 NOISE_MAX = -60.0   # dBFS: the loudest the noise may sit at the target (ACX's noise floor)
@@ -55,7 +58,8 @@ SR = 48000
 NEAR_NEUTRAL = {"highpass_hz": 20, "compressor": {"ratio": 1}}
 OWN_KEYS = (("highpass_hz",), ("compressor", "ratio"), ("loudnorm", "I"))
 
-Measure = namedtuple("Measure", "noise gap_s I lra model")  # noise None when gap_s < MIN_GAPS_S
+# noise None when gap_s < MIN_GAPS_S; chain_I: the loudness after the default chain's filters (None: I, no compressor)
+Measure = namedtuple("Measure", "noise gap_s I lra model chain_I", defaults=(None,))
 Pick = namedtuple("Pick", "audio reason")                   # audio None: keep the default chain
 
 
@@ -95,31 +99,37 @@ def is_phone(tags):
     return None
 
 
+def _near_neutral(target, level, why):
+    """Pick of the near-neutral chain at level LUFS (rounded down to 0.1, never above the target)."""
+    t = min(target, math.floor(level * 10) / 10)
+    return Pick({**NEAR_NEUTRAL, "loudnorm": {"I": t}}, why(t))
+
+
 def pick(m, target):
     """The chain for a Measure at the preset's loudness target (LUFS): Pick(audio, reason). audio is what to merge
     into the video preset's "audio" (None: the default chain stays); reason is the sentence the tool prints."""
     if m.noise is None:
         if m.model:
-            t = min(target, math.floor(m.I * 10) / 10)
-            return Pick({**NEAR_NEUTRAL, "loudnorm": {"I": t}},
-                        f"pauses too short to measure ({m.gap_s:.1f} s), phone recording ({m.model}): near-neutral "
-                        f"chain at its own level, target {t:g} LUFS")
+            return _near_neutral(target, m.I, lambda t: f"pauses too short to measure ({m.gap_s:.1f} s), phone "
+                                 f"recording ({m.model}): near-neutral chain at its own level, target {t:g} LUFS")
         return Pick(None, f"pauses too short to measure ({m.gap_s:.1f} s), not a phone recording: default chain kept")
-    gain = target - m.I
-    at_target = m.noise + gain
-    said = (f"noise {m.noise:.1f} dBFS in {m.gap_s:.0f} s of pauses, {m.I:.1f} LUFS, LRA {m.lra:.1f} LU; "
-            f"at {target:g} LUFS the noise would sit at {at_target:.1f} dBFS")
+    chain_I = m.I if m.chain_I is None else m.chain_I
+    at_target = m.noise + target - chain_I
+    said = (f"noise {m.noise:.1f} dBFS in {m.gap_s:.0f} s of pauses, {m.I:.1f} LUFS"
+            + (f" ({chain_I:.1f} after the compressor)" if m.chain_I is not None else "")
+            + f", LRA {m.lra:.1f} LU; at {target:g} LUFS the noise would sit at {at_target:.1f} dBFS")
     if at_target <= NOISE_MAX:
         return Pick(None, f"{said} (<= {NOISE_MAX:g}): default chain kept")
-    t = min(target, math.floor(max(m.I, m.I + (NOISE_MAX - m.noise)) * 10) / 10)
-    return Pick({**NEAR_NEUTRAL, "loudnorm": {"I": t}},
-                f"{said} (> {NOISE_MAX:g}): near-neutral chain (no compressor, highpass 20 Hz), target {t:g} LUFS "
-                f"(noise at {m.noise + t - m.I:.1f} dBFS)")
+    # no compressor in the near-neutral chain: the gain is measured against the recording's own loudness
+    return _near_neutral(target, max(m.I, m.I + (NOISE_MAX - m.noise)), lambda t:
+                         f"{said} (> {NOISE_MAX:g}): near-neutral chain (no compressor, highpass 20 Hz), target {t:g} "
+                         f"LUFS (noise at {m.noise + t - m.I:.1f} dBFS)")
 
 
-def loudness(path):
-    """(integrated loudness LUFS, LRA LU) of the 1st audio stream, from ebur128's summary."""
-    r = ff.run(["-i", path, "-map", "0:a:0", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], loglevel="info")
+def loudness(path, af="anull"):
+    """(integrated loudness LUFS, LRA LU) of the 1st audio stream after the filters af, from ebur128's summary."""
+    r = ff.run(["-i", path, "-map", "0:a:0", "-af", f"{af},ebur128=framelog=quiet", "-f", "null", "-"],
+               loglevel="info")
     summary = r.stderr[r.stderr.rfind("Summary:"):]
     i = re.search(r"I:\s*(-?inf|-?[\d.]+) LUFS", summary); lra = re.search(r"LRA:\s*(-?[\d.]+) LU", summary)
     if not i or not lra:
@@ -127,22 +137,24 @@ def loudness(path):
     return float(i.group(1)), float(lra.group(1))
 
 
-def measure(path, words, duration):
-    """Measure of a recording: the pause noise (from words' times), loudness, LRA and the phone model."""
+def measure(path, words, duration, A):
+    """Measure of a recording: the pause noise (from words' times), loudness, LRA, the phone model and the loudness
+    after the filters of the chain A (the resolved preset's "audio") before loudnorm."""
     import numpy as np
     x = (np.frombuffer(ff.pcm(path, SR, ch=2, af=clock.ALIGN), np.int16).astype(np.float32) / 32768.0).reshape(-1, 2)
     noise, gap_s = noise_db(x, SR, pauses(words, duration or len(x) / SR))
     I, lra = loudness(path)
     if not math.isfinite(I):
         raise ff.FFmpegError(f"silent audio in {path}")
-    return Measure(noise if gap_s >= MIN_GAPS_S else None, gap_s, I, lra, is_phone(ff.tags(path)))
+    chain_I = loudness(path, postaudio.chain(A))[0]
+    return Measure(noise if gap_s >= MIN_GAPS_S else None, gap_s, I, lra, is_phone(ff.tags(path)), chain_I)
 
 
-def _get(d, k):
+def _get_path(d, k):
     return d.get(k[0]) if len(k) == 1 else (d.get(k[0]) or {}).get(k[1])
 
 
-def _drop(d, k):
+def _drop_path(d, k):
     if len(k) == 1:
         d.pop(k[0], None)
     elif isinstance(d.get(k[0]), dict):
@@ -153,33 +165,34 @@ def _drop(d, k):
 
 def without_own(own):
     """The video preset's own dict with the values voice.py wrote (still as "_voice" records them) taken out."""
-    have = dict(own.get("audio", {}))
-    mark = have.pop("_voice", None)
+    audio = dict(own.get("audio", {}))
+    mark = audio.pop("_voice", None)
     wrote = mark.get("wrote", {}) if isinstance(mark, dict) else {}
     for k in OWN_KEYS:
-        if _get(have, k) is not None and _get(have, k) == _get(wrote, k):
-            _drop(have, k)
+        if _get_path(audio, k) is not None and _get_path(audio, k) == _get_path(wrote, k):
+            _drop_path(audio, k)
     out = {kk: vv for kk, vv in own.items() if kk != "audio"}
-    return {**out, "audio": have} if have else out
-
-
-def resolved(own):
-    """A preset's own dict with its "base" inheritance resolved (preset.load, without a file)."""
-    rest = {k: v for k, v in own.items() if k != "base"}
-    return preset.merge(preset.load(own["base"]), rest) if own.get("base") else rest
+    return {**out, "audio": audio} if audio else out
 
 
 def apply(own, p, force=False):
     """The video preset's own dict with the Pick p's audio merged in and recorded in "_voice". Without force, a key of
     OWN_KEYS the preset sets (and voice.py didn't write) to another value raises ValueError naming it."""
     base = without_own(own)
-    have = base.get("audio", {})
+    authors = base.get("audio", {})
     if not force:
-        set_ = [".".join(k) for k in OWN_KEYS if _get(have, k) is not None and _get(have, k) != _get(p.audio, k)]
-        if set_:
-            raise ValueError(", ".join(f"audio.{k}" for k in set_))
+        clash = [".".join(k) for k in OWN_KEYS
+                 if _get_path(authors, k) is not None and _get_path(authors, k) != _get_path(p.audio, k)]
+        if clash:
+            raise ValueError(", ".join(f"audio.{k}" for k in clash))
     audio = copy.deepcopy(p.audio)
-    return {**base, "audio": preset.merge(have, {**audio, "_voice": {"wrote": copy.deepcopy(audio), "why": p.reason}})}
+    return {**base,
+            "audio": preset.merge(authors, {**audio, "_voice": {"wrote": copy.deepcopy(audio), "why": p.reason}})}
+
+
+def _write(path, P):
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(P, f, indent=1, ensure_ascii=False); f.write("\n")
 
 
 def main(argv=None):
@@ -189,14 +202,15 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="replace the author's audio keys with the pick")
     a = ap.parse_args(argv)
     v = workspace.named(ap, a.name).require()
-    t = v.transcript()
+    transcript = v.transcript()
     rec = a.video or v.recording()
-    why = clock.refusal(t, rec, v.path(workspace.TRANSCRIPT))
+    why = clock.refusal(transcript, rec, v.path(workspace.TRANSCRIPT))
     if why:
         raise SystemExit("voice: " + why.replace("--name <name>", f"--name {v.arg}"))
     out = v.path("preset.json")
     own = workspace.load(out) if os.path.exists(out) else {"base": os.path.relpath(workspace.BASE_PRESET, ROOT)}
-    A = resolved(without_own(own)).get("audio", {})
+    authors = without_own(own)
+    A = preset.inherit(authors).get("audio", {})
     if A.get("chain") == "off":
         print(f"voice: {out} has \"chain\": \"off\" (the voice as recorded, no target): nothing to pick")
         return None
@@ -204,15 +218,13 @@ def main(argv=None):
     if target is None:
         raise SystemExit(f"voice: {out} has no audio.loudnorm.I (a preset without \"base\"?)")
     try:
-        m = measure(rec, t.get("words") or [], t.get("duration"))
+        m = measure(rec, transcript.get("words") or [], transcript.get("duration"), A)
     except ff.FFmpegError as e:
         raise SystemExit(f"voice: {e}")
     p = pick(m, target)
     if p.audio is None:
-        if without_own(own) != own:
-            own = without_own(own)  # an earlier pick no longer holds: back to the default
-            with open(out, "w", encoding="utf-8") as f:
-                json.dump(own, f, indent=1, ensure_ascii=False); f.write("\n")
+        if authors != own:
+            _write(out, authors)  # an earlier pick no longer holds: back to the default
         print(f"voice: {p.reason}")
         return p
     try:
@@ -220,8 +232,7 @@ def main(argv=None):
     except ValueError as e:
         raise SystemExit(f"voice: {p.reason}. Not written: {out} sets {e} to another value (the author's choice); "
                          f"--force replaces it with this pick")
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(new, f, indent=1, ensure_ascii=False); f.write("\n")
+    _write(out, new)
     print(f"voice: {p.reason}: {out}")
     return p
 
