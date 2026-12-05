@@ -29,8 +29,10 @@ marks the faces that side cuts (EDGE).
 Craft rule (9:16 face box): the title is the hook, so it keeps its natural size (the preset's, shrunk only to fit
 max_lines) as long as the face box keeps face.min_h; the face box takes the room left between the title and the
 footer (footer anchored at the bottom of the safe zone), up to face.max_h and never taller than the strip at the box
-width (a face is never zoomed past the frame: a taller strip is cut around the face), centred in that room. When
-the room is under min_h the title shrinks toward size_min; if it still is, error (shorten the texts).
+width (a face is never zoomed past the frame: a taller strip is cut around the face; a strip under min_h at that
+width is refused: use a taller face_region), centred in that room. When the room is under min_h the title shrinks
+toward size_min; if it still is, error (shorten the texts). A preset without face.min_h/max_h, or with the old
+y_min, is refused (a full copy: add them, or inherit with "base").
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
@@ -321,8 +323,27 @@ def rounded(im, r):
     o = Image.new("RGBA", im.size); o.paste(im, (0, 0), m); return o
 
 
+FACE_KEYS = ("margin_x", "dy", "radius", "footer_gap", "min_h", "max_h")
+
+
+def check_face(P, path="the thumbnail preset"):
+    """SystemExit when the preset's vertical_9x16.face misses a key (a full copy made before min_h/max_h) or still
+    has y_min (replaced by min_h/max_h: the face box no longer starts at a fixed y)."""
+    Fc = P["vertical_9x16"]["face"]
+    miss = [k for k in FACE_KEYS if k not in Fc]
+    if miss:
+        sys.exit("preset %s: vertical_9x16.face has no %s: add %s (see presets/thumbnail.json), or keep only what "
+                 "changes and inherit the rest with \"base\": \"presets/thumbnail.json\""
+                 % (path, ", ".join(miss), " and ".join(miss)))
+    if "y_min" in Fc:
+        sys.exit("preset %s: vertical_9x16.face.y_min was replaced by min_h/max_h (the face box takes the room the "
+                 "title leaves): remove y_min" % path)
+    return P
+
+
 class Cover:
     def __init__(self, P):
+        check_face(P)
         self.P, self.C = P, {k: hexrgb(v) for k, v in P["colors"].items() if not k.startswith("_")}
         self.F_T = os.path.join(ROOT, P["fonts"]["title"]); self.F_X = os.path.join(ROOT, P["fonts"]["text"])
 
@@ -342,7 +363,11 @@ class Cover:
         by = K["y"] + B["dy"] + extra
         d.rectangle((mx, by, mx + B["w"], by + B["h"]), fill=C["highlight"])
         ty = T["y"] + extra
-        fw = W - 2 * Fc["margin_x"]; nat = int(fw * face.height / face.width); low = min(Fc["min_h"], nat)
+        fw = W - 2 * Fc["margin_x"]; nat = int(fw * face.height / face.width); low = Fc["min_h"]
+        if nat < low:
+            sys.exit("cover 9:16: the face strip (%dx%d) is %d px tall at the box width %d, under face.min_h %d: the "
+                     "cover never zooms the face past the frame; use a taller face_region" % (face.width, face.height,
+                                                                                              nat, fw, low))
         lim, r = bot, None
         if o["footer"].strip():
             r = fit(o["footer"], self.F_X, Ft, tw, name="footer (9:16)")
@@ -449,7 +474,7 @@ def main(argv=None):
         with open(a.spec, encoding="utf-8") as f: S = json.load(f)
     except (OSError, ValueError) as e: sys.exit("spec: could not read %s: %s" % (a.spec, e))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
-    P = preset.load(a.preset)
+    P = check_face(preset.load(a.preset), a.preset)
     region = facestrip.for_cli(P, a.layout, v, a.video, a.spec)
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)

@@ -132,9 +132,9 @@ class FaceBox(unittest.TestCase):
         self.assertEqual((w, y1 - y0), (960, 768))  # the whole strip at 960 wide, not cut to a fixed band
         self.assertLess(y1, P["vertical_9x16"]["footer"]["y"])
 
-    def test_short_strip_keeps_its_height(self):
-        y0, y1, w = face_box((1080, 300))
-        self.assertEqual((w, y1 - y0), (960, 266))  # 960 * 300 / 1080, no zoom
+    def test_strip_shorter_than_min_h_is_refused(self):
+        with self.assertRaises(SystemExit) as c: face_box((1080, 300))  # 266 px at 960 wide: zooming it would blur
+        self.assertIn("face_region", str(c.exception.code))
 
     def test_tall_strip_is_cut_to_max_h_when_there_is_room(self):
         y0, y1, w = face_box((1080, 1602), footer="")
@@ -155,6 +155,21 @@ class FaceBox(unittest.TestCase):
         self.assertEqual(thumb.fit(long, F_T, T, 900, free)[0].size, f.size)  # still fits with min_h left
         y0, y1, _ = face_box((1080, 1602), long)
         self.assertGreaterEqual(y0, T["y"] + len(lines) * lh + self.Fc["dy"])  # so it is drawn at that size
+
+    def test_title_shrinks_to_keep_min_h(self):
+        Q = copy.deepcopy(P); Q["vertical_9x16"]["face"]["min_h"] = 800; T = P["vertical_9x16"]["title"]
+        long = "Por que o Claude Code avisa quando faltam 400 mil tokens no contexto"
+        f, _, lines, lh = thumb.fit(long, F_T, T, 900)  # natural size: leaves under 800 px for the face
+        y0, y1, _ = face_box((1080, 1602), long, P=Q)
+        self.assertGreaterEqual(y1 - y0, 800)
+        self.assertLess(y0, T["y"] + len(lines) * lh + self.Fc["dy"])  # the title was drawn smaller
+
+    def test_preset_without_min_h_or_with_y_min_is_refused(self):
+        for drop, add, msg in (("min_h", {}, "min_h"), ("max_h", {}, "max_h"), (None, {"y_min": 940}, "y_min")):
+            Q = copy.deepcopy(P); Fc = Q["vertical_9x16"]["face"]; Fc.pop(drop, None); Fc.update(add)
+            with self.subTest(msg=msg), self.assertRaises(SystemExit) as c: thumb.check_face(Q, "copy.json")
+            self.assertIn(msg, str(c.exception.code)); self.assertIn("copy.json", str(c.exception.code))
+        thumb.check_face(P, "presets/thumbnail.json")
 
     def test_no_room_for_min_h_is_refused(self):
         Q = copy.deepcopy(P); Q["vertical_9x16"]["face"]["min_h"] = 1100
