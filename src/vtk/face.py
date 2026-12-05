@@ -144,8 +144,9 @@ def edge_line(result):
                 "candidate is cut" % (R["edge_frames"], faces, sides))
     return ("WARNING: in %d of %d frames with a face it reaches the %s of the strip (cut by it; EDGE on "
             "face_candidates.jpg; %d of the %d candidates, ranked after the uncut ones): check the strip against the "
-            "video's layout (layout.camera, --layout)%s"
+            "video (%s)%s"
             % (R["edge_frames"], faces, sides, n_cut, len(cands),
+               (R.get("strip") or {}).get("source") or "its layout: layout.camera, --layout",
                "; a bottom cut on a strip that stops above the captions means the captions sit on the face"
                if "bottom" in R["edge_sides"] else ""))
 

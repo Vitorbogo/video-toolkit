@@ -112,7 +112,7 @@ class ThumbAuto(unittest.TestCase):
             self.assertEqual(thumb.read_face(p, "final.mp4", dict(on_final))["strip"], on_final)
             with self.assertRaises(SystemExit) as e:
                 thumb.read_face(p, "clean.mp4", dict(on_final, h=864))
-            self.assertIn("face.py", str(e.exception)); self.assertIn("strip", str(e.exception))
+            self.assertIn("face.py", str(e.exception)); self.assertIn("face_region or layout", str(e.exception))
 
 
 class Edge(unittest.TestCase):
@@ -134,6 +134,9 @@ class Edge(unittest.TestCase):
         self.assertTrue(w.startswith("WARNING")); self.assertIn("6 of 8 frames", w); self.assertIn("1 of the 2 candidates", w)
         self.assertIn("bottom", w); self.assertIn("captions sit on the face", w)
         self.assertNotIn("captions", face.edge_line(dict(R, edge_sides=["top", "left"])))
+        self.assertIn("layout.camera, --layout", w)  # no source recorded: the layout
+        named = face.edge_line(dict(R, strip={"source": "face_region of videos/x/thumb.json"}))
+        self.assertIn("face_region of videos/x/thumb.json", named); self.assertNotIn("--layout", named)
         self.assertIsNone(face.edge_line(dict(R, edge_frames=0, edge_sides=[])))
 
     def test_a_few_cut_frames_and_no_cut_candidate_is_a_note(self):
@@ -182,7 +185,8 @@ class Cli(unittest.TestCase):
             def analyze(video, P, model, region): seen.append(region); raise SystemExit("stop")
             with mock.patch.object(face, "analyze", analyze), quiet(), self.assertRaises(SystemExit):
                 face.main(["--name", "clip"])
-            self.assertEqual(seen, [dict(R, canvas=[1080, 1920])])
+            self.assertEqual([{k: s[k] for k in "xywh"} for s in seen], [R])
+            self.assertIn("thumb.json", seen[0]["source"])
 
     def test_out_without_video_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
