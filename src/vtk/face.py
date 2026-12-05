@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """Finds the frames with the most neutral face in the final video, for the cover (local and free: MediaPipe, no network).
 
-Looks at the camera strip (face_region in presets/thumbnail.json) a few frames per second and scores each one:
+Looks at the face strip (the camera box of the video's layout, above the captions when they sit on it: thumb.strip;
+--layout, default videos/<name>/preset.json) a few frames per second and scores each one:
 0 is ideal. Penalises closed eyes (blink), open mouth (mid-word), wide smile, frowning or raised brow, turned head
 and blurry image, each expression measured against your own resting face in that video (its lowest level,
 10th percentile). A frame's score is the worst of it and its neighbours, to prefer an expression that held (not
 an instant between two grimaces). Weights in the preset ("neutral").
+A face whose landmarks reach the edge of the strip is cut by it (a layout the strip does not match, the author
+leaning out): face.json counts those frames ("edge_frames", "edge_sides"), each candidate says which sides ("edge"), the sheet
+marks it EDGE and the run prints a WARNING.
 
 Output in videos/<name>/ (or --out):
-  face.json             candidates in order (t, score, face_x and the detail) and the score of every frame
+  face.json             the strip, candidates in order (t, score, face_x, face_y, edge and the detail) and, for every
+                        frame, [t, score, face_x, face_y]
   face_candidates.jpg   contact sheet with the numbered candidates, to check by eye
 In thumb.json: "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...), "auto:3" the 3rd;
-"face_x": "auto" centres the 16:9 on the face in that frame. Same video + same weights = same result.
+"face_x": "auto" centres the 16:9 on the face in that frame (face_y: where a tall strip is cut). Same video + same
+weights = same result.
 
   python3 src/vtk/face.py --name <name>     # reads videos/<name>/final.mp4 (or --video)
 Requires: pip install mediapipe numpy Pillow, and the model at models/face_landmarker.task (see README).
@@ -21,7 +27,7 @@ import argparse, json, math, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, models, preset
+from vtk import ff, models, preset, thumb
 from vtk import video as workspace
 
 MODEL = os.path.join(models.folder(), "face_landmarker.task")
@@ -99,9 +105,22 @@ def pose(m):
     return yaw, pitch
 
 
-def candidate(ts, i, fx, det, sc):
-    return {"t": round(ts[i], 3), "score": round(sc[i], 3), "face_x": round(fx[i], 3),
-            **{k: round(v, 3) for k, v in det[i].items()}}
+EDGE = 0.01  # landmarks within 1% of a side of the strip: the face is cut by it
+
+
+def at_edge(pts):
+    """The sides of the strip the face landmarks (normalised to it, 0-1) reach, "top left right bottom" order,
+    space-separated; "" when the face is inside. A bottom cut on a strip that stops above the captions: the captions
+    sit on the face."""
+    xs = [p.x for p in pts]; ys = [p.y for p in pts]
+    hit = (("top", min(ys) <= EDGE), ("left", min(xs) <= EDGE), ("right", max(xs) >= 1 - EDGE),
+           ("bottom", max(ys) >= 1 - EDGE))
+    return " ".join(k for k, on in hit if on)
+
+
+def candidate(ts, i, fx, fy, edge, det, sc):
+    return {"t": round(ts[i], 3), "score": round(sc[i], 3), "face_x": round(fx[i], 3), "face_y": round(fy[i], 3),
+            "edge": edge[i], **{k: round(v, 3) for k, v in det[i].items()}}
 
 
 def resolve_ref(R, ref, var_idx=0):
@@ -120,7 +139,7 @@ def frames(video, R, fps, width):
     import numpy as np
     h = int(round(R["h"] * width / R["w"] / 2)) * 2
     cmd = ["ffmpeg", "-v", "error", "-i", video, "-vf",
-           "fps=%g,scale=1080:1920,crop=%d:%d:%d:%d,scale=%d:%d" % (fps, R["w"], R["h"], R["x"], R["y"], width, h),
+           "fps=%g,%s,scale=%d:%d" % (fps, thumb.crop_vf(R, ""), width, h),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     try:
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -151,7 +170,9 @@ def raw_sharpness(img, lms):
     return float(lap.var())
 
 
-def analyze(video, P, model=MODEL):
+def analyze(video, P, model=MODEL, region=None):
+    """region: the face strip (thumb.strip; default: the one of the base layout, presets/tiktok-vertical.json)."""
+    region = region or thumb.strip(P, preset.load(workspace.BASE_PRESET))
     try:
         import mediapipe as mp
         from mediapipe.tasks import python as mpt
@@ -166,7 +187,7 @@ def analyze(video, P, model=MODEL):
         output_face_blendshapes=True, output_facial_transformation_matrixes=True)
     ts, raw = [], []
     with vision.FaceLandmarker.create_from_options(opts) as lm:
-        for t, img in frames(video, P["face_region"], N["fps"], N["width"]):
+        for t, img in frames(video, region, N["fps"], N["width"]):
             ts.append(t)
             r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=img))
             if not r.face_landmarks:
@@ -174,44 +195,48 @@ def analyze(video, P, model=MODEL):
             bs = {c.category_name: c.score for c in r.face_blendshapes[0]}
             yaw, pitch = pose(r.facial_transformation_matrixes[0])
             pts = r.face_landmarks[0]
-            raw.append((bs, yaw, pitch, raw_sharpness(img, pts), sum(p.x for p in pts) / len(pts)))
+            raw.append((bs, yaw, pitch, raw_sharpness(img, pts), sum(p.x for p in pts) / len(pts),
+                        sum(p.y for p in pts) / len(pts), at_edge(pts)))
     vals = sorted(b[3] for b in raw if b)
     if not vals:
-        sys.exit("face: no face found in the camera strip (check face_region in the preset)")
+        sys.exit("face: no face found in the strip %s (check layout.camera in the video's preset.json, --layout)"
+                 % {k: region[k] for k in "xywh"})
     med = vals[len(vals) // 2] or 1.0
     det = [None if b is None else penalties(b[0], b[1], b[2], b[3] / med) for b in raw]
     base = baseline(det)
-    scores, fx = [], []
+    scores, fx, fy, edge = [], [], [], []
     for b, p in zip(raw, det):
         if b is None:
-            scores.append(None); fx.append(None); continue
+            scores.append(None); fx.append(None); fy.append(None); edge.append(""); continue
         p.update(subtract_baseline(p, base)); p["yaw"], p["pitch"] = b[1], b[2]
-        scores.append(score({k: v for k, v in p.items() if k in N["weights"]}, N["weights"])); fx.append(b[4])
+        scores.append(score({k: v for k, v in p.items() if k in N["weights"]}, N["weights"]))
+        fx.append(b[4]); fy.append(b[5]); edge.append(b[6])
     sm = smooth(scores)
     dur = ts[-1] + 1.0 / N["fps"]
     idx = pick(ts, sm, N["candidates"], N["spacing_s"], N["margin_s"], dur - N["margin_s"])
     return {
-        "video": os.path.basename(video), "fps": N["fps"], "weights": N["weights"],
+        "video": os.path.basename(video), "strip": region, "fps": N["fps"], "weights": N["weights"],
         "baseline": {k: round(v, 3) for k, v in base.items()},
-        "frames": len(ts), "no_face": sum(b is None for b in raw),
-        "candidates": [candidate(ts, i, fx, det, sm) for i in idx],
-        "all": [[round(t, 3), None if n is None else round(n, 3), None if x is None else round(x, 3)]
-                for t, n, x in zip(ts, sm, fx)],
+        "frames": len(ts), "no_face": sum(b is None for b in raw), "edge_frames": sum(bool(e) for e in edge),
+        "edge_sides": sorted({k for e in edge for k in e.split()}),
+        "candidates": [candidate(ts, i, fx, fy, edge, det, sm) for i in idx],
+        "all": [[round(t, 3), None if n is None else round(n, 3), None if x is None else round(x, 3),
+                 None if y is None else round(y, 3)] for t, n, x, y in zip(ts, sm, fx, fy)],
     }
 
 
 def contact_sheet(video, R, P, out):
-    """Sheet with the candidates (whole camera frame), numbered in face.json order."""
+    """Sheet with the candidates (the whole strip), numbered in face.json order; EDGE on a face the strip cuts."""
     from PIL import Image, ImageDraw, ImageFont
-    import numpy as np
     f = ImageFont.truetype(os.path.join(ROOT, P["fonts"]["text"]), 26)
-    Rv = P["face_region"]; tiles = []
+    Rv = R["strip"]; tiles = []
     for k, c in enumerate(R["candidates"], 1):
         img = next(frame_at(video, Rv, c["t"]))
         im = Image.fromarray(img).resize((360, int(360 * img.shape[0] / img.shape[1])))
         d = ImageDraw.Draw(im)
         d.rectangle((0, 0, 360, 36), fill=(0, 0, 0))
-        d.text((8, 4), "#%d  %.2fs  score %.2f" % (k, c["t"], c["score"]), font=f, fill=(255, 220, 0))
+        d.text((8, 4), "#%d  %.2fs  score %.2f%s" % (k, c["t"], c["score"], "  EDGE" if c.get("edge") else ""),
+               font=f, fill=(255, 220, 0))
         tiles.append(im)
     if not tiles: return None
     cols = 3; rows = (len(tiles) + cols - 1) // cols; th = tiles[0].height
@@ -224,7 +249,7 @@ def contact_sheet(video, R, P, out):
 def frame_at(video, R, t):
     import numpy as np
     try:
-        b = ff.grab(video, t, "scale=1080:1920,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]), (R["w"], R["h"]))
+        b = ff.grab(video, t, thumb.crop_vf(R, ""), (R["w"], R["h"]))
     except ff.FFmpegError as e:
         sys.exit("face: could not extract the frame at %gs: %s" % (t, e))
     yield np.frombuffer(b, np.uint8).reshape(R["h"], R["w"], 3)
@@ -239,6 +264,8 @@ def main(argv=None):
     ap.add_argument("--preset", default="presets/thumbnail.json")
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--candidates", type=int, default=None, help="how many candidates (default: the preset's)")
+    ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
+                    "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json); the same one thumb.py uses")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": workspace.FINAL})
     if not os.path.isfile(a.video): sys.exit("face: video not found: %s" % a.video)
@@ -246,10 +273,16 @@ def main(argv=None):
     if a.candidates: P.setdefault("neutral", {})["candidates"] = a.candidates
     out = a.out or v.dir
     os.makedirs(out, exist_ok=True)
-    R = analyze(a.video, P, a.model)
+    R = analyze(a.video, P, a.model, thumb.layout_strip(P, a.layout, v))
     p = os.path.join(out, "face.json")
     with open(p, "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, indent=1)
     print("%d frames (%d without a face) -> %s" % (R["frames"], R["no_face"], p))
+    if R["edge_frames"]:
+        print("WARNING: in %d of %d frames with a face it reaches the %s of the strip (cut by it; EDGE on "
+              "face_candidates.jpg): check the strip against the video's layout (layout.camera, --layout)%s"
+              % (R["edge_frames"], R["frames"] - R["no_face"], "/".join(R["edge_sides"]),
+                 "; a bottom cut on a strip that stops above the captions means the captions sit on the face"
+                 if "bottom" in R["edge_sides"] else ""))
     for k, c in enumerate(R["candidates"], 1):
         print("  #%d  %6.2fs  score %.2f  eyes %.2f mouth %.2f smile %.2f brow %.2f pose %.2f sharpness %.2f"
               % (k, c["t"], c["score"], c["eyes"], c["mouth"], c["smile"], c["brow"], c["pose"], c["sharpness"]))

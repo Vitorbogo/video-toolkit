@@ -12,7 +12,8 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - highlight: word(s) of the title painted in the highlight colour. Compared without punctuation and case
     ("homem" finds "homem?"); several words = a sequence in the title. Not found: warning.
   - face_x (fraction 0-1 of the width) only affects the 16:9: centres the square face crop. The 9:16 uses the
-    whole camera strip. Without face_x it tries OpenCV (Haar) and, last, the centre.
+    whole face strip, cut to a band around the face when it is taller than the preset's face max_h (camera only).
+    Without face_x it tries OpenCV (Haar) and, last, the centre; the band's face_y comes from face.json, else the same.
   - Automatic neutral face (run src/vtk/face.py first; it writes face.json next to the spec):
     "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...); "auto:3" uses the 3rd.
     "face_x": "auto" centres the 16:9 on the face in that frame (or in the nearest analysed frame).
@@ -25,6 +26,7 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   python3 src/vtk/thumb.py --name <name> --only youtube
   python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
+  The face strip comes from the video's layout (strip()): videos/<name>/preset.json, or --layout <preset.json>.
   --face <face.json> (default: the one next to the spec) for the "auto" values.
 """
 import argparse, functools, glob, json, os, re, sys, unicodedata
@@ -33,7 +35,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset
+from vtk import captions, ff, preset
 from vtk import video as workspace
 
 TEXTS = ("title", "highlight", "kicker", "footer")
@@ -133,7 +135,8 @@ def read_face(path, video):
 
 
 def auto(o, R, var_idx):
-    """Replaces "auto" in time_s / face_x with the values from face.json."""
+    """Replaces "auto" in time_s / face_x with the values from face.json. Sets face_y (not a spec key) from the same
+    face.json frame when it has one: where a tall strip is cut for the cover."""
     t, c = o["time_s"], None
     if isinstance(t, str):
         n = var_idx + 1 if t == "auto" else int(t.split(":", 1)[1])
@@ -145,8 +148,10 @@ def auto(o, R, var_idx):
         if c is None:  # fixed time: face of the nearest analysed frame
             vs = [x for x in (R or {}).get("all") or [] if x[2] is not None]
             if not vs: sys.exit("face_x \"auto\" but face.json has no frames with a face")
-            c = {"face_x": min(vs, key=lambda x: abs(x[0] - float(o["time_s"])))[2]}
+            x = min(vs, key=lambda x: abs(x[0] - float(o["time_s"])))
+            c = {"face_x": x[2], "face_y": x[3] if len(x) > 3 else None}
         o["face_x"] = c["face_x"]
+    if c is not None and c.get("face_y") is not None: o["face_y"] = c["face_y"]
     return o
 
 
@@ -231,11 +236,45 @@ def inside(boxes, W, top, bot, fmt):
 
 # ---------- image ----------
 
+def layout_strip(P, layout=None, v=None):
+    """strip() for a CLI: the layout from --layout, else the --name folder's preset.json (Video.preset_path: the
+    base preset when it has none), else the base preset. Prints the strip and where it came from."""
+    path = layout or (v.preset_path() if v else workspace.BASE_PRESET)
+    R = strip(P, preset.load(path))
+    src = "face_region of the thumbnail preset" if P.get("face_region") else "layout.camera of %s" % os.path.relpath(path)
+    print("face strip: x %d y %d w %d h %d (%s)" % (R["x"], R["y"], R["w"], R["h"], src))
+    return R
+
+
+def strip(P, VP):
+    """The face strip in the final video, {x, y, w, h, canvas: [W, H]} in canvas pixels. P = the thumbnail preset,
+    VP = the video's preset (videos/<name>/preset.json). An explicit "face_region" in P wins (a per-video override);
+    otherwise it is the camera box of VP's layout (layout.camera: the canvas width, y to y + h). When the caption
+    strip (subtitles: margin_v and its height, captions.strip_height) overlaps it, as in a full-width split with
+    the captions on the camera or in a camera-only video, the face strip keeps the larger part above or below it:
+    a cover with a burned caption across the chin is no cover."""
+    cv = VP["canvas"]; canvas = [cv["w"], cv["h"]]
+    if P.get("face_region"):
+        return {**{k: P["face_region"][k] for k in "xywh"}, "canvas": canvas}
+    cam = VP["layout"]["camera"]; y0, y1 = cam["y"], cam["y"] + cam["h"]
+    sub = VP.get("subtitles")
+    if sub:
+        c1 = cv["h"] - sub["margin_v"]; c0 = c1 - captions.strip_height(sub)
+        if c0 < y1 and c1 > y0:  # the captions sit on the camera: keep the larger side
+            y0, y1 = (y0, c0) if c0 - y0 >= y1 - c1 else (c1, y1)
+    return {"x": 0, "y": y0, "w": cv["w"], "h": y1 - y0, "canvas": canvas}
+
+
+def crop_vf(R, flags=":flags=lanczos"):
+    """ffmpeg filter: the strip R out of a frame scaled to the canvas (a smaller preview, --scale 0.5, is upscaled
+    first: the strip is in canvas pixels)."""
+    W, H = R.get("canvas", (1080, 1920))
+    return "scale=%d:%d%s,crop=%d:%d:%d:%d" % (W, H, flags, R["w"], R["h"], R["x"], R["y"])
+
+
 def frame(video, t, R):
     try:
-        # the face crop is in pixels of the 1080x1920 final: a smaller preview (--scale 0.5) is upscaled first
-        px = ff.grab(video, t, "scale=1080:1920:flags=lanczos,crop=%d:%d:%d:%d" % (R["w"], R["h"], R["x"], R["y"]),
-                     (R["w"], R["h"]))
+        px = ff.grab(video, t, crop_vf(R), (R["w"], R["h"]))
     except ff.FFmpegError as e:
         sys.exit("could not extract the frame at t=%gs from %s: %s%s" % (
             t, video, e, " (time past the end of the video?)" if e.no_frame else ""))
@@ -247,8 +286,16 @@ def tune(im, I):
     return ImageEnhance.Brightness(im).enhance(I["brightness"])
 
 
-def face_cx(im, face_x):
-    if face_x is not None: return float(face_x) * im.width
+def face_center(im, face_x=None, face_y=None):
+    """(cx, cy) of the face in the strip, in pixels: face_x / face_y (fractions, from the spec or face.json) when
+    given; the missing one from OpenCV (Haar); last, the centre."""
+    if face_x is not None and face_y is not None: return float(face_x) * im.width, float(face_y) * im.height
+    cx, cy = haar(im) or (im.width / 2, im.height / 2)
+    return (cx if face_x is None else float(face_x) * im.width), (cy if face_y is None else float(face_y) * im.height)
+
+
+def haar(im):
+    """Centre (x, y) in pixels of the largest face OpenCV finds, or None."""
     try:
         import cv2, numpy as np
         g = cv2.cvtColor(np.array(im), cv2.COLOR_RGB2GRAY)
@@ -256,15 +303,31 @@ def face_cx(im, face_x):
         cas = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
         f = cas.detectMultiScale(g, 1.1, 5, minSize=(80, 80))
         if len(f):
-            x, y, w, h = max(f, key=lambda r: r[2] * r[3]); return x + w / 2
+            x, y, w, h = max(f, key=lambda r: r[2] * r[3]); return x + w / 2, y + h / 2
     except Exception as e:
         print("WARNING: face detection unavailable:", e)
-    return im.width / 2
+    return None
 
 
-def square(im, face_x):
-    s = min(im.width, im.height); cx = face_cx(im, face_x)
-    x0 = int(min(max(cx - s / 2, 0), im.width - s)); return im.crop((x0, 0, x0 + s, s))
+def band(size, length, at):
+    """Start of a window `length` long centred on `at` (fraction 0-1) of `size`, kept inside it (0 when it doesn't fit)."""
+    return int(min(max(at * size - length / 2, 0), max(size - length, 0)))
+
+
+def square(im, face_x, face_y=None):
+    """The largest square of the strip, centred on the face (both axes: a tall camera-only strip is cut around it)."""
+    s = min(im.width, im.height); cx, cy = face_center(im, face_x, face_y)
+    x0, y0 = band(im.width, s, cx / im.width), band(im.height, s, cy / im.height)
+    return im.crop((x0, y0, x0 + s, y0 + s))
+
+
+def fit_face(im, fw, max_h, face_x, face_y=None):
+    """The strip for the 9:16 face box fw wide: whole when its height at that width is up to max_h; a taller strip
+    (camera only, a tall split) is cut to a band of max_h around the face, so the box keeps its width."""
+    if fw * im.height <= max_h * im.width: return im
+    bh = int(round(max_h * im.width / fw)); _, cy = face_center(im, face_x, face_y)
+    y0 = band(im.height, bh, cy / im.height)
+    return im.crop((0, y0, im.width, y0 + bh))
 
 
 def rounded(im, r):
@@ -293,7 +356,8 @@ class Cover:
         by = K["y"] + B["dy"] + extra
         d.rectangle((mx, by, mx + B["w"], by + B["h"]), fill=C["highlight"])
         ty = T["y"] + extra
-        fw = W - 2 * Fc["margin_x"]; fh = int(fw * face.height / face.width)
+        fw = W - 2 * Fc["margin_x"]
+        face = fit_face(face, fw, Fc.get("max_h", H), o["face_x"], o.get("face_y")); fh = int(fw * face.height / face.width)
         lim, r = bot, None
         if o["footer"].strip():
             r = fit(o["footer"], self.F_X, Ft, tw, name="footer (9:16)")
@@ -313,7 +377,7 @@ class Cover:
         W, H, (top, bot), mx = L["w"], L["h"], L["safe"], L["margin_x"]
         K, T, Ft, tw = L["kicker"], L["title"], L["footer"], W - H - L["margin_x"] - L["margin_right"]
         im = Image.new("RGB", (W, H), C["background"]); d = ImageDraw.Draw(im); boxes = []
-        im.paste(square(face, o["face_x"]).resize((H, H)), (W - H, 0))
+        im.paste(square(face, o["face_x"], o.get("face_y")).resize((H, H)), (W - H, 0))
         d.rectangle((W - H - 10, 0, W - H, H), fill=C["highlight"])
         ty = T["y"] + self.kicker(d, o, mx, K, tw, boxes, "16:9")
         lim, r = bot, None
@@ -327,22 +391,25 @@ class Cover:
         return im
 
 
-def sheet(video, ts, P, out):
-    R, f = P["face_region"], font(os.path.join(ROOT, P["fonts"]["text"]), 28); tiles = []
+def sheet(video, ts, P, out, region):
+    f = font(os.path.join(ROOT, P["fonts"]["text"]), 28); tiles = []
+    th = int(round(360 * region["h"] / region["w"]))
     for t in ts:
-        im = frame(video, t, R).resize((360, 203)); ImageDraw.Draw(im).text((8, 8), "%gs" % t, font=f, fill=(255, 255, 0))
+        im = frame(video, t, region).resize((360, th)); ImageDraw.Draw(im).text((8, 8), "%gs" % t, font=f, fill=(255, 255, 0))
         tiles.append(im)
     cols = 4; rows = (len(tiles) + cols - 1) // cols
-    sh = Image.new("RGB", (cols * 366, rows * 209), hexrgb(P["colors"]["background"]))
-    for i, t in enumerate(tiles): sh.paste(t, ((i % cols) * 366, (i // cols) * 209))
+    sh = Image.new("RGB", (cols * 366, rows * (th + 6)), hexrgb(P["colors"]["background"]))
+    for i, t in enumerate(tiles): sh.paste(t, ((i % cols) * 366, (i // cols) * (th + 6)))
     p = os.path.join(out, "candidates.jpg"); sh.save(p, quality=90); print("sheet:", p)
     return p
 
 
-def run(video, S, P, out, only=None, time=None, face_x=None, face=None):
+def run(video, S, P, out, only=None, time=None, face_x=None, face=None, region=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
-    face: dict from face.json (needed if the spec uses "auto")."""
+    face: dict from face.json (needed if the spec uses "auto"). region: the face strip (strip(); default: the one of
+    the base layout, presets/tiktok-vertical.json)."""
     validate(S)
+    region = region or strip(P, preset.load(workspace.BASE_PRESET))
     fmts = (only,) if only else FORMATS
     cover, frames, imgs, used = Cover(P), {}, [], {}
     for vi, v in enumerate(variants(S)):
@@ -350,7 +417,7 @@ def run(video, S, P, out, only=None, time=None, face_x=None, face=None):
         for fmt in fmts:
             o = auto(resolve(S, v, fmt, time, face_x), face, vi); t = float(o["time_s"])
             used.setdefault(v.get("name", ""), {})[fmt] = {"time_s": t, "face_x": o["face_x"]}
-            if t not in frames: frames[t] = tune(frame(video, t, P["face_region"]), P["image"])
+            if t not in frames: frames[t] = tune(frame(video, t, region), P["image"])
             imgs.append((FILES[fmt] % suf, getattr(cover, fmt)(frames[t], o)))
             print("%s%s: frame %gs%s" % (fmt, " " + v["name"] if v else "", t,
                                          " face_x %s" % o["face_x"] if fmt == "youtube" else ""))
@@ -384,8 +451,10 @@ def main(argv=None):
     ap.add_argument("--face-x", type=float, default=None, help="overrides face_x (fraction 0-1; only changes the 16:9)")
     ap.add_argument("--face", default=None, help="face.json from face.py (default: the one in the spec folder)")
     ap.add_argument("--sheet", default=None, help="list of times (e.g. 3,20,48,75) for a candidate sheet")
+    ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
+                    "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json)")
     a = ap.parse_args(argv)
-    workspace.fill(ap, a, {"video": workspace.FINAL, "spec": workspace.THUMB})
+    v = workspace.fill(ap, a, {"video": workspace.FINAL, "spec": workspace.THUMB})
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
     if a.face_x is not None and not 0 <= a.face_x <= 1: sys.exit("--face-x must be between 0 and 1")
     if not os.path.exists(a.video): sys.exit("video not found: %s" % a.video)
@@ -394,13 +463,14 @@ def main(argv=None):
     except (OSError, ValueError) as e: sys.exit("spec: could not read %s: %s" % (a.spec, e))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
     P = preset.load(a.preset)
+    region = layout_strip(P, a.layout, v)
     if a.sheet:
-        ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out)
+        ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
     validate(S)
     R = None
     if uses_auto(S) or a.face:
         R = read_face(a.face or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "face.json"), a.video)
-    return run(a.video, S, P, out, a.only, a.time, a.face_x, R)
+    return run(a.video, S, P, out, a.only, a.time, a.face_x, R, region)
 
 
 if __name__ == "__main__":

@@ -124,6 +124,14 @@ def _rgb(h):
     h = h.lstrip("#"); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
+def strip_height(sub, k=1.0):
+    """Height of the caption strip (LINES lines of the preset's subtitles at scale k): its bottom sits margin_v above
+    the bottom of the frame. The one place both the render (overlay) and the covers (thumb.strip) measure it."""
+    size = max(8, int(round(sub["size"] * k)))
+    lh = int(size * 1.22); stroke = max(2, int(round(sub["outline"] * k)))
+    return (lh * LINES + stroke * 4 + 8) // 2 * 2
+
+
 def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
     """Writes the PNGs and the concat list in `folder`; returns (list_path, strip_height). lang_preset: the spoken
     language's preset (lang.load), for the line breaks (wrap)."""
@@ -131,7 +139,7 @@ def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
     size = max(8, int(round(sub["size"] * k)))
     f = ImageFont.truetype(font_path(sub), size)
     lh = int(size * 1.22); stroke = max(2, int(round(sub["outline"] * k)))
-    height = (lh * LINES + stroke * 4 + 8) // 2 * 2
+    height = strip_height(sub, k)
     color, hl, edge = _rgb(sub.get("color", "#FFFFFF")), _rgb(sub.get("highlight", "#F5A623")), _rgb(sub.get("outline_color", "#141B28"))
     sp = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(" ", font=f)
 

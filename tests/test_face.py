@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, math, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, math, os, shutil, sys, tempfile, types, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -94,6 +94,19 @@ class ThumbAuto(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 thumb.read_face(os.path.join(d, "face.json"), "final.mp4")
             self.assertIn("face.py", str(e.exception))
+
+
+class Edge(unittest.TestCase):
+    """A face whose landmarks reach the edge of the strip is cut by it: the layout's strip is wrong for this video."""
+    P = lambda self, x, y: types.SimpleNamespace(x=x, y=y)
+
+    def test_face_inside_the_strip(self):
+        self.assertEqual(face.at_edge([self.P(0.3, 0.2), self.P(0.6, 0.8)]), "")
+
+    def test_names_the_sides_that_cut_the_face(self):
+        for pts, sides in (([(0.3, 0.2), (0.6, 0.995)], "bottom"), ([(0.003, 0.2), (0.6, 0.8)], "left"),
+                           ([(0.3, -0.02), (0.6, 0.8)], "top"), ([(0.3, 0.2), (1.01, 1.0)], "right bottom")):
+            with self.subTest(pts=pts): self.assertEqual(face.at_edge([self.P(*p) for p in pts]), sides)
 
 
 class Cli(unittest.TestCase):
