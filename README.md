@@ -47,7 +47,7 @@ flowchart LR
     D --> E[render.py<br/>0.5x preview]
     E --> R2{{Preview review}}
     R2 --> F[render.py final]
-    F --> G[postaudio.py<br/>-14 LUFS]
+    F --> G[postaudio.py<br/>-14 LUFS or voice.py's target]
     G --> H[face.py + thumb.py<br/>covers]
     H --> I[publish.py<br/>publish.md]
 ```
@@ -120,7 +120,7 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 #    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
-# 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, peak <= -1.5 dBTP
+# 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
 #    the ok line ends with what the final limiter did: "limiter idle" or "limiter -1.9 dB (true peak in ..., limit ...)";
