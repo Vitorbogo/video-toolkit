@@ -116,7 +116,8 @@ python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--st
 #    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
 #    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
 python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
-python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/
+python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
+#    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, peak <= -1.5 dBTP
@@ -127,14 +128,14 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it),
                                               # effects checked against plan.json and the render's duration first
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
-python3 src/vtk/face.py --name <name>   # reads videos/<name>/final.mp4 -> face.json + face_candidates.jpg (check it)
+python3 src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else final.mp4) -> face.json + face_candidates.jpg
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
 #    the 16:9 on the face. Score weights in presets/thumbnail.json ("neutral"). A fixed number in time_s still works.
-#    The face strip is the camera box of the video's layout (videos/<name>/preset.json, or --layout), above the
-#    captions when they sit on it; face.py warns when the face reaches its edge.
+#    The face strip is the camera box of the video's layout (videos/<name>/preset.json, or --layout): whole on
+#    clean.mp4; on final.mp4 above the captions when they sit on it. face.py warns when the face reaches its edge.
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
-python3 src/vtk/thumb.py --name <name>   # videos/<name>/final.mp4 + thumb.json -> covers/
+python3 src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
 python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 # 6. publishing: checks platform limits and generates videos/<name>/publish.md (titles, description, caption, hashtags, cover)
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover

@@ -19,12 +19,14 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     "face_x": "auto" centres the 16:9 on the face in that frame (or in the nearest analysed frame).
     The times used go to covers/covers.json (publish.py reads the TikTok frame from there).
   - Keys starting with "_" are comments. Unknown key, wrong type or text that does not fit: error.
-Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): when they sit
-on the camera, facestrip.strip() keeps the larger side of it, and face.py marks the faces that side cuts (EDGE).
+Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): --name reads
+clean.mp4 (render.py's picture without them, the same frames as final.mp4) when present, and the strip is the whole
+camera box; on final.mp4, when they sit on the camera, facestrip.strip() keeps the larger side of it, and face.py
+marks the faces that side cuts (EDGE).
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
-  python3 src/vtk/thumb.py --name <name>          # videos/<name>/final.mp4 + thumb.json -> videos/<name>/covers/
+  python3 src/vtk/thumb.py --name <name>          # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
   python3 src/vtk/thumb.py --name <name> --only youtube
   python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
@@ -121,8 +123,10 @@ def uses_auto(S):
                for o in (resolve(S, v, f) for v in variants(S) for f in FORMATS))
 
 
-def read_face(path, video):
-    """face.json from face.py. Warns if it was made from another video (stale analysis)."""
+def read_face(path, video, region=None):
+    """face.json from face.py. Warns if it was made from another video (stale analysis). Refuses one made on another
+    face strip than region (final.mp4's above the captions, now clean.mp4's whole camera box): its face_x/face_y are
+    fractions of that strip and would point elsewhere."""
     try:
         with open(path, encoding="utf-8") as f: R = json.load(f)
     except OSError:
@@ -133,6 +137,12 @@ def read_face(path, video):
     if R.get("video") and R["video"] != os.path.basename(video):
         print("WARNING: %s was made from %s, not %s: run face.py again if the video changed"
               % (path, R["video"], os.path.basename(video)))
+    keys = ("x", "y", "w", "h")
+    if region and R.get("strip") and [R["strip"].get(k) for k in keys] != [region[k] for k in keys]:
+        sys.exit("%s was made on another face strip (%s) than this one (%s), so its face positions point elsewhere: run "
+                 "face.py again with the same --layout as this run (python3 src/vtk/face.py --video %s --out %s)"
+                 % (path, {k: R["strip"].get(k) for k in keys}, {k: region[k] for k in keys}, video,
+                    os.path.dirname(path) or "."))
     return R
 
 
@@ -407,8 +417,8 @@ def run(video, S, P, out, only=None, time=None, face_x=None, face=None, region=N
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--name", help="video folder videos/<name>/: --video final.mp4, --spec thumb.json")
-    ap.add_argument("--video", help="final video (default: videos/<name>/final.mp4)")
+    ap.add_argument("--name", help="video folder videos/<name>/: --video clean.mp4 or final.mp4, --spec thumb.json")
+    ap.add_argument("--video", help="final video (default: videos/<name>/clean.mp4, else final.mp4)")
     ap.add_argument("--spec", help="default: videos/<name>/thumb.json")
     ap.add_argument("--out", default=None, help="covers folder (default: <spec folder>/covers)")
     ap.add_argument("--preset", default="presets/thumbnail.json")
@@ -420,7 +430,7 @@ def main(argv=None):
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
                     "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json)")
     a = ap.parse_args(argv)
-    v = workspace.fill(ap, a, {"video": workspace.FINAL, "spec": workspace.THUMB})
+    v = workspace.fill(ap, a, {"video": facestrip.source, "spec": workspace.THUMB})
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
     if a.face_x is not None and not 0 <= a.face_x <= 1: sys.exit("--face-x must be between 0 and 1")
     if not os.path.exists(a.video): sys.exit("video not found: %s" % a.video)
@@ -429,13 +439,13 @@ def main(argv=None):
     except (OSError, ValueError) as e: sys.exit("spec: could not read %s: %s" % (a.spec, e))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
     P = preset.load(a.preset)
-    region = facestrip.for_cli(P, a.layout, v)
+    region = facestrip.for_cli(P, a.layout, v, a.video)
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
     validate(S)
     R = None
     if uses_auto(S) or a.face:
-        R = read_face(a.face or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "face.json"), a.video)
+        R = read_face(a.face or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "face.json"), a.video, region)
     return run(a.video, S, P, out, a.only, a.time, a.face_x, R, region)
 
 

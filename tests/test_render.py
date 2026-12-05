@@ -124,13 +124,24 @@ class Resume(unittest.TestCase):
         os.utime(self.video, (1, 1))
         self.assertNotEqual(base, self.h())
 
+    def test_clean_clip_hash_leaves_the_captions_out(self):
+        h = lambda c=SEG, P=P, lang=None, z=1.0: render.clip_hash(c, z, P, "", 1.0, "20", self.video, lang=lang,
+                                                                    captions=False)
+        base = h()
+        self.assertNotEqual(base, self.h())  # never the captioned clip's
+        self.assertEqual({base}, {h(c=dict(SEG, ev=[[0.1, 1.2, "other"]], wt=[[0.1, 0.5, 0.9]])), h(lang="en"),
+                                  h(P=preset.merge(P, {"subtitles": {"size": 70}}))})
+        self.assertNotEqual(base, h(z=1.1))
+
     def test_cleans_leftovers_and_old_clips(self):
         d = self.d.name
         for f in ["c00.mov", "c00.json", "c00.mov.part", "c01.mp4", "c01.z", "c03.mov", "c03.json", "c12.ass",
-                  "final.mov", "list.txt"]:
+                  "final.mov", "list.txt", "c00-clean.mov", "c00-clean.json", "c01-clean.mov.part", "c03-clean.mov",
+                  "c03-clean.json"]:
             open(os.path.join(d, f), "w").close()
         render.clean(d, 3)
-        self.assertEqual(sorted(os.listdir(d)), ["c00.json", "c00.mov", "final.mov", "g.mov", "list.txt"])
+        self.assertEqual(sorted(os.listdir(d)), ["c00-clean.json", "c00-clean.mov", "c00.json", "c00.mov",
+                                                 "final.mov", "g.mov", "list.txt"])
 
     def test_ready_only_with_the_same_hash(self):
         d = self.d.name
@@ -140,6 +151,9 @@ class Resume(unittest.TestCase):
         dump({"hash": "abc"}, os.path.join(d, "c00.json"))
         self.assertTrue(render.ready(d, 0, "abc"))
         self.assertFalse(render.ready(d, 0, "other"))
+        self.assertFalse(render.ready(d, 0, "abc", "-clean"))  # the clean clip has its own files
+        open(os.path.join(d, "c00-clean.mov"), "w").close(); dump({"hash": "abc"}, os.path.join(d, "c00-clean.json"))
+        self.assertTrue(render.ready(d, 0, "abc", "-clean"))
 
 
 class CaptionLang(unittest.TestCase):
@@ -378,6 +392,54 @@ class CameraOnly(Rendered):
         self.assertTrue(200 <= min(white) and max(white) < 320 - 10, (min(white), max(white)))
 
 
+class CleanRendered(Rendered):
+    """render_plan with clean_video: the same picture without the captions, joined into its own file (picture only)."""
+    PLAN = RealRender.PLAN
+
+    SMALL = {"size": 18, "outline": 2, "margin_v": 30, "max_chars_per_line": 14}  # captions low on the slide
+
+    @classmethod
+    def render(cls, plan, **opts):
+        P = preset.merge(preset.load(cls.preset), {"subtitles": cls.SMALL})
+        with contextlib.redirect_stdout(io.StringIO()):
+            return render.render_plan(plan, P, cls.video, cls.out, clean_video=os.path.join(cls.d, "clean.mp4"), **opts)
+
+
+@media.skip_without_ffmpeg
+class Clean(CleanRendered):
+
+
+    def test_same_frames_as_the_final_video(self):
+        clean = os.path.join(self.d, "clean.mp4")
+        self.assertEqual(self.result.clean, clean)
+        self.assertEqual([f.pts for f in ff.frames(clean)], [f.pts for f in ff.frames(self.path("final.mov"))])
+        self.assertEqual(read(self.path("list-clean.txt")),
+                         "file 'c00-clean.mov'\nfile 'c01-clean.mov'\nfile 'c02-clean.mov'\n")
+        with self.assertRaises(ff.FFmpegError):  # picture only
+            ff.pcm(clean, 8000)
+
+    def test_the_picture_without_the_captions(self):
+        for t in (0.2, 0.6, 1.0):
+            a, b = (ff.grab(p, t, None, (180, 320)) for p in (self.path("final.mov"), self.result.clean))
+            diff = [sum(abs(a[i] - b[i]) for i in range(y * 540, (y + 1) * 540)) / 540 for y in range(320)]  # per row
+            self.assertLess(max(diff[:200]), 2, t)  # camera and slide above the captions: the same picture
+            self.assertGreater(max(diff[200:]), 20, t)  # the captions are only on the final video
+
+
+@media.skip_without_ffmpeg
+class CleanResume(CleanRendered):
+    def test_a_caption_change_leaves_the_clean_clips_alone(self):
+        clip = self.path("c01-clean.mov"); before = os.stat(clip).st_mtime_ns
+        r = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]]), self.PLAN[2]])
+        self.assertEqual((r.rendered, os.stat(clip).st_mtime_ns), ([1], before))
+        self.assertTrue(os.path.exists(r.clean))
+
+    def test_an_unfinished_run_leaves_no_stale_clean_video(self):
+        r = self.render(self.PLAN[:1] + [dict(self.PLAN[1], z=1.1)], budget=0)
+        self.assertEqual((r.final, r.clean), (None, None))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "clean.mp4")))
+
+
 @media.skip_without_ffmpeg
 class Budget(Rendered):
     PLAN = RealRender.PLAN
@@ -452,14 +514,32 @@ class Name(unittest.TestCase):
         dump([{"s": 0, "e": 1}], os.path.join(self.dir, "plan.json"))
         p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
 
-    def main(self, argv):
+    def main(self, argv, final=None):
         calls = []
         def fake(plan, P, vid, out, **kw):
             calls.append(dict(plan=plan, P=P, video=vid, out=out, **kw))
-            return render.RenderResult(out=out, final=None, clips=1)
-        with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()):
+            return render.RenderResult(out=out, final=final, clips=1)
+        with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()) as log:
             render.main(argv)
+        self.log = log.getvalue()
         return calls[0]
+
+    def test_a_finished_preview_says_final_not_run_again(self):
+        self.main(["--name", "clip", "--video", "rec.mov", "--preview"], final="f.mov")
+        self.assertIn("final: f.mov", self.log); self.assertNotIn("run again", self.log)
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertIn("run again", self.log)
+
+    def test_a_render_that_does_not_write_clean_mp4_deletes_the_old_one(self):
+        clean = os.path.join(self.dir, "clean.mp4")
+        for argv in (["--preview"], ["--out", "o"]):
+            open(clean, "w").close()
+            self.assertIsNone(self.main(["--name", "clip", "--video", "rec.mov", *argv])["clean_video"])
+            self.assertFalse(os.path.exists(clean), argv)  # it would no longer match the plan
+
+    def test_out_equal_to_the_render_folder_is_the_final_render(self):
+        c = self.main(["--name", "clip", "--video", "rec.mov", "--out", os.path.join(self.dir, "render")])
+        self.assertEqual(c["clean_video"], os.path.join(self.dir, "clean.mp4"))
 
     def test_name_fills_plan_out_and_the_base_preset_when_the_folder_has_none(self):
         c = self.main(["--name", "clip", "--video", "rec.mov"])
@@ -467,6 +547,7 @@ class Name(unittest.TestCase):
         self.assertEqual(c["out"], os.path.join(self.dir, "render"))
         self.assertEqual((c["scale"], c["crf"]), (1.0, "20"))
         self.assertEqual(c["P"], P)
+        self.assertEqual(c["clean_video"], os.path.join(self.dir, "clean.mp4"))  # the final render also writes clean.mp4
 
     def test_name_uses_the_folders_preset_when_it_exists(self):
         dump({"base": "presets/tiktok-vertical.json", "canvas": {"fps": 25}}, os.path.join(self.dir, "preset.json"))
@@ -475,11 +556,13 @@ class Name(unittest.TestCase):
     def test_preview_is_render_prev_at_half_scale_and_crf_30(self):
         c = self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
         self.assertEqual((c["out"], c["scale"], c["crf"]), (os.path.join(self.dir, "render_prev"), 0.5, "30"))
+        self.assertIsNone(c["clean_video"])  # the covers read the final render only
 
     def test_explicit_flags_win(self):
         other = os.path.join(self.tmp.name, "other.json"); dump([{"s": 5, "e": 6}], other)
         c = self.main(["--name", "clip", "--video", "rec.mov", "--preview", "--plan", other, "--out", "o", "--crf", "24"])
         self.assertEqual((c["plan"], c["out"], c["scale"], c["crf"]), ([{"s": 5, "e": 6}], "o", 0.5, "24"))
+        self.assertIsNone(self.main(["--name", "clip", "--video", "rec.mov", "--out", "o"])["clean_video"])
 
     def test_a_missing_plan_says_to_run_cuts(self):
         os.remove(os.path.join(self.dir, "plan.json"))

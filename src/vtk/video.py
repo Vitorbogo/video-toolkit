@@ -24,6 +24,7 @@ from vtk import lang as lng, preset as preset_mod
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VIDEOS = os.path.join(ROOT, "videos")  # the single seam tests patch
 FINAL = "final.mp4"   # the final video (postaudio.py output), read by face, thumb and publish
+CLEAN = "clean.mp4"   # the final video's picture without the captions (render.py), read by face and thumb
 THUMB = "thumb.json"  # the covers spec (thumb.py)
 PLAN = "plan.json"    # the reviewed cuts and captions (cuts.py output)
 EDIT = "edit.json"    # the author's manual cut decisions (cuts.py input)
