@@ -39,7 +39,8 @@ The hexagons are the review checkpoints where the agent stops and waits for the 
 flowchart LR
     A[Recording .mov] --> L[layout.py<br/>preset.json from the format]
     L --> B[transcribe_words.py<br/>per-word timing, local]
-    B --> C[cuts.py<br/>plan.json]
+    B --> V[voice.py<br/>voice chain from the noise]
+    V --> C[cuts.py<br/>plan.json]
     C --> R1{{Review with the author<br/>cuts + captions}}
     R1 -->|adjustments in edit.json| C
     R1 --> D[sfx.json<br/>sound effects]
@@ -69,6 +70,11 @@ python3 src/vtk/transcribe_words.py --video RECORDING.mov --name <name>   # vide
 #    transcript.json gets "lang" (spoken language detected from the words; null when it can't tell)
 #    and "clock": "pts": every time is the recording's picture time, even when its audio starts later (src/vtk/clock.py;
 #    cuts.py refuses an older transcript without it; clock.py --name <name> --video RECORDING.mov converts it once)
+python3 src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
+#    measures the noise in the pauses between words (transcript.json) and the loudness (ebur128): when the default
+#    chain's gain would lift the noise past -60 dBFS, writes the near-neutral chain into videos/<name>/preset.json
+#    (no compressor, highpass 20 Hz, a target that keeps the noise down); otherwise writes nothing. Pauses under 1 s:
+#    the device decides (a phone, from the recording's metadata). Never replaces audio keys the preset sets without --force
 # 2. cuts decided by engine.py (the language's fillers, shortened pauses, edges from the audio) -> draft
 #    plan.json + edit-plan.md. Review cuts and captions with the author.
 python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scenes] [--force]

@@ -4,6 +4,7 @@ stay outside for now: face.frames (a stream read frame by frame) and clock.audio
 
     run(args, cwd=None, binary=False, loglevel="error") -> CompletedProcess  ("ffmpeg" and its quiet flags prepended)
     probe(path) -> Probe(w, h, duration, fps)   1st video stream; w/h swapped for a 90/270 rotation
+    tags(path) -> {key: value}                  the container's metadata tags (device make/model...), {} if none
     frames(path) -> [Frame(pts, crc)]           every decoded video frame (framecrc)
     measure(path, ar=48000) -> (frames, audio samples)
     grab(path, t, vf, size) -> bytes            one RGB24 frame at t s, after the filter vf, size = (w, h) expected
@@ -70,6 +71,18 @@ def probe(path):
     except (ValueError, ZeroDivisionError):
         fps = 30.0
     return Probe(w, h, dur, fps if 23.5 <= fps <= 60.5 else 30.0)
+
+
+def tags(path):
+    """The container's metadata tags ({} if none): a phone writes its model there (com.apple.quicktime.model,
+    com.android.model)."""
+    r, err = _call(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", path])
+    if r.returncode:
+        raise FFmpegError(f"ffprobe could not read {path}", err)
+    try:
+        return (json.loads(r.stdout or b"{}").get("format") or {}).get("tags") or {}
+    except ValueError:
+        raise FFmpegError(f"ffprobe could not read the tags of {path}", err)
 
 
 def frames(path):
