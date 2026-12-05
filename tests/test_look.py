@@ -93,7 +93,7 @@ class Chain(Base):
     def test_base_preset_looks_are_valid(self):
         P = preset.load(os.path.join(look.ROOT, "presets", "tiktok-vertical.json"))
         names = [k for k, _ in look.looks(P)]
-        self.assertEqual(names[:4], ["off", "natural", "warm", "cool"])
+        self.assertEqual(names[:5], ["off", "natural", "skin", "warm", "cool"])
         for k, v in look.looks(P): self.assertEqual(look.check(v, k), [])
         self.assertEqual(look.looks(P, [self.swap])[-1], ("swap", {"lut": self.swap}))
 

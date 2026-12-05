@@ -86,7 +86,8 @@
     "mode": "natural",
     "off": "",
     "natural": "hqdn3d=1.5:1.5:3:3,eq=contrast=1.07:brightness=0.02:saturation=1.10:gamma=0.98,unsharp=5:5:0.35:5:5:0.0",
-    "warm": {"temperature": 6200, "vibrance": 0.1},
+    "skin": {"vibrance": 0.25},
+    "warm": {"vibrance": 0.1, "filters": "colorbalance=rm=0.04:gm=0.01:bm=-0.04"},
     "cool": {"temperature": 7400}
   }
 }

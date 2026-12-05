@@ -132,7 +132,7 @@ python3 src/vtk/publish.py --name <name>   # video videos/<name>/final.mp4, cove
 ```
 
 Camera image: `camera_filter` in the preset, its `"mode"` by default (`--camera-filter <key>` in `render.py` picks
-another). The base preset has `off`, `natural`, `warm` and `cool`; a look can also be a 3D LUT (`.cube`, kept outside
+another). The base preset has `off`, `natural`, `skin` (colour back in the dull tones, the skin above all, nothing warmed), `warm` (warmer midtones, whites left neutral) and `cool`; a look can also be a 3D LUT (`.cube`, kept outside
 git, e.g. `profile/luts/`) with a mix, a white balance and vibrance (`src/vtk/look.py`). To choose by looking:
 
 ```bash
@@ -193,7 +193,7 @@ presets by file name. The language must be one Parakeet TDT v3 transcribes.
 - [x] Camera-only layout (`camera-vertical.json`, no slide panel) and the starting preset picked from the recording's format (`layout.py`: portrait phone → camera only; landscape → screen + camera or `--camera-only`)
 - [x] Deterministic 2-pass audio, -14 LUFS (1st video, old chain: -14.05 LUFS, -1.36 dBTP)
 - [x] New audio chain as default: no noise reduction (`afftdn` made the voice robotic), 2:1 compressor, automatic pre-limiter (loudnorm always linear) and peak headroom for AAC. Measured on synthetic speech with plosives: -14.1 LUFS, -2.2 dBTP, linear. Accepted without a measurement on a real video (2026-11-06)
-- [x] Light camera image treatment (optional); warm/cool looks and 3D LUTs with a mix, picked from a sheet (`look.py`, #61)
+- [x] Light camera image treatment (optional); skin/warm/cool looks and 3D LUTs with a mix, picked from a sheet (`look.py`, #61)
 - [x] Deterministic 9:16 and 16:9 covers (`thumb.py`), with their own frame and texts per format; text shrinks to fit
 - [x] Cover with a neutral expression: `face.py` scores each frame (MediaPipe, local) against the resting face of the video itself; `thumb.json` uses `"auto"`
 - [x] Cut engine as our own code (`engine.py`, derived from the dev-video-editing skill)
