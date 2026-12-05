@@ -7,7 +7,9 @@ it made the voice robotic with the microphone used) -> gentle compressor -> pre-
 (pass 1) and applied LINEAR (pass 2: fixed gain, no pumping) -> final limiter.
 The video is copied without re-encoding; audio comes out as AAC 48 kHz. Accepts render.py's final.mov (h264 + PCM).
 
-Passthrough ("chain": "off" in the preset's audio; default "on", the chain above): the voice as recorded, for a
+Passthrough ("chain": "off" in the preset's audio; default "on", the chain above, by a craft rule: the platforms
+play every video at their own loudness, so a final off their target gets turned up or down on the phone and the
+voice level jumps between videos): the voice as recorded, for a
 recording whose own audio the author keeps (a phone's). No filter, no compressor, no loudnorm: only the effects mix,
 the final peak limiter (TP - tp_margin_db, same check and retries as below), the AAC encode and the measurement.
 There is no loudness target in that mode, so it needs only loudnorm.TP and bitrate; the ok line gives the mode and
@@ -51,6 +53,9 @@ LIMIT_MIN_DB = -24.0  # lowest alimiter limit (0.0625)
 STEP_DB = 0.2         # extra headroom on each new pre-limit / new attempt
 
 
+def mode(A): return A.get("chain", "on")  # audio.chain: "on" (the chain) or "off" (passthrough)
+
+
 def db(x): return 20 * math.log10(x)
 def lin(d): return 10 ** (d / 20)
 
@@ -67,9 +72,8 @@ def parse_loudnorm(stderr):
 
 
 def check_preset(A):
-    mode = A.get("chain", "on")
-    if mode not in ("on", "off"): sys.exit("preset: audio.chain must be \"on\" or \"off\" (got %r)" % (mode,))
-    if mode == "off":
+    if mode(A) not in ("on", "off"): sys.exit("preset: audio.chain must be \"on\" or \"off\" (got %r)" % (mode(A),))
+    if mode(A) == "off":
         if "bitrate" not in A: sys.exit("preset: missing audio.bitrate")
         if "TP" not in A.get("loudnorm", {}): sys.exit("preset: missing audio.loudnorm.TP (the final peak)")
         tm = A.get("tp_margin_db", 1.0)
@@ -121,6 +125,11 @@ def chain(A, pre_db=None):
         # level=0: alimiter's auto-level would raise the gain back; latency=1: no ~5 ms audio delay
         f.append(f"alimiter=limit={lin(pre_db):.6f}:attack=5:release=50:level=0:latency=1")
     return ",".join(f)
+
+
+def final_limiter(A, margin):
+    """The last filters of both modes: the true-peak limit at TP - margin (at 192 kHz), then back to 48 kHz."""
+    return f"alimiter=limit={lin(A['loudnorm']['TP'] - margin):.6f}:level=0:latency=1,aresample=48000"
 
 
 def excess(m, I, tp_plan):
@@ -176,8 +185,7 @@ def encode(inp, out, A, base, pre, m, margin):
     """Pass 2: linear loudnorm with the measured values -> AAC. Returns normalization_type."""
     ln2 = (f"loudnorm={base}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
            f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true:print_format=json")
-    final = lin(A["loudnorm"]["TP"] - margin)
-    af = f"{chain(A, pre)},{ln2},alimiter=limit={final:.6f}:level=0:latency=1,aresample=48000"
+    af = f"{chain(A, pre)},{ln2},{final_limiter(A, margin)}"
     r, j = ffmpeg_ln(["-y", "-i", inp, "-map", "0:v?", "-map", "0:a:0", "-c:v", "copy", "-af", af,
                       "-c:a", "aac", "-b:a", A["bitrate"], "-ar", "48000", "-movflags", "+faststart", out])
     if r.returncode or j is None:
@@ -188,8 +196,7 @@ def encode(inp, out, A, base, pre, m, margin):
 def encode_passthrough(inp, out, A, margin):
     """chain "off": the audio as it is, only the final limiter (at 192 kHz, like the chain, to see the true peak)
     -> AAC."""
-    final = lin(A["loudnorm"]["TP"] - margin)
-    af = f"aresample=192000,alimiter=limit={final:.6f}:level=0:latency=1,aresample=48000"
+    af = f"aresample=192000,{final_limiter(A, margin)}"
     r, _ = ffmpeg_ln(["-y", "-i", inp, "-map", "0:v?", "-map", "0:a:0", "-c:v", "copy", "-af", af,
                       "-c:a", "aac", "-b:a", A["bitrate"], "-ar", "48000", "-movflags", "+faststart", out])
     if r.returncode:
@@ -229,7 +236,7 @@ def run(inp, out, A, cues=(), tl=None):
     check_preset(A)
     if cues:
         inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", tl)
-    mode = A.get("chain", "on")
+    passthrough = mode(A) == "off"
     ln = A["loudnorm"]
     # in chain "off" I and LRA are only loudnorm's measuring arguments: the result is never pulled toward them
     base = f"I={ln.get('I', -14)}:TP={ln['TP']}:LRA={ln.get('LRA', 11)}"
@@ -237,7 +244,7 @@ def run(inp, out, A, cues=(), tl=None):
     margin = float(A.get("tp_margin_db", 1.0))
     pre = nt = None
     for attempt in range(3):
-        if mode == "off":
+        if passthrough:
             encode_passthrough(inp, tmp, A, margin)
         else:
             pre, m = find_pre_limit(inp, A, base, margin)
@@ -246,22 +253,22 @@ def run(inp, out, A, cues=(), tl=None):
             if nt != "linear":
                 print("warning: loudnorm fell back to dynamic mode (loudness varies over the video); check the pre-limiter")
         k = measure(tmp, "anull", base)
-        target = "no loudness target" if mode == "off" else "target %s LUFS" % ln["I"]
+        target = "no loudness target" if passthrough else "target %s LUFS" % ln["I"]
         print("result: %.2f LUFS, peak %.2f dBTP (%s, peak <= %s)" % (k["input_i"], k["input_tp"], target, ln["TP"]))
         if k["input_tp"] > ln["TP"] and attempt < 2:
             margin += k["input_tp"] - ln["TP"] + STEP_DB
             print("peak above target after AAC: redoing with %.2f dB headroom" % margin); continue
         break
-    if mode == "off" and k["input_tp"] > ln["TP"]:
+    if passthrough and k["input_tp"] > ln["TP"]:
         sys.exit("off target: peak %.2f dBTP (max %s, chain off). File kept at %s for checking" % (k["input_tp"], ln["TP"], tmp))
-    if mode == "on" and (abs(k["input_i"] - ln["I"]) > TOL_I or k["input_tp"] > ln["TP"]):
+    if not passthrough and (abs(k["input_i"] - ln["I"]) > TOL_I or k["input_tp"] > ln["TP"]):
         sys.exit("off target: %.2f LUFS (target %s +-%s), peak %.2f dBTP (max %s). File kept at %s for checking"
                  % (k["input_i"], ln["I"], TOL_I, k["input_tp"], ln["TP"], tmp))
     os.replace(tmp, out)
-    print("ok (chain %s): %s, %.1f LUFS, peak %.1f dBTP%s" % (mode, out, k["input_i"], k["input_tp"],
+    print("ok (chain %s): %s, %.1f LUFS, peak %.1f dBTP%s" % (mode(A), out, k["input_i"], k["input_tp"],
                                                                "" if nt is None else ", normalization_type=" + nt))
     if cues and os.path.exists(inp): os.remove(inp)  # the intermediate file with the effects
-    return {"mode": mode, "I": k["input_i"], "TP": k["input_tp"], "normalization_type": nt, "pre_limit_db": pre,
+    return {"mode": mode(A), "I": k["input_i"], "TP": k["input_tp"], "normalization_type": nt, "pre_limit_db": pre,
             "margin_db": margin}
 
 

@@ -223,6 +223,14 @@ class Name(unittest.TestCase):
         _, _, _, cues, tl = self.main(["--name", "clip"])
         self.assertEqual((cues, tl.plan, tl.fps), ([{"t": 1.0, "sound": "click"}], [{"s": 0.0, "e": 9.0, "ev": []}], 30.0))
 
+    def test_a_video_preset_with_only_chain_off_keeps_the_base_peak_and_bitrate(self):
+        with open(os.path.join(self.dir, "preset.json"), "w") as f:
+            json.dump({"base": "presets/tiktok-vertical.json", "audio": {"chain": "off"}}, f)
+        audio = self.main(["--name", "clip"])[2]
+        self.assertEqual(pa.mode(audio), "off")
+        self.assertEqual((audio["loudnorm"]["TP"], audio["bitrate"]), (-1.5, "160k"))
+        pa.check_preset(audio)
+
     def test_no_sfx_skips_an_existing_sfx_json(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
         self.assertEqual(list(self.main(["--name", "clip", "--no-sfx"])[3]), [])
