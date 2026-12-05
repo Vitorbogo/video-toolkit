@@ -58,7 +58,7 @@
     "outline_color": "#141B28"
   },
   "audio": {
-    "_note": "Noise reduction OFF by default: afftdn can make a clean voice robotic. Only turn denoise on if background noise shows up, comparing before/after. Gentle 2:1 compressor. Voice EQ/exciter: none by default; the author's treatment is in profile/voice.md. pre_limiter 'auto': postaudio computes the limit that keeps loudnorm linear (the old 1.0 did nothing and loudnorm fell back to dynamic mode). tp_margin_db: peak headroom for AAC; the final limiter sits at TP - tp_margin_db and the result is measured.",
+    "_note": "Noise reduction OFF by default: afftdn can make a clean voice robotic. Only turn denoise on if background noise shows up, comparing before/after. Gentle 2:1 compressor. Voice EQ/exciter: none by default; the author's treatment is in profile/voice.md. pre_limiter 'auto': postaudio computes the limit that keeps loudnorm linear (the old 1.0 did nothing and loudnorm fell back to dynamic mode). tp_margin_db: peak headroom for AAC; the final limiter sits at TP - tp_margin_db and the result is measured. chain: 'on' (this chain) or 'off' (the voice as recorded: only the effects, the final limiter and the AAC encode; no loudness target).",
     "highpass_hz": 80,
     "denoise": {
       "enabled": false,

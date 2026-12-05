@@ -26,7 +26,7 @@
     "recommended_max": 5
   },
   "checklist": [
-    "Audio processed with postaudio.py (-14 LUFS), not the original",
+    "Audio from postaudio.py (its ok line), not the render's track mixed by hand",
     "Burned-in captions checked on a phone (the TikTok interface does not cover the text)",
     "Cover chosen as recommended above",
     "Listen to the splices with headphones before posting",
