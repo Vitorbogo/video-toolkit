@@ -34,6 +34,13 @@ class Real(unittest.TestCase):
                        check=True)
         self.assertEqual(ff.probe(rot)[:2], (240, 320))
 
+    def test_tags(self):
+        tagged = os.path.join(self.d, "tagged.mov")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", self.video, "-c", "copy", "-movflags", "use_metadata_tags",
+                        "-metadata", "com.apple.quicktime.model=iPhone 14 Pro Max", tagged], check=True)
+        self.assertEqual(ff.tags(tagged).get("com.apple.quicktime.model"), "iPhone 14 Pro Max")
+        self.assertNotIn("com.apple.quicktime.model", ff.tags(self.video))
+
     def test_probe_of_something_unreadable_is_an_ffmpeg_error(self):
         bad = os.path.join(self.d, "bad.mov")
         with open(bad, "w") as f: f.write("not a video")
