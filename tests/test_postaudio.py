@@ -121,6 +121,16 @@ class Passthrough(unittest.TestCase):
         with self.assertRaises(SystemExit) as c: pa.check_preset(dict(A, chain="raw"))
         self.assertIn("audio.chain", str(c.exception.code))
 
+    def test_off_names_the_chain_settings_it_ignores(self):
+        # a video preset {"chain": "off"} over tiktok-vertical inherits its chain settings; off uses none of them
+        B = preset.merge(preset.load("presets/tiktok-vertical.json")["audio"], {"chain": "off"})
+        self.assertEqual(pa.ignored_chain_keys(B), ["loudnorm.I", "loudnorm.LRA", "highpass_hz", "compressor", "pre_limiter"])
+        B = dict(B, eq=[["peak", 500, -3, 1.4]], exciter={"amount": 1}, denoise={"enabled": True})
+        self.assertEqual(pa.ignored_chain_keys(B), ["loudnorm.I", "loudnorm.LRA", "highpass_hz", "eq", "exciter",
+                                                    "denoise", "compressor", "pre_limiter"])
+        self.assertEqual(pa.ignored_chain_keys(self.OFF), [])
+        self.assertEqual(pa.ignored_chain_keys(A), [])  # chain on uses them all
+
 
 class Linear(unittest.TestCase):
     def test_excess(self):
@@ -222,6 +232,51 @@ class Integration(unittest.TestCase):
                     top = max(abs(v) for v in x)
                     flat = sum(1 for v in x if abs(v) >= 0.995 * top) / len(x)
                     self.assertLess(flat, 0.15)
+
+    def off(self, d, amp, preset_audio):
+        inp, out = os.path.join(d, "final.mov"), os.path.join(d, "final-%s.mp4" % amp)
+        subprocess.run([FF, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "aevalsrc=%s*sin(2*PI*220*t):s=48000:d=3" % amp,
+                        "-c:a", "pcm_s16le", inp], check=True, stdin=subprocess.DEVNULL)
+        before = pa.measure(inp, "anull", "I=-14:TP=-1.5:LRA=11")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf): r = pa.run(inp, out, preset_audio)
+        return before, r, [l for l in buf.getvalue().splitlines() if l.startswith("ok")][0], buf.getvalue()
+
+    def test_chain_off_reports_how_much_the_final_limiter_cut_off_a_hot_recording(self):
+        # a phone recording peaking near 0 dBFS (about -0.5 dBTP): the limit at -1.5 - 1.0 = -2.5 cuts about 2 dB
+        with tempfile.TemporaryDirectory() as d:
+            B = {"chain": "off", "loudnorm": {"TP": -1.5}, "bitrate": "160k"}
+            before, r, ok, out = self.off(d, 0.94, B)
+            limit = -1.5 - r["margin_db"]
+            self.assertAlmostEqual(r["limiter_in_tp"], before["input_tp"], delta=0.1)
+            self.assertAlmostEqual(r["limiter_limit"], limit)
+            self.assertAlmostEqual(r["limiter_cut_db"], before["input_tp"] - limit, delta=0.1)
+            self.assertIn("limiter -%.1f dB" % r["limiter_cut_db"], ok)
+            self.assertNotIn("ignoring", out)  # a preset with only off's keys: nothing to name
+
+    def test_chain_off_reports_an_idle_limiter_on_a_quiet_recording(self):
+        with tempfile.TemporaryDirectory() as d:
+            B = {"chain": "off", "loudnorm": {"TP": -1.5}, "bitrate": "160k"}
+            before, r, ok, _ = self.off(d, 0.1, B)
+            self.assertAlmostEqual(r["limiter_in_tp"], before["input_tp"], delta=0.1)
+            self.assertEqual(r["limiter_cut_db"], 0.0)
+            self.assertIn("limiter idle", ok)
+
+    def test_chain_off_over_the_base_preset_names_the_settings_it_ignores(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, _, _, out = self.off(d, 0.1, dict(A, chain="off"))
+            self.assertIn("chain off: ignoring loudnorm.I, loudnorm.LRA, highpass_hz, compressor, pre_limiter", out)
+
+    def test_chain_on_reports_the_final_limiter_too(self):
+        # chain on plans the loudnorm gain so the peak lands under TP - margin: the final limiter has little to do
+        with tempfile.TemporaryDirectory() as d:
+            _, r, ok, out = self.off(d, 0.94, A)
+            self.assertEqual(r["mode"], "on")
+            self.assertAlmostEqual(r["limiter_limit"], A["loudnorm"]["TP"] - r["margin_db"])
+            self.assertLess(r["limiter_in_tp"], 0.0)
+            self.assertGreaterEqual(r["limiter_cut_db"], 0.0); self.assertLess(r["limiter_cut_db"], 1.0)
+            self.assertRegex(ok, r"limiter (idle|-\d+\.\d dB)")
+            self.assertNotIn("ignoring", out)
 
 
 class Name(unittest.TestCase):
