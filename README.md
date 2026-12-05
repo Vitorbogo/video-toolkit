@@ -116,6 +116,8 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
+#    the ok line ends with what the final limiter did: "limiter idle" or "limiter -1.9 dB (true peak in ..., limit ...)";
+#    chain on names the pre-limiter before it ("pre-limiter -3.0 dB (peak in ..., limit ...)" or "pre-limiter off")
 python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it),
                                               # effects checked against plan.json and the render's duration first
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
