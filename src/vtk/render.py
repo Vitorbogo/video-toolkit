@@ -26,6 +26,10 @@ Resumes where it stopped: each clip has a cNN.json with the hash of everything t
 blocks, camera filter, --scale, --crf, recording file). If anything changed, the clip is redone. --budget limits the
 time per run (s). Clips of pieces no longer in the plan are deleted.
 
+Camera look: camera_filter in the preset, its "mode" by default (--camera-filter picks another key). Each look is an
+ffmpeg filter string or an object with a LUT, its mix, a white balance and vibrance (src/vtk/look.py); look.py
+--name <name> draws the same frames under every look, to pick one by looking.
+
 Zoom (optional): a plan.json piece with "z": 1.1 zooms only the camera window (slide and captions don't change).
 Without "z", or "z": 1, no zoom. Maximum 1.2 (skill rule).
 
@@ -55,7 +59,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import captions, ff, timeline, transitions
+from vtk import captions, ff, look, timeline, transitions
 from vtk import lang as lng
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
@@ -352,9 +356,12 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     cf_mode = camera_filter or P["camera_filter"]["mode"]
     if cf_mode not in P["camera_filter"]:
         raise RenderError(f"render: --camera-filter {cf_mode} does not exist in the preset (camera_filter).")
-    cf = P["camera_filter"][cf_mode]
-    cam_extra = ("," + cf) if cf else ""
     os.makedirs(out, exist_ok=True)
+    try:
+        cf = look.chain(P["camera_filter"][cf_mode], out, f"camera_filter {cf_mode}")
+    except look.LookError as e:
+        raise RenderError(f"render: {e}")
+    cam_extra = ("," + cf) if cf else ""
     pics = clips(tl, zooms)
     clean(out, len(pics))
     sound(out, plan, tl.frames, P, video)
@@ -410,7 +417,7 @@ def main(argv=None):
     ap.add_argument("--preview", action="store_true", help="light preview: --out .../render_prev --scale 0.5 --crf 30")
     ap.add_argument("--scale", type=float); ap.add_argument("--crf")
     ap.add_argument("--budget", type=float, default=math.inf)
-    ap.add_argument("--camera-filter", default=None, help="off|natural (default: the preset's)")
+    ap.add_argument("--camera-filter", default=None, help="a key of the preset's camera_filter: off|natural|warm|cool|... (default: its mode)")
     ap.add_argument("--panel", help="illustration video (skill illustrations), in final video time, in place of the slide")
     a = ap.parse_args(argv)
     look = PREVIEW_RENDER if a.preview else FINAL_RENDER
