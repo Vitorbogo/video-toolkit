@@ -6,7 +6,7 @@ import contextlib, copy, hashlib, io, os, shutil, subprocess, sys, tempfile, uni
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import preset, thumb, video
+from vtk import facestrip, preset, thumb, video
 
 P = preset.load("presets/thumbnail.json")
 F_T = os.path.join(thumb.ROOT, P["fonts"]["title"])
@@ -97,29 +97,8 @@ class Text(unittest.TestCase):
         self.assertEqual(thumb.fit("A IA inventa a conta", F_T, P["vertical_9x16"]["title"], 900)[0].size, 112)
 
 
-BASE = preset.load("presets/tiktok-vertical.json")
-SPLIT = preset.merge(BASE, {"layout": {"camera": {"y": 0, "h": 864}, "slide": {"x": 0, "y": 864, "w": 1080, "h": 1056}},
-                            "subtitles": {"margin_v": 1070}})  # full-width split, captions burned on the camera
 CAMERA = preset.load("presets/camera-vertical.json")
 THUMB = {k: v for k, v in P.items() if k != "face_region"}
-
-
-class Strip(unittest.TestCase):
-    """The face strip comes from the video's layout (layout.camera), above the captions when they sit on it."""
-
-    def test_screen_and_camera_is_the_camera_box(self):
-        self.assertEqual(thumb.strip(THUMB, BASE), {"x": 0, "y": 120, "w": 1080, "h": 607, "canvas": [1080, 1920]})
-
-    def test_split_layout_stops_above_the_captions_on_the_camera(self):
-        # captions: size 62 -> line 75, outline 5 -> strip (75*2 + 20 + 8) = 178 px tall, baseline at 1920-1070=850
-        self.assertEqual(thumb.strip(THUMB, SPLIT), {"x": 0, "y": 0, "w": 1080, "h": 672, "canvas": [1080, 1920]})
-
-    def test_camera_only_is_the_canvas_above_the_captions(self):
-        self.assertEqual(thumb.strip(THUMB, CAMERA), {"x": 0, "y": 0, "w": 1080, "h": 1602, "canvas": [1080, 1920]})
-
-    def test_an_explicit_face_region_in_the_thumbnail_preset_wins(self):
-        R = {"x": 0, "y": 380, "w": 1080, "h": 1000}
-        self.assertEqual(thumb.strip(dict(THUMB, face_region=R), CAMERA), dict(R, canvas=[1080, 1920]))
 
 
 class Framing(unittest.TestCase):
@@ -212,7 +191,7 @@ class Integration(unittest.TestCase):
             subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2",
                             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video], check=True)
             S = {"time_s": 1, "title": "O chat acha que você é homem?", "footer": "parte 1", "face_x": 0.5}
-            with quiet(): r = thumb.run(video, S, THUMB, os.path.join(d, "c"), region=thumb.strip(THUMB, CAMERA))
+            with quiet(): r = thumb.run(video, S, THUMB, os.path.join(d, "c"), region=facestrip.strip(THUMB, CAMERA))
             from PIL import Image
             with Image.open(r["cover_9x16_1080x1920.png"]) as im: self.assertEqual(im.size, (1080, 1920))
             with Image.open(r["cover_16x9_1280x720.png"]) as im: self.assertEqual(im.size, (1280, 720))

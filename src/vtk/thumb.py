@@ -20,7 +20,7 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     The times used go to covers/covers.json (publish.py reads the TikTok frame from there).
   - Keys starting with "_" are comments. Unknown key, wrong type or text that does not fit: error.
 Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): when they sit
-on the camera, strip() keeps the larger side of it, and face.py marks the faces that side cuts (EDGE).
+on the camera, facestrip.strip() keeps the larger side of it, and face.py marks the faces that side cuts (EDGE).
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
@@ -28,7 +28,7 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   python3 src/vtk/thumb.py --name <name> --only youtube
   python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
-  The face strip comes from the video's layout (strip()): videos/<name>/preset.json, or --layout <preset.json>.
+  The face strip comes from the video's layout (src/vtk/facestrip.py): videos/<name>/preset.json, or --layout.
   --face <face.json> (default: the one next to the spec) for the "auto" values.
 """
 import argparse, functools, glob, json, os, re, sys, unicodedata
@@ -37,7 +37,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import captions, ff, preset
+from vtk import facestrip, ff, preset
 from vtk import video as workspace
 
 TEXTS = ("title", "highlight", "kicker", "footer")
@@ -238,45 +238,9 @@ def inside(boxes, W, top, bot, fmt):
 
 # ---------- image ----------
 
-def layout_strip(P, layout=None, v=None):
-    """strip() for a CLI: the layout from --layout, else the --name folder's preset.json (Video.preset_path: the
-    base preset when it has none), else the base preset. Prints the strip and where it came from."""
-    path = layout or (v.preset_path() if v else workspace.BASE_PRESET)
-    R = strip(P, preset.load(path))
-    src = "face_region of the thumbnail preset" if P.get("face_region") else "layout.camera of %s" % os.path.relpath(path)
-    print("face strip: x %d y %d w %d h %d (%s)" % (R["x"], R["y"], R["w"], R["h"], src))
-    return R
-
-
-def strip(P, VP):
-    """The face strip in the final video, {x, y, w, h, canvas: [W, H]} in canvas pixels. P = the thumbnail preset,
-    VP = the video's preset (videos/<name>/preset.json). An explicit "face_region" in P wins (a per-video override);
-    otherwise it is the camera box of VP's layout (layout.camera: the canvas width, y to y + h). When the caption
-    strip (subtitles: margin_v and its height, captions.strip_height) overlaps it, as in a full-width split with
-    the captions on the camera or in a camera-only video, the face strip keeps the larger part above or below it:
-    a cover with a burned caption across the chin is no cover."""
-    cv = VP["canvas"]; canvas = [cv["w"], cv["h"]]
-    if P.get("face_region"):
-        return {**{k: P["face_region"][k] for k in "xywh"}, "canvas": canvas}
-    cam = VP["layout"]["camera"]; y0, y1 = cam["y"], cam["y"] + cam["h"]
-    sub = VP.get("subtitles")
-    if sub:
-        c1 = cv["h"] - int(round(sub["margin_v"] / 2)) * 2; c0 = c1 - captions.strip_height(sub)  # as render.py places it
-        if c0 < y1 and c1 > y0:  # the captions sit on the camera: keep the larger side
-            y0, y1 = (y0, c0) if c0 - y0 >= y1 - c1 else (c1, y1)
-    return {"x": 0, "y": y0, "w": cv["w"], "h": y1 - y0, "canvas": canvas}
-
-
-def crop_vf(R, flags=":flags=lanczos"):
-    """ffmpeg filter: the strip R out of a frame scaled to the canvas (a smaller preview, --scale 0.5, is upscaled
-    first: the strip is in canvas pixels)."""
-    W, H = R.get("canvas", (1080, 1920))
-    return "scale=%d:%d%s,crop=%d:%d:%d:%d" % (W, H, flags, R["w"], R["h"], R["x"], R["y"])
-
-
 def frame(video, t, R):
     try:
-        px = ff.grab(video, t, crop_vf(R), (R["w"], R["h"]))
+        px = ff.grab(video, t, facestrip.crop_vf(R), (R["w"], R["h"]))
     except ff.FFmpegError as e:
         sys.exit("could not extract the frame at t=%gs from %s: %s%s" % (
             t, video, e, " (time past the end of the video?)" if e.no_frame else ""))
@@ -408,10 +372,10 @@ def sheet(video, ts, P, out, region):
 
 def run(video, S, P, out, only=None, time=None, face_x=None, face=None, region=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
-    face: dict from face.json (needed if the spec uses "auto"). region: the face strip (strip(); default: the one of
-    the base layout, presets/tiktok-vertical.json)."""
+    face: dict from face.json (needed if the spec uses "auto"). region: the face strip (facestrip.strip(); default:
+    the base layout's)."""
     validate(S)
-    region = region or strip(P, preset.load(workspace.BASE_PRESET))
+    region = region or facestrip.strip(P)
     fmts = (only,) if only else FORMATS
     cover, frames, imgs, used = Cover(P), {}, [], {}
     for vi, v in enumerate(variants(S)):
@@ -465,7 +429,7 @@ def main(argv=None):
     except (OSError, ValueError) as e: sys.exit("spec: could not read %s: %s" % (a.spec, e))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
     P = preset.load(a.preset)
-    region = layout_strip(P, a.layout, v)
+    region = facestrip.for_cli(P, a.layout, v)
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
     validate(S)

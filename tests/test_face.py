@@ -101,12 +101,19 @@ class Edge(unittest.TestCase):
     P = lambda self, x, y: types.SimpleNamespace(x=x, y=y)
 
     def test_face_inside_the_strip(self):
-        self.assertEqual(face.at_edge([self.P(0.3, 0.2), self.P(0.6, 0.8)]), "")
+        self.assertEqual(face.at_edge([self.P(0.3, 0.2), self.P(0.6, 0.8)]), ())
 
     def test_names_the_sides_that_cut_the_face(self):
-        for pts, sides in (([(0.3, 0.2), (0.6, 0.995)], "bottom"), ([(0.003, 0.2), (0.6, 0.8)], "left"),
-                           ([(0.3, -0.02), (0.6, 0.8)], "top"), ([(0.3, 0.2), (1.01, 1.0)], "right bottom")):
+        for pts, sides in (([(0.3, 0.2), (0.6, 0.995)], ("bottom",)), ([(0.003, 0.2), (0.6, 0.8)], ("left",)),
+                           ([(0.3, -0.02), (0.6, 0.8)], ("top",)), ([(0.3, 0.2), (1.01, 1.0)], ("right", "bottom"))):
             with self.subTest(pts=pts): self.assertEqual(face.at_edge([self.P(*p) for p in pts]), sides)
+
+    def test_warning_counts_the_frames_and_names_the_captions_on_a_bottom_cut(self):
+        R = {"frames": 10, "no_face": 2, "edge_frames": 6, "edge_sides": ["bottom"]}
+        w = face.edge_warning(R)
+        self.assertIn("6 of 8 frames", w); self.assertIn("bottom", w); self.assertIn("captions sit on the face", w)
+        self.assertNotIn("captions", face.edge_warning(dict(R, edge_sides=["top", "left"])))
+        self.assertIsNone(face.edge_warning(dict(R, edge_frames=0, edge_sides=[])))
 
 
 class Cli(unittest.TestCase):
