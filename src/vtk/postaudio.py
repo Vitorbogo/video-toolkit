@@ -29,9 +29,15 @@ What the final limiter did, in both modes, ends the ok line: "limiter -1.9 dB (t
 or "limiter idle (...)". ebur128 measures the true peak of the stream entering the final limiter (192 kHz, before
 AAC) inside the encode pass itself, no extra pass; the dB figure is that peak minus the limit (TP - tp_margin_db of
 the last attempt): the gain reduction at the loudest peak, the most the limiter took off anywhere. In chain "off"
-that peak is the recording's own (with the effects); in chain "on" it is after the linear gain, which pass 1 plans
-under the limit, so "idle" is the usual reading there. The returned dict has it as limiter_in_tp, limiter_limit and
-limiter_cut_db (0 when idle).
+that peak is the recording's own (with the effects), and the final limiter is the only peak reduction. In chain "on"
+it is after the linear gain, which pass 1 plans under the limit (the pre-limiter already took the peaks down), so
+"idle" is the usual reading there and says nothing about how much was limited: chain "on" names the pre-limiter
+first, "pre-limiter -3.0 dB (peak in -0.5 dBTP, limit -3.5), limiter idle (...)". Its dB figure is the true peak
+going into it (pass 1's first measurement, which runs without it: no extra pass) minus its limit; "pre-limiter off"
+when linear gain needed none; "pre-limiter limit -6.0 (peak in not measured)" for a fixed pre_limiter, which is in
+pass 1 from the start. Compare on with off by the total: in "on" the peak reduction is pre-limiter + final limiter.
+The returned dict has them as limiter_in_tp, limiter_limit, limiter_cut_db (0 when idle), pre_limiter_in_tp and
+pre_limiter_cut_db (None in "off", or when not measured).
 
 Sound effects (optional): --sfx videos/<name>/sfx.json (taken by --name when it exists) mixes the effects from sfx/ (src/vtk/sfx.py, skill
 sound-effects) into an intermediate file before the chain, in both modes; the final loudness stays on target. They go
@@ -163,6 +169,16 @@ def limiter_report(tp_in, limit):
     return cut, "limiter %s (true peak in %.1f dBTP, limit %.1f)" % (what, tp_in, limit)
 
 
+def pre_limiter_report(pre, peak_in):
+    """What the pre-limiter did (chain "on"): (cut in dB, words for the ok line). pre = its limit in dBFS (None = not
+    in the chain); peak_in = the true peak going into it, from pass 1's first measurement when that one ran without
+    it (auto), else None (a fixed pre_limiter is there from the start: the cut is unknown and not claimed, None)."""
+    if pre is None: return 0.0, "pre-limiter off"
+    if peak_in is None: return None, "pre-limiter limit %.1f (peak in not measured)" % pre
+    cut = max(peak_in - pre, 0.0)
+    return cut, "pre-limiter -%.1f dB (peak in %.1f dBTP, limit %.1f)" % (cut, peak_in, pre)
+
+
 # Chain-only settings (the preset key, and what makes it act in chain "on"): chain "off" reads none of them.
 CHAIN_ONLY = (("loudnorm.I", lambda A: "I" in A.get("loudnorm", {})), ("loudnorm.LRA", lambda A: "LRA" in A.get("loudnorm", {})),
               ("highpass_hz", lambda A: "highpass_hz" in A), ("eq", lambda A: bool(A.get("eq"))),
@@ -208,16 +224,20 @@ def measure(inp, af, base):
 
 
 def find_pre_limit(inp, A, base, margin):
-    """Pass 1 (+ re-measurements): finds the pre-limit that keeps linear gain within TP - margin."""
+    """Pass 1 (+ re-measurements): finds the pre-limit that keeps linear gain within TP - margin.
+    -> (pre-limit dBFS or None, the last measurement, the true peak going into the pre-limiter or None): that peak is
+    the first measurement's when it ran without a pre-limiter (auto), free; a fixed pre_limiter leaves it unknown."""
     I, tp_plan = A["loudnorm"]["I"], A["loudnorm"]["TP"] - margin
     pl = A.get("pre_limiter", "auto")
     pre = db(pl) if isinstance(pl, (int, float)) and pl < 1 else None
-    for _ in range(6):
+    peak_in = None
+    for i in range(6):
         m = measure(inp, chain(A, pre), base)
+        if i == 0 and pre is None: peak_in = m["input_tp"]
         print("measured%s: %.2f LUFS, peak %.2f dBTP, LRA %.2f -> gain %+.2f dB, predicted peak %.2f (plan %.2f)" % (
             "" if pre is None else " (pre-limit %.2f dBFS)" % pre, m["input_i"], m["input_tp"], m["input_lra"],
             I - m["input_i"], m["input_tp"] + I - m["input_i"], tp_plan))
-        if excess(m, I, tp_plan) <= 0: return pre, m
+        if excess(m, I, tp_plan) <= 0: return pre, m, peak_in
         pre = next_pre_db(m, I, tp_plan, pre)
         if pre < LIMIT_MIN_DB:
             sys.exit("peaks too high to reach %s LUFS with peak %s: would need to limit to %.1f dBFS (minimum %.0f)"
@@ -297,12 +317,12 @@ def run(inp, out, A, cues=(), tl=None):
     base = f"I={ln.get('I', -14)}:TP={ln['TP']}:LRA={ln.get('LRA', 11)}"
     root, ext = os.path.splitext(out); tmp = root + ".tmp" + ext
     margin = float(A.get("tp_margin_db", 1.0))
-    pre = nt = None
+    pre = nt = peak_in = None
     for attempt in range(3):
         if passthrough:
             tp_in = encode_passthrough(inp, tmp, A, margin)
         else:
-            pre, m = find_pre_limit(inp, A, base, margin)
+            pre, m, peak_in = find_pre_limit(inp, A, base, margin)
             nt, tp_in = encode(inp, tmp, A, base, pre, m, margin)
             print("pass 2: normalization_type=%s" % nt)
             if nt != "linear":
@@ -322,11 +342,15 @@ def run(inp, out, A, cues=(), tl=None):
     os.replace(tmp, out)
     limit = ln["TP"] - margin
     cut, lim = limiter_report(tp_in, limit)
+    pre_cut = None
+    if not passthrough:  # chain on: the pre-limiter's share of the peak reduction comes first
+        pre_cut, pre_words = pre_limiter_report(pre, peak_in)
+        lim = pre_words + ", " + lim
     print("ok (chain %s): %s, %.1f LUFS, peak %.1f dBTP%s, %s" % (mode(A), out, k["input_i"], k["input_tp"],
                                                                    "" if nt is None else ", normalization_type=" + nt, lim))
     if cues and os.path.exists(inp): os.remove(inp)  # the intermediate file with the effects
     return {"mode": mode(A), "I": k["input_i"], "TP": k["input_tp"], "normalization_type": nt, "pre_limit_db": pre,
-            "margin_db": margin, "limiter_in_tp": tp_in, "limiter_limit": limit, "limiter_cut_db": cut}
+            "pre_limiter_in_tp": peak_in, "pre_limiter_cut_db": pre_cut, "margin_db": margin, "limiter_in_tp": tp_in, "limiter_limit": limit, "limiter_cut_db": cut}
 
 
 def plan_timeline(a, v, cues):
