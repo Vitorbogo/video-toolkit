@@ -6,7 +6,7 @@ import contextlib, copy, hashlib, io, os, shutil, subprocess, sys, tempfile, uni
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from vtk import preset, thumb, video
+from vtk import facestrip, preset, thumb, video
 
 P = preset.load("presets/thumbnail.json")
 F_T = os.path.join(thumb.ROOT, P["fonts"]["title"])
@@ -97,6 +97,20 @@ class Text(unittest.TestCase):
         self.assertEqual(thumb.fit("A IA inventa a conta", F_T, P["vertical_9x16"]["title"], 900)[0].size, 112)
 
 
+CAMERA = preset.load("presets/camera-vertical.json")
+THUMB = {k: v for k, v in P.items() if k != "face_region"}
+
+
+class Framing(unittest.TestCase):
+    """A strip taller than the cover's face box is cut to a band around the face (face_y), clamped to the strip."""
+
+    def test_band_centres_on_the_face_and_stays_inside(self):
+        self.assertEqual(thumb.band(1602, 700, 0.5), 451)   # centred
+        self.assertEqual(thumb.band(1602, 700, 0.05), 0)    # face near the top: band starts at the top
+        self.assertEqual(thumb.band(1602, 700, 0.99), 902)  # near the bottom: band ends at the bottom
+        self.assertEqual(thumb.band(600, 700, 0.3), 0)      # band taller than the strip: the whole strip
+
+
 class Validation(unittest.TestCase):
     def error(self, S):
         with self.assertRaises(SystemExit) as c: thumb.validate(S)
@@ -170,6 +184,33 @@ class Integration(unittest.TestCase):
             with quiet(): r3 = thumb.run(video, SPEC, P, out1, only="youtube")
             self.assertEqual(sorted(r3), sorted(n for n in names if "16x9" in n))
             self.assertEqual(sorted(os.listdir(out1)), sorted(names + ["other.png", "covers.json"]))
+
+    def test_camera_only_tall_strip_still_fits_and_frames_the_face(self):
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "v.mp4")
+            subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video], check=True)
+            S = {"time_s": 1, "title": "O chat acha que você é homem?", "footer": "parte 1", "face_x": 0.5}
+            with quiet(): r = thumb.run(video, S, THUMB, os.path.join(d, "c"), region=facestrip.strip(THUMB, CAMERA))
+            from PIL import Image
+            with Image.open(r["cover_9x16_1080x1920.png"]) as im: self.assertEqual(im.size, (1080, 1920))
+            with Image.open(r["cover_16x9_1280x720.png"]) as im: self.assertEqual(im.size, (1280, 720))
+
+    def test_name_takes_the_strip_from_the_videos_own_layout(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            os.mkdir(os.path.join(d, "clip"))
+            subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2", "-c:v", "libx264",
+                            "-preset", "ultrafast", "-pix_fmt", "yuv420p", os.path.join(d, "clip", "final.mp4")], check=True)
+            with open(os.path.join(d, "clip", "thumb.json"), "w") as f: f.write('{"time_s": 1, "title": "t"}')
+            with open(os.path.join(d, "clip", "preset.json"), "w") as f:
+                f.write('{"base": "presets/tiktok-vertical.json", "subtitles": {"margin_v": 1070},'
+                        ' "layout": {"camera": {"y": 0, "h": 864}, "slide": {"x": 0, "y": 864, "w": 1080, "h": 1056}}}')
+            from PIL import Image
+            with quiet() as out: p = thumb.main(["--name", "clip", "--sheet", "1"])
+            with Image.open(p) as im: self.assertEqual(im.height, 224 + 6)  # 1080x672 strip at 360 wide
+            self.assertIn("preset.json", out.getvalue())  # says where the strip came from
+            with quiet(): p = thumb.main(["--name", "clip", "--sheet", "1", "--layout", "presets/tiktok-vertical.json"])
+            with Image.open(p) as im: self.assertEqual(im.height, 202 + 6)  # 1080x607
 
     def test_time_past_the_end(self):
         with tempfile.TemporaryDirectory() as d:
