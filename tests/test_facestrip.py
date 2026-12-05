@@ -139,3 +139,14 @@ class VideoRegion(unittest.TestCase):
             self.write({"title": "t"})
             self.assertEqual(facestrip.for_cli(THUMB, None, self.v, self.v.path("final.mp4"), self.thumb)["h"], 607)
         self.assertIn("layout.camera", out.getvalue())
+
+
+class NarrowCamera(unittest.TestCase):
+    def test_a_layout_with_a_camera_narrower_than_the_canvas_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "preset.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"base": "presets/tiktok-vertical.json", "layout": {"camera": {"x": 0, "w": 540}}}, f)
+            with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
+                facestrip.for_cli(THUMB, p)
+            self.assertIn("layout.camera.x", str(e.exception.code))
