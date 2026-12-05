@@ -21,7 +21,9 @@ Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
     the first test 4 of 6 joins had the mouth opening in the silence before speaking. For the L-cut that opening
     sits right before B's start, where its footage must end, so a mouth that opens there refuses the join. A frame
     where no face is found (turned away, in profile) is not measured, so it counts as an open mouth: the borrowed
-    camera footage ends before it (teste2: two J-cut candidates over profile footage passed unchecked);
+    camera footage ends before it (teste2: two J-cut candidates over profile footage passed unchecked). Nor is a
+    face turned TURNED or more to the side: the score reads it closed while it opens (#15, teste2 1:16: the mouth
+    opened to breathe at 20 degrees of yaw and scored under 0.07, while frontal faces score 0.2-0.5 open);
   - length is measured as V = voice over the other piece's picture, from the voice (J-cut: from B's first word
     onset; L-cut: to A's last word end), not from the cut: the engine already keeps a beat of silence there. When
     the footage is too short, V shrinks; under MIN_V the join is skipped (no frozen frame);
@@ -32,7 +34,8 @@ Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
     and only if the footage covers it, else SHORT_V.
 
   - at most one J/L-cut every MIN_SPACING s of final video: more and the device shows. Candidates keep that
-    spacing; of split edits asked for closer together the later one in the video is skipped, J-cut or L-cut
+    spacing, the join with the most silent closed-mouth footage first (the safest; #15: listing the earliest first
+    dropped grilling's best join for a 0.27 s one 8 s before it); of split edits asked for closer together the later one in the video is skipped, J-cut or L-cut
     (skip_too_close()), the reason in edit-plan.md;
   - one transition per join (the check lives in transitions.py): a J/L-cut on a join that already has one (a zoom
     change) is skipped, and the join is no candidate. The zoom wins: it (edit.json "zoom" or --zoom) frames the
@@ -65,6 +68,8 @@ MIN_PICTURE = 1.5   # own picture left to the piece the split edit shortens
 SPEECH_MARGIN = 0.05  # borrowed footage ends this long before B's first word
 MOUTH_OPEN = 0.1    # face.py's raw "mouth" score above this = mouth moving (closed ~0-0.04, speech 0.1-0.7)
 MOUTH_FPS = 15
+TURNED = 15.0       # degrees of yaw: the mouth score is not trusted. Stricter than tails.TURNED (25): an unmeasured
+                    # frame refuses a J/L-cut (the hard cut stays), while in tails it only leaves the cut as it was
 MIN_SPACING = 10.0  # final-video seconds between two J/L-cuts (the issue's "at most one every ~10-15 s")
 JOIN_WITHIN = 2.0   # an edit.json "jcut"/"lcut" time must be this close to a join
 # removal reasons whose footage can be borrowed: a trim's footage is measured by the mouth check when the camera
@@ -72,6 +77,8 @@ JOIN_WITHIN = 2.0   # an edit.json "jcut"/"lcut" time must be this close to a jo
 SILENT = {"silence", "trim"}
 NO_MOUTH = "mouth not measured (MediaPipe or the face model missing)"
 NO_FACE = "face not found"
+FACE_TURNED = "face turned"
+UNMEASURED = (NO_FACE, FACE_TURNED)
 
 
 def parse(item):
@@ -182,8 +189,8 @@ def check_l(plan, n, removed, fps, area="both", mouth=None, kept=()):
         if mouth is None: return None, NO_MOUTH
         m, what = measure(mouth, A["e"], B["s"], last=True)
         if m is not None and m > start:
-            start, why = m, (f"mouth closed only {max(0.0, B['s'] - m):.2f} s before the cut" if what != NO_FACE
-                             else f"{NO_FACE} until {max(0.0, B['s'] - m):.2f} s before the cut")
+            start, why = m, (f"mouth closed only {max(0.0, B['s'] - m):.2f} s before the cut" if what not in UNMEASURED
+                             else f"{what} until {max(0.0, B['s'] - m):.2f} s before the cut")
     own = A["e"] - A["s"] - max(0.0, transitions.lead(A))  # A's own picture, after its own J-cut if any
     lead, keep = snap(B["s"] - start, fps, math.floor), snap(own - MIN_PICTURE, fps, math.floor)
     if keep < lead: lead, why = keep, f"the piece before keeps {MIN_PICTURE:g} s of its own picture"
@@ -202,13 +209,13 @@ def measure(mouth, t0, t1, last=False):
 
 
 def scan(states, t0, t1, last=False, fps=MOUTH_FPS):
-    """Per-frame mouth states from t0 (True open, False closed, None no face found) -> mouth_meter's answer: the
-    first frame not seen closed (its time) or, last=True, the last one (the end of that frame), with why; None if
-    every frame shows a closed mouth. No face is not a closed mouth: it is not measured."""
+    """Per-frame mouth states from t0 (True open, False closed, None no face found, FACE_TURNED) -> mouth_meter's
+    answer: the first frame not seen closed (its time) or, last=True, the last one (the end of that frame), with why;
+    None if every frame shows a closed mouth. No face, or a turned one, is not a closed mouth: it is not measured."""
     bad = [i for i, x in enumerate(states) if x is not False]
     if not bad: return None
     i = bad[-1] if last else bad[0]
-    why = NO_FACE if states[i] is None else "mouth opens"
+    why = NO_FACE if states[i] is None else FACE_TURNED if states[i] == FACE_TURNED else "mouth opens"
     return (min(t1, t0 + (i + 1) / fps) if last else t0 + i / fps), why
 
 
@@ -347,7 +354,8 @@ def same_join(plan, jitems, litems, warnings):
 def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), kind=JCUT, slide=True):
     """Joins that could take a J-cut (or, kind=LCUT, an L-cut), for edit-plan.md: [(n, recording time, V, area, why)]
     with the length and area choose() would pick, capped by the footage, at least MIN_SPACING s (final video) from
-    any J/L-cut or other candidate. slide=False (camera only): the area is "camera", as apply()'s."""
+    any J/L-cut or other candidate: of candidates too close together, the one whose footage allows the longest V
+    stays (the safest), the earlier one on a tie. slide=False (camera only): the area is "camera", as apply()'s."""
     pointing = pointing if kind.pointing and slide else ()
     out = []
     tl = timeline.Timeline(plan, fps)
@@ -362,9 +370,12 @@ def candidates(plan, removed, fps, mouth=None, kept=(), scenes=(), pointing=(), 
         vmax, limit = kind.check(plan, n, removed, fps, area, mouth, kept)
         if vmax is None: continue
         v, why = fallback(v, vmax, limit, why)
-        out.append((n, plan[n]["e"], round(min(v, vmax), 3), area, why))
-        taken.append(at[n])
-    return out
+        out.append((vmax, n, (n, plan[n]["e"], round(min(v, vmax), 3), area, why)))
+    picked = []
+    for _, n, c in sorted(out, key=lambda x: (-x[0], x[1])):  # the most footage first; a tie: the earlier
+        if any(too_close(at[n], x) for x in taken): continue
+        picked.append(c); taken.append(at[n])
+    return sorted(picked)
 
 
 def face_tools(warnings, who, consequence):
@@ -416,18 +427,19 @@ def face_reader(video, crop, tools, pose=False):
 def mouth_meter(video, crop, warnings=None):
     """-> mouth(t0, t1, last=False): (recording time, why) the mouth first opens (face.py's raw "mouth" > MOUTH_OPEN)
     in the camera crop between t0 and t1 or, with last=True, the time it was last seen open up to (the end of that
-    frame); None if it stays closed. A frame with no face found counts as open, why = NO_FACE (scan()). Returns None
-    (not measurable) without MediaPipe or the model."""
+    frame); None if it stays closed. A frame with no face found, or turned TURNED or more, counts as open, why =
+    NO_FACE or FACE_TURNED (scan()). Returns None (not measurable) without MediaPipe or the model."""
     tools = face_tools(warnings, "J/L-cut", "the mouth can't be checked (camera J/L-cuts refused)")
     if tools is None: return None
     face = tools[4]
-    read = face_reader(video, crop, tools)
+    read = face_reader(video, crop, tools, pose=True)
 
     def mouth(t0, t1, last=False):
         if t1 - t0 < 1.0 / MOUTH_FPS: return None
         states = []
         for _, r in read(t0, t1):
             if not r.face_landmarks: states.append(None)  # turned away: not measured
+            elif abs(face.pose(r.facial_transformation_matrixes[0])[0]) >= TURNED: states.append(FACE_TURNED)
             else:
                 bs = {c.category_name: c.score for c in r.face_blendshapes[0]}
                 states.append(face.penalties(bs)["mouth"] > MOUTH_OPEN)
