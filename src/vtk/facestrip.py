@@ -53,8 +53,9 @@ def caption_band(sub, H):
 
 def strip(P, VP=None, captions=True, region=None, where="thumb.json"):
     """The face strip. region (the video's thumb.json "face_region", from `where`) wins, then P's "face_region";
-    either is checked against the canvas, refused on the burned captions (captions True), and used as-is. Otherwise the camera box of VP's layout (layout.camera: the
-    canvas width, y to y + h), minus the caption strip when it overlaps (subtitles: margin_v, rounded as render.py
+    either is checked against the canvas, refused on the burned captions (captions True), and used as-is. Otherwise
+    the camera box of VP's layout (layout.camera: the canvas width, as render.py draws it, since preset.load refuses
+    an x or w; y to y + h), minus the caption strip when it overlaps (subtitles: margin_v, rounded as render.py
     places it, and captions.strip_height). captions False: the video has none (clean.mp4), the whole camera box.
     VP None: the base preset."""
     VP = VP or preset.load(workspace.BASE_PRESET)

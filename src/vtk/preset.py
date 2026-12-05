@@ -12,6 +12,9 @@ Two layouts. Screen + camera (presets/tiktok-vertical.json): the camera window o
 the middle. Camera only (presets/camera-vertical.json): "layout": {"slide": null}, no slide panel, and the camera
 fills its box (the whole canvas); source.slide_crop is then not read. has_slide(P) tells them apart. The starting
 preset of a video, picked from the recording's format: src/vtk/layout.py.
+Craft rule (a limit of render.py): the camera spans the whole canvas width, so layout.camera has only y and h. load()
+refuses a preset with layout.camera.x or w: render.py would ignore them, and the face strip (facestrip.py) would then
+hold whatever sits beside a narrower camera.
 """
 import json, os
 
@@ -42,7 +45,22 @@ def has_slide(P):
     return P.get("layout", {}).get("slide") is not None
 
 
+CAMERA_WIDTH_KEYS = ("x", "w")  # render.py draws the camera from x 0 across the canvas width: never read
+
+
+def check(P, path):
+    """SystemExit when the merged preset P (from path) sets what render.py can't draw: layout.camera.x or w."""
+    cam = (P.get("layout") or {}).get("camera") or {}
+    keys = [k for k in CAMERA_WIDTH_KEYS if k in cam]
+    if keys:
+        raise SystemExit("preset %s: %s: render.py draws the camera across the whole canvas width (layout.camera has "
+                         "only y and h), so a camera narrower than the canvas is not supported: remove %s"
+                         % (path, ", ".join("layout.camera.%s" % k for k in keys), " and ".join(keys)))
+    return P
+
+
 def load(path, _seen=None):
+    """The preset at path, merged onto its "base" chain, checked (check) once merged."""
     path = resolve(path)
     seen = _seen or set()
     if path in seen:
@@ -51,4 +69,5 @@ def load(path, _seen=None):
     with open(path, encoding="utf-8") as f:
         P = json.load(f)
     base = P.pop("base", None)
-    return merge(load(base, seen), P) if base else P
+    P = merge(load(base, seen), P) if base else P
+    return P if _seen else check(P, path)

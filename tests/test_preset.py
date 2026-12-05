@@ -27,6 +27,21 @@ class Load(unittest.TestCase):
         P = preset.load("presets/tiktok-vertical.json")
         self.assertIn("subtitles", P)
 
+    def test_camera_narrower_than_the_canvas_is_refused(self):
+        # render.py draws the camera across the whole canvas width; an x/w on layout.camera would be ignored by it
+        # and by the face strip (facestrip.py), which would then hold the panel beside it
+        for key, val in (("x", 540), ("w", 540), ("w", 1080)):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as d:
+                v = self.write(d, "v.json", {"base": "presets/tiktok-vertical.json",
+                                             "layout": {"camera": {key: val}}})
+                with self.assertRaises(SystemExit) as e:
+                    preset.load(v)
+                self.assertIn("layout.camera.%s" % key, str(e.exception.code)); self.assertIn(v, str(e.exception.code))
+
+    def test_the_repo_layouts_load(self):
+        for name in ("tiktok-vertical", "camera-vertical"):
+            self.assertIn("camera", preset.load("presets/%s.json" % name)["layout"])
+
     def test_circular_base_fails(self):
         with tempfile.TemporaryDirectory() as d:
             a, b = os.path.join(d, "a.json"), os.path.join(d, "b.json")
