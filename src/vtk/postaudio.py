@@ -7,6 +7,12 @@ it made the voice robotic with the microphone used) -> gentle compressor -> pre-
 (pass 1) and applied LINEAR (pass 2: fixed gain, no pumping) -> final limiter.
 The video is copied without re-encoding; audio comes out as AAC 48 kHz. Accepts render.py's final.mov (h264 + PCM).
 
+Passthrough ("chain": "off" in the preset's audio; default "on", the chain above): the voice as recorded, for a
+recording whose own audio the author keeps (a phone's). No filter, no compressor, no loudnorm: only the effects mix,
+the final peak limiter (TP - tp_margin_db, same check and retries as below), the AAC encode and the measurement.
+There is no loudness target in that mode, so it needs only loudnorm.TP and bitrate; the ok line gives the mode and
+the measured loudness, which is whatever the recording had.
+
 Pre-limiter: loudnorm only applies linear gain if measured peak + gain <= target peak. Real speech has short peaks
 (plosives) far above the average level; without a pre-limiter loudnorm silently falls back to dynamic mode. With
 "pre_limiter": "auto" pass 1 computes the limit that makes linear possible (with headroom) and measures again.
@@ -61,6 +67,14 @@ def parse_loudnorm(stderr):
 
 
 def check_preset(A):
+    mode = A.get("chain", "on")
+    if mode not in ("on", "off"): sys.exit("preset: audio.chain must be \"on\" or \"off\" (got %r)" % (mode,))
+    if mode == "off":
+        if "bitrate" not in A: sys.exit("preset: missing audio.bitrate")
+        if "TP" not in A.get("loudnorm", {}): sys.exit("preset: missing audio.loudnorm.TP (the final peak)")
+        tm = A.get("tp_margin_db", 1.0)
+        if not isinstance(tm, (int, float)) or tm < 0: sys.exit("preset: audio.tp_margin_db must be a number >= 0 (got %r)" % (tm,))
+        return
     for k in ("highpass_hz", "compressor", "loudnorm", "bitrate"):
         if k not in A: sys.exit("preset: missing audio.%s" % k)
     for k in ("I", "TP", "LRA"):
@@ -171,6 +185,17 @@ def encode(inp, out, A, base, pre, m, margin):
     return j["normalization_type"]
 
 
+def encode_passthrough(inp, out, A, margin):
+    """chain "off": the audio as it is, only the final limiter (at 192 kHz, like the chain, to see the true peak)
+    -> AAC."""
+    final = lin(A["loudnorm"]["TP"] - margin)
+    af = f"aresample=192000,alimiter=limit={final:.6f}:level=0:latency=1,aresample=48000"
+    r, _ = ffmpeg_ln(["-y", "-i", inp, "-map", "0:v?", "-map", "0:a:0", "-c:v", "copy", "-af", af,
+                      "-c:a", "aac", "-b:a", A["bitrate"], "-ar", "48000", "-movflags", "+faststart", out])
+    if r.returncode:
+        print(r.stderr[-800:]); sys.exit("ffmpeg failed encoding the audio (chain off)")
+
+
 def check_duration(inp, tl):
     """Exits when inp's duration differs from the plan's by more than one frame: a render made from another plan,
     where the effect times (final time of plan.json) would land in the wrong place."""
@@ -204,27 +229,40 @@ def run(inp, out, A, cues=(), tl=None):
     check_preset(A)
     if cues:
         inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", tl)
-    ln = A["loudnorm"]; base = f"I={ln['I']}:TP={ln['TP']}:LRA={ln['LRA']}"
+    mode = A.get("chain", "on")
+    ln = A["loudnorm"]
+    # in chain "off" I and LRA are only loudnorm's measuring arguments: the result is never pulled toward them
+    base = f"I={ln.get('I', -14)}:TP={ln['TP']}:LRA={ln.get('LRA', 11)}"
     root, ext = os.path.splitext(out); tmp = root + ".tmp" + ext
     margin = float(A.get("tp_margin_db", 1.0))
+    pre = nt = None
     for attempt in range(3):
-        pre, m = find_pre_limit(inp, A, base, margin)
-        nt = encode(inp, tmp, A, base, pre, m, margin)
-        print("pass 2: normalization_type=%s" % nt)
-        if nt != "linear":
-            print("warning: loudnorm fell back to dynamic mode (loudness varies over the video); check the pre-limiter")
+        if mode == "off":
+            encode_passthrough(inp, tmp, A, margin)
+        else:
+            pre, m = find_pre_limit(inp, A, base, margin)
+            nt = encode(inp, tmp, A, base, pre, m, margin)
+            print("pass 2: normalization_type=%s" % nt)
+            if nt != "linear":
+                print("warning: loudnorm fell back to dynamic mode (loudness varies over the video); check the pre-limiter")
         k = measure(tmp, "anull", base)
-        print("result: %.2f LUFS, peak %.2f dBTP (target %s LUFS, peak <= %s)" % (k["input_i"], k["input_tp"], ln["I"], ln["TP"]))
+        target = "no loudness target" if mode == "off" else "target %s LUFS" % ln["I"]
+        print("result: %.2f LUFS, peak %.2f dBTP (%s, peak <= %s)" % (k["input_i"], k["input_tp"], target, ln["TP"]))
         if k["input_tp"] > ln["TP"] and attempt < 2:
             margin += k["input_tp"] - ln["TP"] + STEP_DB
             print("peak above target after AAC: redoing with %.2f dB headroom" % margin); continue
         break
-    if abs(k["input_i"] - ln["I"]) > TOL_I or k["input_tp"] > ln["TP"]:
+    if mode == "off" and k["input_tp"] > ln["TP"]:
+        sys.exit("off target: peak %.2f dBTP (max %s, chain off). File kept at %s for checking" % (k["input_tp"], ln["TP"], tmp))
+    if mode == "on" and (abs(k["input_i"] - ln["I"]) > TOL_I or k["input_tp"] > ln["TP"]):
         sys.exit("off target: %.2f LUFS (target %s +-%s), peak %.2f dBTP (max %s). File kept at %s for checking"
                  % (k["input_i"], ln["I"], TOL_I, k["input_tp"], ln["TP"], tmp))
-    os.replace(tmp, out); print("ok:", out)
+    os.replace(tmp, out)
+    print("ok (chain %s): %s, %.1f LUFS, peak %.1f dBTP%s" % (mode, out, k["input_i"], k["input_tp"],
+                                                               "" if nt is None else ", normalization_type=" + nt))
     if cues and os.path.exists(inp): os.remove(inp)  # the intermediate file with the effects
-    return {"I": k["input_i"], "TP": k["input_tp"], "normalization_type": nt, "pre_limit_db": pre, "margin_db": margin}
+    return {"mode": mode, "I": k["input_i"], "TP": k["input_tp"], "normalization_type": nt, "pre_limit_db": pre,
+            "margin_db": margin}
 
 
 def plan_timeline(a, v, cues):
