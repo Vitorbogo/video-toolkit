@@ -75,6 +75,10 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             L-cut is refused), the piece before keeps 1.5 s of its own picture, one transition per join
                             (a join asked for both a J-cut and an L-cut takes neither: keep one). Candidates in
                             edit-plan.md as for "jcut".
+  "max_duration": 45        the author's max length of a video, in seconds (a preference: the skill copies it from
+                            profile/brand.md, cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
+                            the neutral target). A final video longer than it is a warning in edit-plan.md naming
+                            the target and its source; what to cut is the author's call at review
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -124,12 +128,13 @@ MAX_ZOOM = 1.2
 # FIRST_WORD_MAX s (silence, a breath, a long intro) is a warning; the line shows the captions of OPENING_WORDS s
 FIRST_WORD_MAX = 0.5
 OPENING_WORDS = 2.0
+DEFAULT_MAX_DURATION = 60  # edit.json "max_duration" left out: the neutral target, not one author's (issue #92)
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
 # edit.json's top-level keys (CODING_STANDARDS rule 3): each one is named in this docstring and in the edit-video
 # skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
-             *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
+             "max_duration", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 
 
 def inside(w, a, b):
@@ -412,10 +417,12 @@ def opening(plan, fps):
     return first, " ".join(texts)
 
 
-def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps):
+def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
+           max_duration=None):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
-    sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py)."""
+    sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
+    max_duration = edit.json's "max_duration" (None: DEFAULT_MAX_DURATION)."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -431,6 +438,11 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     if op and op[0] > FIRST_WORD_MAX:
         av.append(f"first word at {op[0]:.1f} s: above {FIRST_WORD_MAX:g} s the feed plays a silent opening and the "
                   "viewer swipes away (start the first piece later, or a shorter \"intro\")")
+    target, source = ((max_duration, "\"max_duration\" in edit.json") if max_duration is not None
+                      else (DEFAULT_MAX_DURATION, "default; the author's goes in \"max_duration\""))
+    if dur > target:
+        av.append(f"{dur:.0f} s long: above the {target:g} s target ({source}); propose ranges to cut, with the reason, "
+                  "for the author to decide")
     if wpm > 190: av.append(f"pace of {wpm:.0f} words per minute: above 190 feels rushed")
     if (total - dur) / total > 0.45: av.append(f"{(total - dur) / total * 100:.0f}% removed: above 45% is usually a wrong cut")
     if av: o += ["## Warnings\n"] + [f"- {a}" for a in av] + [""]
@@ -506,6 +518,10 @@ def main():
     if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))
     words = transcript["words"]
     lang, why = resolve_lang(edit, transcript)
+    max_duration = edit.get("max_duration")
+    if max_duration is not None and (isinstance(max_duration, bool) or not isinstance(max_duration, (int, float))
+                                     or max_duration <= 0):
+        sys.exit(f"ERROR: \"max_duration\" in edit.json must be a number of seconds above 0, not {max_duration!r}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: total = ff.probe(a.video).duration
@@ -529,7 +545,8 @@ def main():
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
-    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps)
+    md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
+                max_duration=max_duration)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

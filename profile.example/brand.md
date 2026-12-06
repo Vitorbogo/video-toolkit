@@ -20,7 +20,8 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
      screen+camera videos whether the camera, the slide or both move. Whether to hold pauses on purpose (silence as
      content: a beat after a question or before a reveal, edit.json "pause"), and how often; left out = none. The
      pace, if not the default: a tighter or looser cut (edit.json "style" "tight" / "podcast", or "pauses"
-     {"max": s}); left out = the default style. -->
+     {"max": s}); left out = the default style. The max length of a video in seconds (the skill writes it into
+     edit.json "max_duration"; cuts.py warns above it); left out = 60 s. -->
 
 ## Sound effects
 

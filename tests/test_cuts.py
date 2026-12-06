@@ -401,6 +401,29 @@ class Opening(unittest.TestCase):
         self.assertIsNone(cuts.opening([{"s": 0.0, "e": 2.0, "ev": []}], 30))
 
 
+class MaxDuration(unittest.TestCase):
+    """edit-plan.md warns when the final video runs past the author's max duration (issue #92): edit.json's
+    "max_duration" (the skill writes it from profile/), else the neutral 60 s; the warning names the source."""
+
+    def md(self, seconds, max_duration=None):
+        plan = [{"s": 0.0, "e": seconds, "ev": [[0.1, 1.0, "Oi."]], "wt": [[0.1]]}]
+        return cuts.report(plan, [], [], seconds, fps=30, max_duration=max_duration)
+
+    def test_without_the_key_the_default_is_60_s(self):
+        md = self.md(61.0)
+        self.assertIn("61 s long: above the 60 s target (default", md.split("## Warnings")[1])
+        self.assertNotIn("## Warnings", self.md(59.0))
+
+    def test_the_edit_json_value_wins(self):
+        md = self.md(50.0, max_duration=45)
+        self.assertIn("50 s long: above the 45 s target (\"max_duration\" in edit.json", md.split("## Warnings")[1])
+        self.assertNotIn("## Warnings", self.md(61.0, max_duration=90))
+
+    def test_exactly_at_the_limit_is_no_warning(self):
+        self.assertNotIn("## Warnings", self.md(60.0))
+        self.assertNotIn("## Warnings", self.md(45.0, max_duration=45))
+
+
 class English(unittest.TestCase):
     def test_um_is_a_filler_in_english_and_an_article_in_portuguese(self):
         en = words([("I", 0.0, 0.2), ("have", 0.3, 0.6), ("a", 0.7, 0.8), ("contract.", 0.9, 1.4),
