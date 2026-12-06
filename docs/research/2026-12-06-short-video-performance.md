@@ -120,14 +120,12 @@ of taste (which cover format, how many hashtags) is a **preference** and goes in
 author (the Instagram 3:4 safe band, the >60 hashtag limit, reading hashtags lowercase) is a **craft rule** and
 goes in the skill's gotchas or `presets/publish.json` (see `GLOSSARY.md`).
 
-The follow-up work is tracked in GitHub issues opened alongside this doc. Look for the issues titled after these
-topics (search the open issues for them):
+The follow-up work is tracked in these issues:
 
-- Covers: a safe band for Instagram's 3:4 grid crop, and a consistent cover frame across a channel.
-- Hooks: checking the first word's time and the first second's wording at cut review.
-- Length: flagging a tip that arrives after ~15 s and an ending that is not the strongest line.
-- Titles and hashtags: the lowercase hashtag read, the 3-4 tag structure, and the title patterns in `publish-video`.
-- Distribution: the related video link, playlist and pinned question in `publish.md`.
-- Learning loop: comparing videos at the same age, one change at a time.
-
-If an issue's title differs from these, the issue wins: update this list.
+- #90 Hook overlay: optional on-screen text over the first ~1.5 s.
+- #91 Opening check at Review 1: time to the first word and the first words.
+- #92 Duration warning from the author profile (default 60 s), and how to propose cuts.
+- #93 Title patterns, title checked against the recording, hashtags read in lowercase, never-use list.
+- #94 A Series section in `publish.md` (cadence, part 1 stands alone, related video, playlist, pinned comment).
+- #95 Performance log at 48 h and 7 days, compared across videos.
+- #96 Named cover layouts and a reaction mode in `face.py`.
