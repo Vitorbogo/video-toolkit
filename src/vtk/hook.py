@@ -6,7 +6,8 @@ swiping. edit.json's "hook" puts a short sentence on screen there, the way a cov
     "hook": {"text": "Nobody tells you this", "style": "boxed", "until": 1.5}
 
 - text: the author's own words (their first sentence, or a few words of it), in the spoken language. Never invented.
-- style: "boxed" (the text on boxes, one per line: brand colors.ink box, colors.surface text) or "quote" (the text in
+- style: "boxed" (the text on boxes, one per line: brand colors.ink box, colors.surface text, the BOXED slots that
+  thumb.py's "boxed" cover layout draws with too) or "quote" (the text in
   quote marks, colors.ink with a colors.surface outline, over a thin colors.accent rule). Font: the brand's
   fonts.title. Required: which look an author keeps is their preference (profile/brand.md, "Hook").
 - until: final time (s) the hook leaves the screen; DEFAULT_UNTIL when left out. It must end inside the first piece
@@ -76,9 +77,14 @@ def _wrap(words, f, maxw):
     return [" ".join(x) for x in lines]
 
 
-def boxed_lines(d, lines, f, cx, y, lh, pad_x, pad_y, gap, box, text):
-    """The "boxed" look, shared with thumb.py's "boxed" cover layout: each line (text) on its own box, centred on cx,
-    the first box's top at y, gap between boxes. -> (y below the last box plus gap, [box rectangles])."""
+BOXED = ("ink", "surface")  # the "boxed" look's brand slots (box, text): the default brand's are dark text on light
+
+
+def boxed_lines(d, lines, f, cx, y, lh, pad_x, pad_y, gap, brand):
+    """The "boxed" look, shared with thumb.py's "boxed" cover layout (one source for its colours: brand's BOXED
+    slots): each line on its own box, centred on cx, the first box's top at y, gap between boxes.
+    -> (y below the last box plus gap, [box rectangles])."""
+    box, text = (_rgb(brand["colors"][c]) for c in BOXED)
     rects = []
     for ln in lines:
         lw = f.getlength(ln)
@@ -129,7 +135,7 @@ def picture(h, P, brand, width, k=1.0):
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
     y = stroke
     if boxed:
-        boxed_lines(d, lines, f, width / 2, y, lh, pad_x, pad_y, gap, ink, surface)
+        boxed_lines(d, lines, f, width / 2, y, lh, pad_x, pad_y, gap, brand)
     else:
         for ln in lines:
             d.text((width / 2, y + lh / 2), ln, font=f, fill=ink, anchor="mm", stroke_width=stroke, stroke_fill=surface)

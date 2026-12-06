@@ -63,4 +63,4 @@ python3 src/vtk/stats.py compare   # every published video side by side, 48 h th
 ```
 - Write only what is legible in what was pasted. A number you can't read: leave its flag out (it stays null) and tell the author, never estimate it. `--viewed` is "Viewed (vs. swiped away)"; `--drops` are the seconds where the retention curve falls.
 - `--title-pattern` is the pattern of the posted title (`meta.json`'s first): `comparison`, `warning`, `release` or `other`. The hook, cover, title and length come from the video's files.
-- `stats.py` refuses an age other than `48h`/`7d` and a percentage outside 0 to 100. Nothing is fetched: the numbers only come from the author.
+- `stats.py` refuses an age other than `48h`/`7d` and a viewed % outside 0 to 100 (average percentage viewed can pass 100: a Short that loops). Nothing is fetched: the numbers only come from the author.

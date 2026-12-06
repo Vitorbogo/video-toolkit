@@ -77,7 +77,7 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             edit-plan.md as for "jcut".
   "max_duration": 45        the author's max length of a video, in seconds (a preference: the skill copies it from
                             profile/brand.md, cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
-                            the neutral target). A final video longer than it is a warning in edit-plan.md naming
+                            a craft rule, below). A final video longer than it is a warning in edit-plan.md naming
                             the target and its source; what to cut is the author's call at review
   "hook": {"text": "Nobody tells you this", "style": "boxed", "until": 1.5}  on-screen text over the opening, drawn by
                             render.py while the author speaks (src/vtk/hook.py): the author's own words, "style"
@@ -94,6 +94,9 @@ before the mouth opens" in edit-plan.md; without MediaPipe nothing is capped (wa
 The opening is what the Shorts feed autoplays (craft rule): edit-plan.md's "Opening" line gives the final time of
 the first word (after "intro", cuts and J-cuts) and the first OPENING_WORDS s of captions; a first word after
 FIRST_WORD_MAX (0.5 s: silence, a breath, a long intro) is a warning, for the author to judge (an "intro" is theirs).
+A final video past DEFAULT_MAX_DURATION (60 s) is a warning (craft rule, "Length" in
+docs/research/2026-12-06-short-video-performance.md: a short past ~60 s loses viewers in the middle and its
+"% viewed" falls with the bigger denominator). Only a warning, since what to cut is the author's call; edit.json's "max_duration" replaces the target.
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -134,7 +137,7 @@ MAX_ZOOM = 1.2
 # FIRST_WORD_MAX s (silence, a breath, a long intro) is a warning; the line shows the captions of OPENING_WORDS s
 FIRST_WORD_MAX = 0.5
 OPENING_WORDS = 2.0
-DEFAULT_MAX_DURATION = 60  # edit.json "max_duration" left out: the neutral target, not one author's (issue #92)
+DEFAULT_MAX_DURATION = 60  # craft rule (docstring): past ~60 s a short loses retention; edit.json "max_duration" wins
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
 # edit.json's top-level keys (CODING_STANDARDS rule 3): each one is named in this docstring and in the edit-video
 # skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)

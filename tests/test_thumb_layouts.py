@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from PIL import Image
-from vtk import preset, thumb, video
+from vtk import brand, preset, thumb, video
 
 P = preset.load("presets/thumbnail.json")
 SPEC = {"time_s": 1, "kicker": "CHATGPT", "title": "O chat acha que você é homem?", "highlight": "homem?",
@@ -24,9 +24,9 @@ def strip(size=(1080, 864)):
     return Image.merge("RGB", (g, g.transpose(Image.Transpose.ROTATE_90).resize(size), Image.new("L", size, 90)))
 
 
-def draw(S, v=None, fmt="vertical", face=None, screen=None, P=P):
+def draw(S, v=None, fmt="vertical", face=None, screen=None, P=P, brand=None):
     o = thumb.resolve(S, v or {}, fmt); o["face_y"] = 0.45
-    with quiet(): return thumb.Cover(P).draw(fmt, face or strip(), o, screen)
+    with quiet(): return thumb.Cover(P, brand).draw(fmt, face or strip(), o, screen)
 
 
 class DefaultLayout(unittest.TestCase):
@@ -54,6 +54,11 @@ class PresetLayouts(unittest.TestCase):
             with self.subTest(box=box), self.assertRaises(SystemExit) as c: thumb.check_layouts(Q, "copy.json")
             m = str(c.exception.code)
             self.assertIn(box, m); self.assertIn("vertical_9x16", m); self.assertIn("safe", m); self.assertIn("copy.json", m)
+
+    def test_layouts_without_max_zoom_are_refused(self):
+        Q = copy.deepcopy(P); del Q["layouts"]["max_zoom"]
+        with self.assertRaises(SystemExit) as c: thumb.check_layouts(Q, "copy.json")
+        self.assertIn("max_zoom", str(c.exception.code)); self.assertIn("copy.json", str(c.exception.code))
 
     def test_a_layout_missing_a_format_is_refused(self):
         Q = copy.deepcopy(P); del Q["layouts"]["boxed"]["youtube_16x9"]
@@ -108,7 +113,15 @@ class Drawing(unittest.TestCase):
         x0, y0, x1, y1 = bbox(im, (255, 255, 255)); x1, y1 = x1 - 1, y1 - 1  # the boxes (getbbox: exclusive end)
         self.assertTrue(T["x"] <= x0 and x1 <= T["x"] + T["w"] and T["y"] <= y0 and y1 <= T["y"] + T["h"], (x0, y0, x1, y1))
         self.assertTrue(Fc["y"] < y0 and y1 < Fc["y"] + Fc["h"])  # over the face
-        self.assertIsNotNone(bbox(im.crop((x0, y0, x1, y1)), (0, 0, 0)))  # black text on them
+        surface = thumb.hexrgb(brand.load(None)["colors"]["surface"])
+        self.assertIsNotNone(bbox(im.crop((x0, y0, x1, y1)), surface))  # dark text (the default brand's surface) on them
+
+    def test_boxed_takes_the_hooks_colours_from_the_brand(self):
+        # one source for the boxed look: the brand's ink (boxes) and surface (text), as the hook draws it
+        B = brand.load(None); B = dict(B, colors=dict(B["colors"], ink="#00FF00", surface="#0000FF"))
+        im = draw(dict(SHORT, layout="boxed"), face=Image.new("RGB", (1080, 864), RED), brand=B)
+        x0, y0, x1, y1 = bbox(im, (0, 255, 0))
+        self.assertIsNotNone(bbox(im.crop((x0, y0, x1, y1)), BLUE))
 
     def test_boxed_shares_the_hooks_drawing(self):
         from unittest import mock

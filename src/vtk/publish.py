@@ -16,8 +16,9 @@ No key = no check.
 
 Series: the optional "series" {"name", "part", "of", "previous" (part N-1's video folder), "days" ([min, max],
 default SERIES_DAYS)} adds a "Series" section: when to post (relative to the previous part, never a date), the
-Related video step, the playlist and the next part. An author's other cadence lives in profile/channel.md; the skill
-copies it into "days". pinned_comment that does not end with '?' is a WARNING.
+Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
+two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
+one goes up). An author's other cadence lives in profile/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
@@ -39,7 +40,7 @@ FIELDS = {
     "cover": '{"variant": "A|B|C" (from thumb.json), "reason": "..."}',
 }
 OPTIONAL = ("youtube_tags", "pinned_comment", "notes", "lang", "never_use_hashtags", "series")
-SERIES_DAYS = (1, 2)  # craft rule default: one part every 1-2 days, never two the same day
+SERIES_DAYS = (1, 2)  # craft rule (docstring): one part every 1-2 days, never two the same day
 # keys of the Portuguese-era meta.json: no backward compatibility, but a clear error pointing to the new name
 OLD_KEYS = {"titulos": "titles", "descricao": "description", "legenda_tiktok": "tiktok_caption",
             "hashtags_motivo": "hashtags_reason", "capa": "cover", "tags_youtube": "youtube_tags",
@@ -105,8 +106,8 @@ def series_section(s):
                            f"{days} after part {part - 1} is up. Never two parts the same day."))
     if part > 1:
         prev = f"`{s['previous']}`" if s.get("previous") else f"part {part - 1}"
-        o.append(f"- Related video (YouTube Shorts): YouTube Studio > Content > Shorts > this Short > Details > "
-                 f"Related video: pick {prev} (part {part - 1}), then Save.")
+        o.append(f"- Related video (YouTube Shorts): YouTube Studio > Content > open this Short > Related video: "
+                 f"pick {prev} > Save (needs advanced features; part {part - 1} must be public or unlisted).")
     o.append(f"- Playlist: add it to the playlist \"{s['name']}\""
              + (" (create it with this part)." if part == 1 else ", with the other parts."))
     o.append(f"- Next: part {part + 1} of {of}. Once it is up, point the pinned comment to it." if part < of else

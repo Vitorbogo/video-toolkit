@@ -24,7 +24,9 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - "layout": <name> (top level or variant; not in a format block: a layout gives both formats) draws one of the
     preset's "layouts" instead of the default arrangement: "reaction" (big face + 2 huge uppercase lines),
     "screen_banner" (the slide panel of the video's layout + a highlight-coloured banner with the title), "boxed" (the
-    title on boxes, one per line, over the face: hook.py's boxed look). No "layout" = the default arrangement, pixel
+    title on boxes, one per line, over the face: hook.py's boxed look, in the same brand slots, colors.ink boxes and
+    colors.surface text, from brand.load(): presets/illustration/brand.json, profile/brand.json over it, as render.py
+    reads them for the hook). No "layout" = the default arrangement, pixel
     for pixel as before layouts existed. Unknown name: error listing the valid ones. A kicker or footer the layout has
     no box for, or a highlight on a boxed title, is refused (set it to "" in that variant). screen_banner on a video
     whose layout has no slide (camera only) is refused. Which arrangement an author keeps is a preference: the skill
@@ -66,7 +68,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import facestrip, ff, hook, preset
+from vtk import brand as brand_mod, facestrip, ff, hook, preset
 from vtk.face import EXPRESSIONS, files as face_files
 from vtk import video as workspace
 
@@ -188,12 +190,15 @@ def validate(S, P=None):
     if errors: sys.exit("invalid spec:\n  - " + "\n  - ".join(errors))
 
 
-def uses_auto(S, P=None):
-    """The expressions whose face.json the (already validated) spec needs: those of the variants with an "auto" in
-    time_s or face_x (expression_of). Empty when none has one."""
+def _has_auto(o):
+    return isinstance(o.get("time_s"), str) or o.get("face_x") == "auto"
+
+
+def auto_expressions(S, P=None):
+    """The set of expressions whose face.json the (already validated) spec needs: those of the variants with an
+    "auto" in time_s or face_x (expression_of). Empty when none has one."""
     P = P or preset.load(DEFAULT_PRESET)
-    return {expression_of(S, v, P) for v in variants(S) for f in FORMATS
-            if isinstance(resolve(S, v, f).get("time_s"), str) or resolve(S, v, f).get("face_x") == "auto"}
+    return {expression_of(S, v, P) for v in variants(S) for f in FORMATS if _has_auto(resolve(S, v, f))}
 
 
 def read_face(path, video, region=None, expression="neutral"):
@@ -433,7 +438,11 @@ BOXES = ("face", "screen", "banner", "title")
 
 def check_layouts(P, path="the thumbnail preset"):
     """SystemExit when a layout misses a format or a title, or a box {x, y, w, h} leaves the canvas width or the
-    format's safe band (y): the profile grid crops the rest, so text and face must stay inside it in every layout."""
+    format's safe band (y): the profile grid crops the rest, so text and face must stay inside it in every layout;
+    and layouts without max_zoom (a full copy made before it: the preset holds it, the code has no fallback)."""
+    if layout_names(P) and "max_zoom" not in P["layouts"]:
+        sys.exit("preset %s: layouts has no max_zoom (the most a picture is enlarged to fill its box): add it (see "
+                 "presets/thumbnail.json), or inherit it with \"base\": \"presets/thumbnail.json\"" % path)
     for name in layout_names(P):
         for fmt in PRESET_FMT.values():
             L, F = P["layouts"][name].get(fmt), P[fmt]
@@ -450,9 +459,11 @@ def check_layouts(P, path="the thumbnail preset"):
 
 
 class Cover:
-    def __init__(self, P):
+    def __init__(self, P, brand=None):
+        """brand: brand.load()'s slots, for the "boxed" title (None: the default brand)."""
         check_face(P); check_layouts(P)
         self.P, self.C = P, {k: hexrgb(v) for k, v in P["colors"].items() if not k.startswith("_")}
+        self.brand = brand or brand_mod.load(None)
         self.F_T = os.path.join(ROOT, P["fonts"]["title"]); self.F_X = os.path.join(ROOT, P["fonts"]["text"])
 
     def draw(self, fmt, face, o, screen=None):
@@ -460,7 +471,7 @@ class Cover:
         screen: the slide panel's picture, for a layout with a screen box."""
         if not o.get("layout"): return getattr(self, fmt)(face, o)
         name, F = o["layout"], self.P[PRESET_FMT[fmt]]
-        L, zoom = self.P["layouts"][name][PRESET_FMT[fmt]], self.P["layouts"].get("max_zoom", 2.0)
+        L, zoom = self.P["layouts"][name][PRESET_FMT[fmt]], self.P["layouts"]["max_zoom"]
         W, H, (top, bot), C = F["w"], F["h"], F["safe"], self.C
         im = Image.new("RGB", (W, H), C["background"]); d = ImageDraw.Draw(im); boxes = []
         if "screen" in L:
@@ -494,7 +505,7 @@ class Cover:
                                       "title (%s)" % where, extra)
             n = len(lines) * (lh + extra) - Bx["gap"]
             hook.boxed_lines(d, [" ".join(words[i] for i in ln) for ln in lines], f, T["x"] + T["w"] / 2,
-                             T["y"] + T["h"] - n, lh, Bx["pad_x"], Bx["pad_y"], Bx["gap"], C["box"], C["box_text"])
+                             T["y"] + T["h"] - n, lh, Bx["pad_x"], Bx["pad_y"], Bx["gap"], self.brand)
             boxes.append(("title", (T["x"], T["y"] + T["h"] - n, T["x"] + T["w"], T["y"] + T["h"])))
             return
         t = fit(text, self.F_T, T, T["w"], T["h"], "title (%s)" % where)
@@ -574,15 +585,15 @@ def sheet(video, ts, P, out, region):
     return p
 
 
-def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None):
+def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None, brand=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
-    faces: {expression: dict from its face.json} (the ones uses_auto names). region: the face strip
+    faces: {expression: dict from its face.json} (the ones auto_expressions names). region: the face strip
     (facestrip.strip(); default: the base layout's). layout: the video's preset, whose slide panel a screen layout
-    shows (facestrip.slide; default: the base preset)."""
+    shows (facestrip.slide; default: the base preset). brand: brand.load()'s slots (Cover)."""
     validate(S, P)
     region = region or facestrip.strip(P, region=S.get("face_region"))
     fmts = (only,) if only else FORMATS
-    cover, frames, screens, imgs, used = Cover(P), {}, {}, [], {}
+    cover, frames, screens, imgs, used = Cover(P, brand), {}, {}, [], {}
     panel = None
     for vi, v in enumerate(variants(S)):
         suf = "_" + v["name"] if v else ""
@@ -645,12 +656,12 @@ def main(argv=None):
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
     validate(S, P)
-    need = uses_auto(S, P) | ({"neutral"} if a.face else set())
+    need = auto_expressions(S, P) | ({"neutral"} if a.face else set())
     here = os.path.dirname(os.path.abspath(a.spec))
     faces = {e: read_face(a.face if a.face and e == "neutral" else os.path.join(here, face_files(e)[0]), a.video,
                           region, e) for e in sorted(need)}
     return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region,
-               preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)))
+               preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)), brand_mod.load())
 
 
 if __name__ == "__main__":

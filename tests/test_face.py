@@ -93,8 +93,8 @@ class ThumbAuto(unittest.TestCase):
         for bad in ({"time_s": "automatic"}, {"time_s": "auto:0"}, {"time_s": 3, "face_x": "middle"}):
             with self.assertRaises(SystemExit):
                 thumb.validate({"title": "x", **bad})
-        self.assertTrue(thumb.uses_auto({"title": "x", "time_s": 3, "youtube": {"face_x": "auto"}}))
-        self.assertFalse(thumb.uses_auto({"title": "x", "time_s": 3}))
+        self.assertEqual(thumb.auto_expressions({"title": "x", "time_s": 3, "youtube": {"face_x": "auto"}}), {"neutral"})
+        self.assertEqual(thumb.auto_expressions({"title": "x", "time_s": 3}), set())
 
     def test_missing_face_json_explains_what_to_run(self):
         with tempfile.TemporaryDirectory() as d:

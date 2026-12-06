@@ -542,6 +542,13 @@ class SeriesSection(unittest.TestCase):
         self.assertIn("playlist", s)
         self.assertIn("part 3", s)
 
+    def test_related_video_step_follows_youtube_help(self):
+        # https://support.google.com/youtube/answer/14075157
+        s = series_section(SERIES)
+        self.assertIn("YouTube Studio > Content > open this Short > Related video: pick `prompts-part-1` > Save", s)
+        self.assertIn("needs advanced features", s)
+        self.assertIn("part 1 must be public or unlisted", s)
+
     def test_first_part_has_no_related_video_and_points_to_part_2(self):
         s = series_section({"name": "X", "part": 1, "of": 2})
         self.assertNotIn("Related video", s)

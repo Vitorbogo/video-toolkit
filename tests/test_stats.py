@@ -31,12 +31,17 @@ class Validate(unittest.TestCase):
     def test_age_is_48h_or_7d(self):
         self.assertError({"used": {}, "snapshots": {"24h": SNAP}}, "24h")
 
-    def test_percentages_between_0_and_100(self):
-        for k in ("viewed_pct", "avg_viewed_pct"):
-            for bad in (-1, 100.5, "70", True):
-                self.assertError({"used": {}, "snapshots": {"48h": snap(**{k: bad})}}, k)
+    def test_viewed_pct_between_0_and_100(self):
+        for bad in (-1, 100.5, "70", True):
+            self.assertError({"used": {}, "snapshots": {"48h": snap(viewed_pct=bad)}}, "viewed_pct")
         for ok in (0, 100, 55.5):
             self.assertEqual(stats.validate({"used": {}, "snapshots": {"48h": snap(viewed_pct=ok)}}), [])
+
+    def test_avg_viewed_pct_can_pass_100_when_a_short_loops(self):
+        for bad in (-1, "70", True):
+            self.assertError({"used": {}, "snapshots": {"48h": snap(avg_viewed_pct=bad)}}, "avg_viewed_pct")
+        for ok in (0, 100, 137.5):
+            self.assertEqual(stats.validate({"used": {}, "snapshots": {"48h": snap(avg_viewed_pct=ok)}}), [])
 
     def test_a_value_not_legible_is_null_never_guessed(self):
         S = {"used": {}, "snapshots": {"48h": snap(views=None, viewed_pct=None, avg_viewed_pct=None, drops_s=None)}}

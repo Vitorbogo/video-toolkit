@@ -17,9 +17,9 @@ stats.json:
   title_pattern: the publish-video skill's pattern the posted title follows (TITLE_PATTERNS, given with
   --title-pattern; "other" when none fits). A value the files don't have is null.
 - snapshots: at most one per AGES. date: the day the numbers were read (YYYY-MM-DD, required). views: whole number
-  >= 0. viewed_pct: "Viewed (vs. swiped away)" %. avg_viewed_pct: average percentage viewed. drops_s: the
-  second(s) of the final video where the retention curve drops. Percentages 0-100 (a Short replayed in a loop can
-  show more in Studio: that value is refused; leave it null and tell the author). Any metric may be null (not legible).
+  >= 0. viewed_pct: "Viewed (vs. swiped away)" %, 0-100. avg_viewed_pct: average percentage viewed, >= 0
+  (a Short replayed in a loop shows more than 100 in Studio: kept as shown). drops_s: the second(s) of the final
+  video where the retention curve drops. Any metric may be null (not legible).
 Every write is validated (validate()); an invalid one exits and the file is left as it was.
 
     python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 \\
@@ -55,10 +55,12 @@ def snapshot_errors(age, s):
     v = s.get("views")
     if v is not None and not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
         errors.append(f"{age}.views must be a whole number >= 0 or null (got {v!r})")
-    for k in ("viewed_pct", "avg_viewed_pct"):
-        p = s.get(k)
-        if p is not None and not (_number(p) and 0 <= p <= 100):
-            errors.append(f"{age}.{k} must be a percentage 0-100 or null (got {p!r})")
+    p = s.get("viewed_pct")
+    if p is not None and not (_number(p) and 0 <= p <= 100):
+        errors.append(f"{age}.viewed_pct must be a percentage 0-100 or null (got {p!r})")
+    p = s.get("avg_viewed_pct")
+    if p is not None and not (_number(p) and p >= 0):
+        errors.append(f"{age}.avg_viewed_pct must be a percentage >= 0 or null (got {p!r})")
     d = s.get("drops_s")
     if d is not None and not (isinstance(d, list) and all(_number(x) and x >= 0 for x in d)):
         errors.append(f"{age}.drops_s must be a list of seconds >= 0 or null (got {d!r})")

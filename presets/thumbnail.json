@@ -1,6 +1,6 @@
 {
   "name": "thumbnail",
-  "colors": { "background": "#141B2D", "text": "#F5F1E8", "highlight": "#E3A93B", "muted": "#B9C0CF", "box": "#FFFFFF", "box_text": "#000000" },
+  "colors": { "background": "#141B2D", "text": "#F5F1E8", "highlight": "#E3A93B", "muted": "#B9C0CF" },
   "fonts": {
     "title": "assets/fonts/Poppins-ExtraBold.ttf",
     "text": "assets/fonts/Poppins-Bold.ttf"
