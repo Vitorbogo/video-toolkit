@@ -79,6 +79,11 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             profile/brand.md, cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
                             the neutral target). A final video longer than it is a warning in edit-plan.md naming
                             the target and its source; what to cut is the author's call at review
+  "hook": {"text": "Nobody tells you this", "style": "boxed", "until": 1.5}  on-screen text over the opening, drawn by
+                            render.py while the author speaks (src/vtk/hook.py): the author's own words, "style"
+                            "boxed" or "quote" (brand colors and title font), gone at "until" s of final time
+                            (default 1.5). Left out: no overlay. Refused: an empty text, an unknown style or key, an
+                            "until" past the first piece. Never on clean.mp4 (the covers)
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -109,6 +114,7 @@ from vtk import caption_text
 from vtk import clock
 from vtk import engine as ev
 from vtk import ff
+from vtk import hook
 from vtk import jcut
 from vtk import lang as lng
 from vtk import pauses
@@ -134,7 +140,7 @@ REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edi
 # skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
-             "max_duration", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
+             "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 
 
 def inside(w, a, b):
@@ -522,6 +528,8 @@ def main():
     if max_duration is not None and (isinstance(max_duration, bool) or not isinstance(max_duration, (int, float))
                                      or max_duration <= 0):
         sys.exit(f"ERROR: \"max_duration\" in edit.json must be a number of seconds above 0, not {max_duration!r}")
+    try: hook.check(edit.get("hook"), math.inf)  # its text, style and keys before the slow part; "until" below
+    except hook.HookError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: total = ff.probe(a.video).duration
@@ -542,6 +550,8 @@ def main():
                                       slide=preset.has_slide(P))
     except timeline.TimelineError as e:
         sys.exit(f"cuts: {e}")
+    try: hook.check(edit.get("hook"), timeline.Timeline(plan, fps).frames[0] / fps)
+    except hook.HookError as e: sys.exit(f"ERROR: {e} (plan.json not written)")
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))

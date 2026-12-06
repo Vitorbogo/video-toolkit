@@ -23,6 +23,12 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
      {"max": s}); left out = the default style. The max length of a video in seconds (the skill writes it into
      edit.json "max_duration"; cuts.py warns above it); left out = 60 s. -->
 
+## Hook
+
+<!-- The on-screen text over the opening (edit.json "hook"): whether the author uses it and which style ("boxed"
+     or "quote"), with its status: testing (which videos, which variable), decided or rejected. Left out = no hook
+     (the default). Colors and font come from the brand (profile/brand.json). -->
+
 ## Sound effects
 
 <!-- Which sounds of the catalog the author approved or rejected, and how much they like effects at all. -->

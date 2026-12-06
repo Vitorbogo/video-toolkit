@@ -20,5 +20,9 @@
       "h": 1920
     },
     "slide": null
+  },
+  "hook": {
+    "_note": "camera only: the hook sits in the upper band, above the face (the eye line is at 38% of the camera); everything else from the base preset's hook block.",
+    "top": 240
   }
 }
