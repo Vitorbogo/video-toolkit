@@ -14,9 +14,9 @@ Goal: the author reaches the end of the edit and only copies and pastes. No rese
 - **Run `publish.py` after `postaudio.py` and `thumb.py`**, with the final mp4. Covers are read from `videos/<name>/covers/` (or `--covers`).
 
 ```bash
-python3 src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
+.venv/bin/python src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
 ```
-It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish.md.stale`) if: a field is missing or has the wrong type, a platform limit is exceeded, there is a `#hashtag` in the title/description/caption, the cover is `PROVISIONAL`, the variant doesn't exist in `thumb.json` or its files are not in `covers/`, a hashtag is on `never_use_hashtags`, `series` is malformed (empty name, part outside 1 to `of`), `lang` is not a two-letter lowercase code, the video doesn't exist or has no readable duration. Fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
+On `ERROR` it names each problem and generates nothing: fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
 
 ## Format of `videos/<name>/meta.json`
 ```json
@@ -58,8 +58,8 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
 ## After publishing: the performance log
 When you deliver `publish.md`, ask the author for the video's numbers at **48 h** and at **7 days** after posting: a YouTube Studio screenshot or an Ask Studio answer. Shorts have no A/B test, so a hook, cover or length is judged against other videos at the same age.
 ```bash
-python3 src/vtk/stats.py set --name <name> --age 48h --date <day read> --views N --viewed P --avg-viewed P --drops 2.5,11 --title-pattern comparison
-python3 src/vtk/stats.py compare   # every published video side by side, 48 h then 7 d; lists the ones missing each
+.venv/bin/python src/vtk/stats.py set --name <name> --age 48h --date <day read> --views N --viewed P --avg-viewed P --drops 2.5,11 --title-pattern comparison
+.venv/bin/python src/vtk/stats.py compare   # every published video side by side, 48 h then 7 d; lists the ones missing each
 ```
 - Write only what is legible in what was pasted. A number you can't read: leave its flag out (it stays null) and tell the author, never estimate it. `--viewed` is "Viewed (vs. swiped away)"; `--drops` are the seconds where the retention curve falls.
 - `--title-pattern` is the pattern of the posted title (`meta.json`'s first): `comparison`, `warning`, `release` or `other`. The hook, cover, title and length come from the video's files.

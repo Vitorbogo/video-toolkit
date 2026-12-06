@@ -21,12 +21,9 @@ ffmpeg, a headless Chrome it downloads itself) and doesn't send the video out. T
 `npx hyperframes@0.9.16 telemetry disable`. Offline docs: `npx hyperframes@0.9.16 docs <topic>`
 (data-attributes, gsap, compositions, rendering).
 
-**Free and unlimited is only the local part:** `init`, `lint`, `snapshot` (without `--describe`), `render`,
-`preview`, `docs`. HeyGen's account, credits and cloud are paid or send things out, and `guard.py` blocks them:
-`auth`, `billing`, `cloud`, `lambda`, `cloudrun`, `publish`, `templates`, `reverse`, `--engine heygen`,
-`snapshot --describe` (sends the frames to Gemini), and the Pro skills `reverse-any-video` and `style-sampling`. The
-HyperFrames Studio app (Free plan with 5 cloud exports a month, paid Pro) is not part of the flow either. Keep the
-pinned version: the Apache 2.0 license of 0.9.16 can't be withdrawn.
+**Use only the local commands:** `init`, `lint`, `snapshot` (without `--describe`), `render`, `preview`, `docs`.
+The rest is paid or sends things out, and `guard.py` blocks it; the HyperFrames Studio app is not part of the flow
+either. Keep the pinned version: the Apache 2.0 license of 0.9.16 can't be withdrawn.
 
 ## Styles
 
@@ -47,7 +44,7 @@ is fine. A `rejected` style or variant is never proposed.
 ## Steps
 
 1. **Proposal** (together with the cuts review, step 4 of `edit-video`). Run
-   `python3 src/vtk/sfx.py marks --name <name>` to get the times in the final video. Write:
+   `.venv/bin/python src/vtk/sfx.py marks --name <name>` to get the times in the final video. Write:
    - **Style + variant + a one-line reason** tied to what the video says (e.g. "`whiteboard` `white`: he explains a
      three-step process, drawn one box at a time").
    - The list: spoken sentence (with its time), what appears, how it comes in. Text, numbers and values on screen are
@@ -55,7 +52,7 @@ is fine. A `rejected` style or variant is never proposed.
      presented as real.
 
    👀 Wait for confirmation: approve, cut or change. **Done when** the style, the variant and the list are approved.
-2. **Project.** `python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
+2. **Project.** `.venv/bin/python src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
    where `D` is the final video's duration (the end of the last piece in `marks`). It creates
    `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
    `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
@@ -93,7 +90,7 @@ touching `index.html`. No `style.json` (made before the catalog): it is `cards` 
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).
 - **The panel must not show as a box.** `render.py` paints the frame in the preset's `canvas.bg` and lays the
-  panel on top, so the panel's background has to be that same color. `python3 src/vtk/illustration.py check`
+  panel on top, so the panel's background has to be that same color. `.venv/bin/python src/vtk/illustration.py check`
   renders every style x variant through `render.py --panel` and fails when the edge shows (or the panel is
   blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, and with
   `--preset videos/<name>/preset.json` when a video's preset changes `canvas.bg` or `layout.slide`.

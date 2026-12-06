@@ -15,7 +15,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 ## Steps
 
-1. **Environment.** Python packages live in `.venv/` in the project, not in the system Python: in every command of this flow and of the other skills, use `.venv/bin/python` instead of `python3` (each shell call starts without the environment activated). Check `ffmpeg -version`, `ffprobe -version` and `.venv/bin/python -c "import PIL, numpy, sherpa_onnx, mediapipe"`, and the models `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` and `models/face_landmarker.task` (how to download: README, "Transcription model"). Without `.venv/`: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (ffmpeg: `brew install ffmpeg` on a Mac, `sudo apt install ffmpeg python3-venv` on Debian/Ubuntu) and say what you installed. **Done when** the four commands run without error.
+1. **Environment.** Python packages live in `.venv/`: run every script with `.venv/bin/python`, never `python3` (README's commands included; each shell call starts without the environment activated). Check `ffmpeg -version`, `ffprobe -version` and `.venv/bin/python -c "import PIL, numpy, sherpa_onnx, mediapipe"`, and the models `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` and `models/face_landmarker.task` (how to download: README, "Transcription model"). Without `.venv/`: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (ffmpeg: `brew install ffmpeg` on a Mac, `sudo apt install ffmpeg python3-venv` on Debian/Ubuntu) and say what you installed. **Done when** the four commands run without error.
 
 2. **Video preset.** Start from the recording's format: `layout.py --name <name> --video RECORDING.mov`. Then extract frames from the whole recording (e.g. 5 s, 30 s, middle, end) and look at each one, whatever it wrote.
    - **Portrait** (a phone: 9:16, 3:4...): it writes a camera-only `preset.json` (`presets/camera-vertical.json`: no slide panel, the camera fills the canvas) with the largest centered 9:16 crop. On the frames, move `camera_crop`'s `x`/`y` (same size) so the face stays inside it all video long.
@@ -54,7 +54,6 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      preview.
    - In the same review, propose the **sound effects** (skill `sound-effects`, `videos/<name>/sfx.json`) and, if the video lacks visual content or when asked, the **illustrations** (skill `illustrations`). Each item with the sentence where it goes.
    - Right after approval, write `meta.json` (skill `publish-video`).
-   - **J-cuts and L-cuts:** read `jcut.md` before picking joins.
    - **J-cuts** (the next piece's voice starts before its picture), if `profile/brand.md` uses them:
      pick joins from "J-cut candidates" in `edit-plan.md`, put them in `"jcut"` in `edit.json` (just `[t]`: length and
      area are chosen per join; if `profile/brand.md` says only the camera or only the slide waits, write that area
