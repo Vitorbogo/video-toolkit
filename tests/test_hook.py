@@ -56,6 +56,18 @@ class Picture(unittest.TestCase):
                 ink = tuple(int(B["colors"]["ink"][i:i + 2], 16) for i in (1, 3, 5)) + (255,)
                 self.assertIn(ink, colors)  # boxed: the boxes; quote: the text
 
+    def test_pictures_are_unchanged_pixel_for_pixel(self):
+        # the boxed drawing is shared with thumb.py's "boxed" cover layout: sharing it must not move a pixel of the
+        # hook (hashes taken before it was shared; they change only with Pillow/FreeType or the fonts)
+        import hashlib
+        want = {"boxed": ((1080, 326), "c52c8e8981c3a00bd0c4991c2d347aeb"),
+                "quote": ((1080, 284), "ec3b0e8d0f463e105936493ce58b9695")}
+        for style, (size, md5) in want.items():
+            with self.subTest(style=style):
+                h = hook.check({"text": "Nobody tells you this about the context window", "style": style}, 3.0)
+                img, y = hook.picture(h, P, B, 1080)
+                self.assertEqual((y, img.size, hashlib.md5(img.tobytes()).hexdigest()), (790, size, md5))
+
     def test_boxed_has_one_box_per_line(self):
         img, _ = hook.picture({"text": "One two three four five six seven eight nine ten eleven twelve",
                                "style": "boxed", "until": 1.5}, P, B, 1080)

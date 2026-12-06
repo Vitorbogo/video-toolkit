@@ -41,6 +41,13 @@ class Strip(unittest.TestCase):
                          {"x": 0, "y": 0, "w": 1080, "h": 864, "canvas": [1080, 1920]})
         self.assertEqual(facestrip.strip(THUMB, CAMERA, captions=False)["h"], 1920)
 
+    def test_the_slide_panel_for_a_screen_cover(self):
+        self.assertEqual(facestrip.slide(BASE), {"x": 99, "y": 745, "w": 882, "h": 850, "canvas": [1080, 1920]})
+        self.assertIsNone(facestrip.slide(CAMERA))  # camera only: no slide
+        low = preset.merge(SPLIT, {"subtitles": {"margin_v": 140}})  # captions burned on the slide: its larger side
+        self.assertEqual(facestrip.slide(low), {"x": 0, "y": 864, "w": 1080, "h": 738, "canvas": [1080, 1920]})
+        self.assertEqual(facestrip.slide(low, captions=False)["h"], 1056)
+
     def test_crop_filter_scales_to_the_canvas_first(self):
         self.assertEqual(facestrip.crop_vf({"x": 0, "y": 0, "w": 1080, "h": 672, "canvas": [1080, 1920]}, lanczos=False),
                          "scale=1080:1920,crop=1080:672:0:0")

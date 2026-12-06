@@ -21,7 +21,23 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - "face_region": {"x", "y", "w", "h"} (top level only): this video's face strip, in pixels of the 1080x1920 canvas,
     when the layout's camera box doesn't match the video. Wins over the thumbnail preset's and over the layout
     (--layout); face.py reads it from the same file. Outside the canvas: error. Precedence: src/vtk/facestrip.py.
+  - "layout": <name> (top level or variant; not in a format block: a layout gives both formats) draws one of the
+    preset's "layouts" instead of the default arrangement: "reaction" (big face + 2 huge uppercase lines),
+    "screen_banner" (the slide panel of the video's layout + a highlight-coloured banner with the title), "boxed" (the
+    title on boxes, one per line, over the face: hook.py's boxed look). No "layout" = the default arrangement, pixel
+    for pixel as before layouts existed. Unknown name: error listing the valid ones. A kicker or footer the layout has
+    no box for, or a highlight on a boxed title, is refused (set it to "" in that variant). screen_banner on a video
+    whose layout has no slide (camera only) is refused. Which arrangement an author keeps is a preference: the skill
+    copies it from profile/brand.md "Covers"; the code's default is the default arrangement.
+  - "expression": "neutral" | "reaction" (top level or variant): which face "auto" picks. Default: the layout's
+    ("reaction" for the reaction layout), else neutral. A non-neutral expression reads face_<expression>.json
+    (face.py --expression <it>); one made for another expression is refused.
   - Keys starting with "_" are comments. Unknown key, wrong type or text that does not fit: error.
+Craft rule (safe band): every layout box sits inside its format's "safe" band (9:16: y 240-1680, the 3:4 the profile
+grid keeps), checked on the preset (check_layouts) and on what is drawn; a cover shows on the channel tab, in search
+and on shelves, not in the Shorts feed (it autoplays the opening).
+Craft rule (no blurred face): a layout box is filled by cutting the picture to its shape around the face; enlarging
+past the preset's layouts.max_zoom is refused (use a taller face_region, or another layout).
 Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): --name reads
 clean.mp4 (render.py's picture without them, the same frames as final.mp4) when present, and the strip is the whole
 camera box; on final.mp4, when they sit on the camera, facestrip.strip() keeps the larger side of it, and face.py
@@ -50,12 +66,16 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import facestrip, ff, preset
+from vtk import facestrip, ff, hook, preset
+from vtk.face import EXPRESSIONS, files as face_files
 from vtk import video as workspace
 
 TEXTS = ("title", "highlight", "kicker", "footer")
 OPTIONS = ("time_s", "face_x") + TEXTS
+COVER = ("layout", "expression")  # top level and variant only: a layout gives both formats
 FORMATS = ("vertical", "youtube")
+PRESET_FMT = {"vertical": "vertical_9x16", "youtube": "youtube_16x9"}
+DEFAULT_PRESET = "presets/thumbnail.json"
 FILES = {"vertical": "cover%s_9x16_1080x1920.png", "youtube": "cover%s_16x9_1280x720.png"}  # names used by publish.py
 
 AUTO_T = re.compile(r"auto(:[1-9][0-9]*)?$")
@@ -92,13 +112,43 @@ def resolve(S, v, fmt, time=None, face_x=None):
         o.update({k: layer[k] for k in OPTIONS if k in layer})
     if time is not None: o["time_s"] = time
     if face_x is not None: o["face_x"] = face_x
+    o["layout"] = layout_of(S, v)
     return o
 
 
-def validate(S):
+def layout_names(P):
+    return [k for k in P.get("layouts") or {} if not k.startswith("_") and isinstance(P["layouts"][k], dict)]
+
+
+def _check_cover(d, where, P, errors):
+    """The keys valid at the top level and in a variant (both formats): layout and expression."""
+    if "layout" in d and d["layout"] not in layout_names(P):
+        errors.append("%s.layout: unknown layout %r (valid: %s; leave it out for the default one)"
+                      % (where, d["layout"], ", ".join(layout_names(P))))
+    if "expression" in d and d["expression"] not in EXPRESSIONS:
+        errors.append("%s.expression must be one of %s (got %r)" % (where, ", ".join(EXPRESSIONS), d["expression"]))
+
+
+def layout_of(S, v):
+    """The layout name of a variant (variant < top level), or None for the default arrangement."""
+    return v.get("layout", S.get("layout"))
+
+
+def expression_of(S, v, P):
+    """Which face face.py looked for, for this variant's "auto": its "expression", else its layout's, else neutral."""
+    e = v.get("expression", S.get("expression"))
+    if e: return e
+    L = layout_of(S, v)
+    return (P["layouts"][L].get("expression") if L else None) or "neutral"
+
+
+def validate(S, P=None):
+    """SystemExit listing every error of the spec. P: the thumbnail preset (its layout names; default: the base one)."""
     if not isinstance(S, dict): sys.exit("spec: thumb.json must be an object {...}")
+    P = P or preset.load(DEFAULT_PRESET)
     errors = []
-    _check(S, "spec", OPTIONS + FORMATS + ("variants", "face_region"), errors)
+    _check(S, "spec", OPTIONS + COVER + FORMATS + ("variants", "face_region"), errors)
+    _check_cover(S, "spec", P, errors)
     for f in FORMATS:
         if f in S: _check(S[f], f, OPTIONS, errors)
     if "variants" in S:
@@ -109,7 +159,8 @@ def validate(S):
             names = set()
             for i, v in enumerate(vs):
                 where = "variants[%d]" % i
-                if not _check(v, where, OPTIONS + FORMATS + ("name",), errors): continue
+                if not _check(v, where, OPTIONS + COVER + FORMATS + ("name",), errors): continue
+                _check_cover(v, where, P, errors)
                 n = v.get("name")
                 if not isinstance(n, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", n):
                     errors.append("%s.name is required: letters, digits, - or _ (goes in the file name; got %r)" % (where, n))
@@ -125,29 +176,45 @@ def validate(S):
                 o, where = resolve(S, v, f), "%s%s" % ("variant %s, " % v["name"] if v else "", f)
                 if not o["title"].strip(): errors.append("missing title (%s)" % where)
                 if o.get("time_s") is None: errors.append("missing time_s (%s)" % where)
+                L = layout_of(S, v)
+                LF = P["layouts"][L][PRESET_FMT[f]] if L else {}
+                for k in ("kicker", "footer") if L else ():
+                    if o[k].strip() and k not in LF:
+                        errors.append("layout %s has no %s (%s): set \"%s\": \"\" in that variant, or another layout"
+                                      % (L, k, where, k))
+                if o["highlight"].strip() and LF.get("title", {}).get("boxed"):
+                    errors.append("layout %s draws its title on boxes, without a highlight (%s): set \"highlight\": "
+                                  "\"\" in that variant" % (L, where))
     if errors: sys.exit("invalid spec:\n  - " + "\n  - ".join(errors))
 
 
-def uses_auto(S):
-    """Does the (already validated) spec have any "auto" in time_s or face_x?"""
-    return any(isinstance(o.get("time_s"), str) or o.get("face_x") == "auto"
-               for o in (resolve(S, v, f) for v in variants(S) for f in FORMATS))
+def uses_auto(S, P=None):
+    """The expressions whose face.json the (already validated) spec needs: those of the variants with an "auto" in
+    time_s or face_x (expression_of). Empty when none has one."""
+    P = P or preset.load(DEFAULT_PRESET)
+    return {expression_of(S, v, P) for v in variants(S) for f in FORMATS
+            if isinstance(resolve(S, v, f).get("time_s"), str) or resolve(S, v, f).get("face_x") == "auto"}
 
 
-def read_face(path, video, region=None):
-    """face.json from face.py. Warns if it was made from another video (stale analysis). Refuses one made on another
-    face strip than region (final.mp4's above the captions, now clean.mp4's whole camera box): its face_x/face_y are
-    fractions of that strip and would point elsewhere."""
+def read_face(path, video, region=None, expression="neutral"):
+    """face.json from face.py (face_<expression>.json for another expression: face.files). Warns if it was made from
+    another video (stale analysis). Refuses one made on another face strip than region (final.mp4's above the
+    captions, now clean.mp4's whole camera box): its face_x/face_y are fractions of that strip and would point
+    elsewhere; and one made for another expression (a file without "expression" is neutral)."""
+    run_it = "python3 src/vtk/face.py --video %s --out %s%s" % (
+        video, os.path.dirname(path) or ".", "" if expression == "neutral" else " --expression " + expression)
     try:
         with open(path, encoding="utf-8") as f: R = json.load(f)
     except OSError:
-        sys.exit("thumb.json uses \"auto\", but %s was not found: run first\n  python3 src/vtk/face.py --video %s --out %s"
-                 % (path, video, os.path.dirname(path) or "."))
+        sys.exit("thumb.json uses \"auto\" (%s face), but %s was not found: run first\n  %s" % (expression, path, run_it))
     except ValueError as e:
         sys.exit("invalid face.json (%s): %s" % (path, e))
     if R.get("video") and R["video"] != os.path.basename(video):
         print("WARNING: %s was made from %s, not %s: run face.py again if the video changed"
               % (path, R["video"], os.path.basename(video)))
+    if R.get("expression", "neutral") != expression:
+        sys.exit("%s was made for the %s face, not the %s one this cover asks for: run\n  %s"
+                 % (path, R.get("expression", "neutral"), expression, run_it))
     keys = ("x", "y", "w", "h")
     if region and R.get("strip") and [R["strip"].get(k) for k in keys] != [region[k] for k in keys]:
         sys.exit("%s was made on another face strip (%s) than this one (%s): the strip changed (face_region or layout), "
@@ -221,15 +288,16 @@ def wrap(words, f, maxw):
     return lines
 
 
-def fit(text, fpath, cfg, maxw, max_h=None, name="text"):
+def fit(text, fpath, cfg, maxw, max_h=None, name="text", extra=0):
     """Largest font (from cfg.size down to cfg.size_min, 2 at a time) where the longest word fits in maxw, the text
-    fits in cfg.max_lines lines and the block (lines x line_height) in max_h. -> (font, words, lines, line height)."""
+    fits in cfg.max_lines lines and the block (lines x (line_height + extra)) in max_h. -> (font, words, lines,
+    line height). extra: height each line adds (a boxed title's padding and gap)."""
     words = text.split()
     for size in range(cfg["size"], cfg["size_min"] - 1, -2):
         f, lh = font(fpath, size), int(size * cfg["line_height"])
         if max(f.getlength(w) for w in words) > maxw: continue
         lines = wrap(words, f, maxw)
-        if len(lines) > cfg["max_lines"] or (max_h is not None and len(lines) * lh > max_h): continue
+        if len(lines) > cfg["max_lines"] or (max_h is not None and len(lines) * (lh + extra) > max_h): continue
         return f, words, lines, lh
     sys.exit("%s does not fit on the cover even at font size %d (width %d px, up to %d lines%s): shorten the text: %r"
              % (name, cfg["size_min"], maxw, cfg["max_lines"], "" if max_h is None else ", height %d px" % max_h, text))
@@ -318,6 +386,25 @@ def fit_face(im, fw, max_h, face_x, face_y=None):
     return im.crop((0, y0, im.width, y0 + bh))
 
 
+def box_of(B):
+    """{x, y, w, h} -> (x0, y0, x1, y1)."""
+    return B["x"], B["y"], B["x"] + B["w"], B["y"] + B["h"]
+
+
+def fill_box(im, B, at_x, at_y, max_zoom, what):
+    """im cut to the shape of box B around (at_x, at_y) (fractions; None: the face OpenCV finds, else the centre) and
+    scaled to it. Craft rule: a picture is never enlarged past max_zoom (the preset's layouts.max_zoom) to fill a box:
+    beyond it a face blurs on a phone; refused, naming what was too small."""
+    w, h = B["w"], B["h"]; zoom = max(w / im.width, h / im.height)
+    if zoom > max_zoom + 1e-9:
+        sys.exit("cover: %s (%dx%d) would be enlarged %.2fx to fill a %dx%d box, over layouts.max_zoom %g: use a "
+                 "taller face_region, or another layout" % (what, im.width, im.height, zoom, w, h, max_zoom))
+    cx, cy = face_center(im, at_x, at_y)
+    cw, ch = min(im.width, int(round(w / zoom))), min(im.height, int(round(h / zoom)))
+    x0, y0 = band(im.width, cw, cx / im.width), band(im.height, ch, cy / im.height)
+    return im.crop((x0, y0, x0 + cw, y0 + ch)).resize((w, h))
+
+
 def rounded(im, r):
     m = Image.new("L", im.size, 0); ImageDraw.Draw(m).rounded_rectangle((0, 0) + im.size, r, fill=255)
     o = Image.new("RGBA", im.size); o.paste(im, (0, 0), m); return o
@@ -341,11 +428,82 @@ def check_face(P, path="the thumbnail preset"):
     return P
 
 
+BOXES = ("face", "screen", "banner", "title")
+
+
+def check_layouts(P, path="the thumbnail preset"):
+    """SystemExit when a layout misses a format or a title, or a box {x, y, w, h} leaves the canvas width or the
+    format's safe band (y): the profile grid crops the rest, so text and face must stay inside it in every layout."""
+    for name in layout_names(P):
+        for fmt in PRESET_FMT.values():
+            L, F = P["layouts"][name].get(fmt), P[fmt]
+            if not isinstance(L, dict) or "title" not in L:
+                sys.exit("preset %s: layouts.%s needs %s with at least a title box" % (path, name, fmt))
+            (top, bot), W = F["safe"], F["w"]
+            for box in BOXES:
+                if box not in L: continue
+                x, y, w, h = (L[box][k] for k in "xywh")
+                if x < 0 or x + w > W or y < top or y + h > bot:
+                    sys.exit("preset %s: layouts.%s.%s.%s (x %d-%d, y %d-%d) leaves the canvas width 0-%d or the safe "
+                             "band y %d-%d" % (path, name, fmt, box, x, x + w, y, y + h, W, top, bot))
+    return P
+
+
 class Cover:
     def __init__(self, P):
-        check_face(P)
+        check_face(P); check_layouts(P)
         self.P, self.C = P, {k: hexrgb(v) for k, v in P["colors"].items() if not k.startswith("_")}
         self.F_T = os.path.join(ROOT, P["fonts"]["title"]); self.F_X = os.path.join(ROOT, P["fonts"]["text"])
+
+    def draw(self, fmt, face, o, screen=None):
+        """The cover of one format: o's layout (a "layouts" entry of the preset), else the default arrangement.
+        screen: the slide panel's picture, for a layout with a screen box."""
+        if not o.get("layout"): return getattr(self, fmt)(face, o)
+        name, F = o["layout"], self.P[PRESET_FMT[fmt]]
+        L, zoom = self.P["layouts"][name][PRESET_FMT[fmt]], self.P["layouts"].get("max_zoom", 2.0)
+        W, H, (top, bot), C = F["w"], F["h"], F["safe"], self.C
+        im = Image.new("RGB", (W, H), C["background"]); d = ImageDraw.Draw(im); boxes = []
+        if "screen" in L:
+            if screen is None:
+                sys.exit("layout %s shows the slide panel, but this video's layout has no slide (layout.slide in its "
+                         "preset.json): pick another layout" % name)
+            self.paste(im, fill_box(screen, L["screen"], 0.5, 0.5, zoom, "the slide panel"), L["screen"], boxes, "screen")
+        if "face" in L:
+            pic = fill_box(face, L["face"], o["face_x"], o.get("face_y"), zoom, "the face strip")
+            self.paste(im, pic, L["face"], boxes, "face")
+        if "banner" in L:
+            B = L["banner"]; d.rectangle(box_of(B), fill=C["highlight"]); boxes.append(("banner", box_of(B)))
+        self.title_box(d, o, L["title"], "banner" in L, boxes, "%s %s" % (name, fmt))
+        inside(boxes, W, top, bot, fmt)
+        return im
+
+    @staticmethod
+    def paste(im, pic, B, boxes, name):
+        if B.get("radius"): pic = rounded(pic, B["radius"]); im.paste(pic, (B["x"], B["y"]), pic)
+        else: im.paste(pic, (B["x"], B["y"]))
+        boxes.append((name, box_of(B)))
+
+    def title_box(self, d, o, T, on_banner, boxes, where):
+        """The title inside its box, centred: uppercase when T.upper; on one box per line when T.boxed (the hook's
+        look); else in the text colour with the highlight (on a banner: background colour, highlight in text colour)."""
+        C, text = self.C, o["title"].upper() if T.get("upper") else o["title"]
+        Bx = T.get("boxed")
+        if Bx:
+            extra = 2 * Bx["pad_y"] + Bx["gap"]
+            f, words, lines, lh = fit(text, self.F_T, T, T["w"] - 2 * Bx["pad_x"], T["h"] + Bx["gap"],
+                                      "title (%s)" % where, extra)
+            n = len(lines) * (lh + extra) - Bx["gap"]
+            hook.boxed_lines(d, [" ".join(words[i] for i in ln) for ln in lines], f, T["x"] + T["w"] / 2,
+                             T["y"] + T["h"] - n, lh, Bx["pad_x"], Bx["pad_y"], Bx["gap"], C["box"], C["box_text"])
+            boxes.append(("title", (T["x"], T["y"] + T["h"] - n, T["x"] + T["w"], T["y"] + T["h"])))
+            return
+        t = fit(text, self.F_T, T, T["w"], T["h"], "title (%s)" % where)
+        f, words, lines, lh = t
+        color, color_hl = (C["background"], C["text"]) if on_banner else (C["text"], C["highlight"])
+        hl, y = highlight(words, o["highlight"]), T["y"] + (T["h"] - block_h(t)) // 2
+        for line in lines:
+            x = T["x"] + (T["w"] - f.getlength(" ".join(words[i] for i in line))) / 2
+            draw_lines(d, x, y, (f, words, [line], lh), color, boxes, "title", hl, color_hl); y += lh
 
     def kicker(self, d, o, x, K, tw, boxes, fmt):
         """Draws the kicker (if any) and returns how much it grew beyond 1 line."""
@@ -416,21 +574,29 @@ def sheet(video, ts, P, out, region):
     return p
 
 
-def run(video, S, P, out, only=None, time=None, face_x=None, face=None, region=None):
+def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
-    face: dict from face.json (needed if the spec uses "auto"). region: the face strip (facestrip.strip(); default:
-    the base layout's)."""
-    validate(S)
+    faces: {expression: dict from its face.json} (the ones uses_auto names). region: the face strip
+    (facestrip.strip(); default: the base layout's). layout: the video's preset, whose slide panel a screen layout
+    shows (facestrip.slide; default: the base preset)."""
+    validate(S, P)
     region = region or facestrip.strip(P, region=S.get("face_region"))
     fmts = (only,) if only else FORMATS
-    cover, frames, imgs, used = Cover(P), {}, [], {}
+    cover, frames, screens, imgs, used = Cover(P), {}, {}, [], {}
+    panel = None
     for vi, v in enumerate(variants(S)):
         suf = "_" + v["name"] if v else ""
         for fmt in fmts:
-            o = auto(resolve(S, v, fmt, time, face_x), face, vi); t = float(o["time_s"])
+            o = auto(resolve(S, v, fmt, time, face_x), (faces or {}).get(expression_of(S, v, P)), vi)
+            t = float(o["time_s"])
             used.setdefault(v.get("name", ""), {})[fmt] = {"time_s": t, "face_x": o["face_x"]}
             if t not in frames: frames[t] = tune(frame(video, t, region), P["image"])
-            imgs.append((FILES[fmt] % suf, getattr(cover, fmt)(frames[t], o)))
+            screen = None
+            if o["layout"] and "screen" in P["layouts"][o["layout"]][PRESET_FMT[fmt]]:
+                panel = panel or facestrip.slide(layout, captions=os.path.basename(video) != workspace.CLEAN) or {}
+                if panel and t not in screens: screens[t] = tune(frame(video, t, panel), P["image"])
+                screen = screens.get(t)
+            imgs.append((FILES[fmt] % suf, cover.draw(fmt, frames[t], o, screen)))
             print("%s%s: frame %gs%s" % (fmt, " " + v["name"] if v else "", t,
                                          " face_x %s" % o["face_x"] if fmt == "youtube" else ""))
     valid = {FILES[f] % ("_" + v["name"] if v else "") for v in variants(S) for f in FORMATS}
@@ -474,15 +640,17 @@ def main(argv=None):
         with open(a.spec, encoding="utf-8") as f: S = json.load(f)
     except (OSError, ValueError) as e: sys.exit("spec: could not read %s: %s" % (a.spec, e))
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
-    P = check_face(preset.load(a.preset), a.preset)
+    P = check_layouts(check_face(preset.load(a.preset), a.preset), a.preset)
     region = facestrip.for_cli(P, a.layout, v, a.video, a.spec)
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
-    validate(S)
-    R = None
-    if uses_auto(S) or a.face:
-        R = read_face(a.face or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "face.json"), a.video, region)
-    return run(a.video, S, P, out, a.only, a.time, a.face_x, R, region)
+    validate(S, P)
+    need = uses_auto(S, P) | ({"neutral"} if a.face else set())
+    here = os.path.dirname(os.path.abspath(a.spec))
+    faces = {e: read_face(a.face if a.face and e == "neutral" else os.path.join(here, face_files(e)[0]), a.video,
+                          region, e) for e in sorted(need)}
+    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region,
+               preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)))
 
 
 if __name__ == "__main__":

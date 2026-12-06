@@ -36,3 +36,6 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 ## Covers
 
 <!-- What the author wants on covers: text style, face framing, variants they keep picking. -->
+<!-- Default layout: (none = the default arrangement | reaction | screen_banner | boxed): the agent writes it as
+     "layout" in thumb.json. Default expression: (neutral | reaction): "expression" in thumb.json (otherwise the
+     layout's). -->

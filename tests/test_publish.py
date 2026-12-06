@@ -238,6 +238,16 @@ class CoverAndDuration(unittest.TestCase):
         errors, _ = check(meta(cover={"variant": "Z", "reason": "x"}))
         self.assertTrue(any("cover variant 'Z'" in e for e in errors), errors)
 
+    def test_a_variant_with_a_cover_layout_is_chosen_by_its_name(self):
+        T = {"layout": "boxed", "variants": [{"name": "A", "vertical": {"time_s": 14}},
+                                             {"name": "B", "layout": "reaction", "expression": "reaction"}]}
+        M = meta(cover={"variant": "B", "reason": "Open face."})
+        errors, _ = check(M, thumb=T)
+        self.assertEqual(errors, [])
+        md = publish.render("x", publish.nfc(M), P, 45.0, T, [], {"B": {"vertical": {"time_s": 2.5, "face_x": 0.5}}})
+        self.assertIn("**Recommended: variant B.**", md)
+        self.assertIn("cover_B_9x16_1080x1920.png", md); self.assertIn("frame at ~2.5 s", md)
+
     def test_no_thumb_json(self):
         errors, _ = check(META, thumb=None)
         self.assertTrue(any("thumb.json" in e for e in errors), errors)

@@ -15,6 +15,10 @@ face.json counts them ("edge_frames", "edge_sides"), each candidate says which s
 EDGE. The run prints a WARNING only when a candidate is cut or more than EDGE_SHARE of the face frames are (edge_line);
 fewer, a one-line note.
 
+--expression reaction looks for a reaction face instead (a thumb.json "reaction" layout asks for it): the same
+score, but an open mouth and raised brows count as good (1 - their level), weights in the preset's "reaction" block
+(the rest from "neutral"); it writes face_reaction.json and face_reaction_candidates.jpg, beside the neutral files.
+
 Output in videos/<name>/ (or --out):
   face.json             the strip, candidates in order (t, score, face_x, face_y, edge and the detail) and, for every
                         frame, [t, score, face_x, face_y]
@@ -58,6 +62,7 @@ def penalties(bs, yaw=0.0, pitch=0.0, sharpness=1.0):
 
 
 EXPRESSION = ("eyes", "mouth", "smile", "brow")
+EXPRESSIONS = ("neutral", "reaction")  # which face to look for: a preset block of each name holds its weights
 
 
 def baseline(dets, q=0.1):
@@ -72,6 +77,32 @@ def baseline(dets, q=0.1):
 
 def subtract_baseline(p, base):
     return {k: max(0.0, v - base.get(k, 0.0)) if k in base else v for k, v in p.items()}
+
+
+GOOD = {"neutral": (), "reaction": ("mouth", "brow")}  # the levels each expression wants high
+
+
+def toward(p, expression):
+    """Penalties (after the baseline) for the face that expression looks for: "neutral" as they are; "reaction" turns
+    the mouth and brow levels around (1 - level), so an open mouth and raised brows score as good."""
+    return {k: 1.0 - v if k in GOOD[expression] else v for k, v in p.items()}
+
+
+def settings(P, expression="neutral"):
+    """The analysis settings of an expression: the preset's "neutral" block (fps, candidates... and weights) over
+    DEFAULTS, then the expression's own block (presets/thumbnail.json "reaction": its weights) over that."""
+    N = {**DEFAULTS, **P.get("neutral", {})}; W = {**DEFAULTS["weights"], **N.get("weights", {})}
+    if expression != "neutral":
+        E = P.get(expression, {}); N.update(E); W.update(E.get("weights", {}))
+    N["weights"] = W
+    return N
+
+
+def files(expression):
+    """(face.json, contact sheet) names for an expression: neutral keeps face.json; others get a suffix, so a
+    neutral and a reaction analysis of the same video live side by side."""
+    tag = "" if expression == "neutral" else "_" + expression
+    return "face%s.json" % tag, "face%s_candidates.jpg" % tag
 
 
 def score(p, weights):
@@ -204,8 +235,9 @@ def raw_sharpness(img, lms):
     return float(lap.var())
 
 
-def analyze(video, P, model=MODEL, region=None):
-    """region: the face strip (facestrip.strip(); default: the base layout's)."""
+def analyze(video, P, model=MODEL, region=None, expression="neutral"):
+    """region: the face strip (facestrip.strip(); default: the base layout's). expression: which face to look for
+    (EXPRESSIONS; settings and toward)."""
     region = region or facestrip.strip(P)
     try:
         import mediapipe as mp
@@ -215,7 +247,7 @@ def analyze(video, P, model=MODEL, region=None):
         sys.exit("face: MediaPipe is missing (pip install mediapipe numpy Pillow)")
     if not os.path.isfile(model):
         sys.exit("face: model not found at %s: %s" % (model, DOWNLOAD))
-    N = {**DEFAULTS, **P.get("neutral", {})}; N["weights"] = {**DEFAULTS["weights"], **N.get("weights", {})}
+    N = settings(P, expression)
     opts = vision.FaceLandmarkerOptions(
         base_options=mpt.BaseOptions(model_asset_path=model), running_mode=vision.RunningMode.IMAGE, num_faces=1,
         output_face_blendshapes=True, output_facial_transformation_matrixes=True)
@@ -243,15 +275,16 @@ def analyze(video, P, model=MODEL, region=None):
     for f, p in zip(raw, det):
         if f is None:
             scores.append(None); continue
-        p.update(subtract_baseline(p, base)); p["yaw"], p["pitch"] = f["yaw"], f["pitch"]
-        scores.append(score({k: v for k, v in p.items() if k in N["weights"]}, N["weights"]))
+        p.update(subtract_baseline(p, base))
+        scores.append(score({k: v for k, v in toward(p, expression).items() if k in N["weights"]}, N["weights"]))
+        p["yaw"], p["pitch"] = f["yaw"], f["pitch"]
     faces = [f for f in raw if f]
     sm = smooth(scores)
     dur = ts[-1] + 1.0 / N["fps"]
     idx = pick(ts, sm, N["candidates"], N["spacing_s"], N["margin_s"], dur - N["margin_s"],
                [bool(f and f["edge"]) for f in raw])
     return {
-        "video": os.path.basename(video), "strip": region, "fps": N["fps"], "weights": N["weights"],
+        "video": os.path.basename(video), "expression": expression, "strip": region, "fps": N["fps"], "weights": N["weights"],
         "baseline": {k: round(v, 3) for k, v in base.items()},
         "frames": len(ts), "no_face": sum(b is None for b in raw), "edge_frames": sum(bool(f["edge"]) for f in faces),
         "edge_sides": [k for k in SIDES if any(k in f["edge"] for f in faces)],
@@ -279,7 +312,7 @@ def contact_sheet(video, result, P, out):
     cols = 3; rows = (len(tiles) + cols - 1) // cols; th = tiles[0].height
     sh = Image.new("RGB", (cols * 366, rows * (th + 6)), (20, 27, 45))
     for i, t in enumerate(tiles): sh.paste(t, ((i % cols) * 366, (i // cols) * (th + 6)))
-    p = os.path.join(out, "face_candidates.jpg"); sh.save(p, quality=90)
+    p = os.path.join(out, files(result.get("expression", "neutral"))[1]); sh.save(p, quality=90)
     return p
 
 
@@ -304,15 +337,19 @@ def main(argv=None):
     ap.add_argument("--candidates", type=int, default=None, help="how many candidates (default: the preset's)")
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
                     "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json); the same one thumb.py uses")
+    ap.add_argument("--expression", choices=EXPRESSIONS, default="neutral",
+                    help="which face to look for: neutral (face.json) or reaction (face_reaction.json): the one a "
+                    "thumb.json layout asks for")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": facestrip.source})
     if not os.path.isfile(a.video): sys.exit("face: video not found: %s" % a.video)
     P = preset.load(a.preset)
-    if a.candidates: P.setdefault("neutral", {})["candidates"] = a.candidates
+    if a.candidates: P.setdefault(a.expression, {})["candidates"] = a.candidates
     out = a.out or v.dir
     os.makedirs(out, exist_ok=True)
-    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v, a.video, os.path.join(out, workspace.THUMB)))
-    p = os.path.join(out, "face.json")
+    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v, a.video, os.path.join(out, workspace.THUMB)),
+                expression=a.expression)
+    p = os.path.join(out, files(a.expression)[0])
     with open(p, "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, indent=1)
     print("%d frames (%d without a face) -> %s" % (R["frames"], R["no_face"], p))
     w = edge_line(R)

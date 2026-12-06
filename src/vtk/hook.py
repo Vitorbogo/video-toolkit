@@ -76,6 +76,20 @@ def _wrap(words, f, maxw):
     return [" ".join(x) for x in lines]
 
 
+def boxed_lines(d, lines, f, cx, y, lh, pad_x, pad_y, gap, box, text):
+    """The "boxed" look, shared with thumb.py's "boxed" cover layout: each line (text) on its own box, centred on cx,
+    the first box's top at y, gap between boxes. -> (y below the last box plus gap, [box rectangles])."""
+    rects = []
+    for ln in lines:
+        lw = f.getlength(ln)
+        x0 = cx - lw / 2 - pad_x
+        rects.append((x0, y, x0 + lw + 2 * pad_x, y + lh + 2 * pad_y))
+        d.rectangle(list(rects[-1]), fill=box)
+        d.text((cx, y + pad_y + lh / 2), ln, font=f, fill=text, anchor="mm")
+        y += lh + 2 * pad_y + gap
+    return y, rects
+
+
 def picture(h, P, brand, width, k=1.0):
     """The hook of check() as a transparent RGBA image `width` wide (the canvas at scale k) -> (image, y), y the
     top of the image on the canvas. Raises HookError when the preset has no "hook" block, the text doesn't fit even
@@ -114,15 +128,12 @@ def picture(h, P, brand, width, k=1.0):
     ink, surface, accent = (_rgb(brand["colors"][c]) for c in ("ink", "surface", "accent"))
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
     y = stroke
-    for ln in lines:
-        lw = f.getlength(ln)
-        if boxed:
-            x0 = (width - lw) / 2 - pad_x
-            d.rectangle([x0, y, x0 + lw + 2 * pad_x, y + lh + 2 * pad_y], fill=ink)
-            d.text((width / 2, y + pad_y + lh / 2), ln, font=f, fill=surface, anchor="mm")
-        else:
+    if boxed:
+        boxed_lines(d, lines, f, width / 2, y, lh, pad_x, pad_y, gap, ink, surface)
+    else:
+        for ln in lines:
             d.text((width / 2, y + lh / 2), ln, font=f, fill=ink, anchor="mm", stroke_width=stroke, stroke_fill=surface)
-        y += step
+            y += step
     if rule:
         rw = max(f.getlength(ln) for ln in lines) * 0.4
         d.rectangle([(width - rw) / 2, y + gap, (width + rw) / 2, y + gap + rule - 1], fill=accent)

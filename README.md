@@ -129,6 +129,7 @@ python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, wi
                                               # effects checked against plan.json and the render's duration first
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
 python3 src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else final.mp4) -> face.json + face_candidates.jpg
+python3 src/vtk/face.py --name <name> --expression reaction   # -> face_reaction.json, for a thumb.json "reaction" layout
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
 #    the 16:9 on the face. Score weights in presets/thumbnail.json ("neutral"). A fixed number in time_s still works.
 #    The face strip is the camera box of the video's layout (videos/<name>/preset.json, or --layout): whole on
@@ -138,6 +139,7 @@ python3 src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else fi
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
 python3 src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
+#    a variant's "layout" (reaction, screen_banner, boxed: presets/thumbnail.json "layouts") changes its arrangement
 python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 # 6. publishing: checks platform limits and generates videos/<name>/publish.md (titles, description, caption, hashtags, cover)
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover
