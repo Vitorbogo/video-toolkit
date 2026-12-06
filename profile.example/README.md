@@ -25,7 +25,7 @@ The spoken language is not a preference: the toolkit supports Portuguese and Eng
 ## Filling it over time
 
 Sort every lesson with one test: would it still be true with a different author, voice, room and mic? Then it is a
-**craft rule** and goes in the skill's gotchas (a topic with its own file, like `edit-video/jcut.md`, keeps them
+**craft rule** and goes in the skill's gotchas (a topic with its own file, like `edit-video/voice.md`, keeps them
 there). Otherwise it is a preference and goes here, in the file and section
 it belongs to, the moment the author decides it (usually at a review checkpoint):
 

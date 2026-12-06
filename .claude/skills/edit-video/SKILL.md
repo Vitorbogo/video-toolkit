@@ -47,7 +47,6 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      preview.
    - In the same review, propose the **sound effects** (skill `sound-effects`, `videos/<name>/sfx.json`) and, if the video lacks visual content or when asked, the **illustrations** (skill `illustrations`). Each item with the sentence where it goes.
    - Right after approval, write `meta.json` (skill `publish-video`).
-   - **J-cuts and L-cuts:** read `jcut.md` before picking joins.
    - **J-cuts** (the next piece's voice starts before its picture), if `profile/brand.md` uses them:
      pick joins from "J-cut candidates" in `edit-plan.md`, put them in `"jcut"` in `edit.json` (just `[t]`: length and
      area are chosen per join; if `profile/brand.md` says only the camera or only the slide waits, write that area

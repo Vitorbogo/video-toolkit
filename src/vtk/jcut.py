@@ -13,7 +13,7 @@ Here: the edit-time decisions, the craft rules that decide whether a join can ta
 variants.py), and the mouth measurement those rules need (MediaPipe, local). The picture timeline render.py draws
 from "j" (and every final time) is src/vtk/timeline.py's.
 
-Craft rules (true for any author; why in .claude/skills/edit-video/jcut.md):
+Craft rules (true for any author):
   - the gap removed at the join must be silence: over a removed filler or retake the borrowed footage shows the
     mouth forming other words;
   - the borrowed footage must show the author NOT speaking: no audio (a J-cut's ends before B's first word, an
