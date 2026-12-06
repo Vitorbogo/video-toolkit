@@ -82,6 +82,9 @@ sound still heard in a kept pause is listed under "Sound in kept pauses" in edit
 A hard cut's kept tail (the beat after the last word) ends before the mouth opens in it (craft rule,
 src/vtk/tails.py): getting ready for the next sentence, or forming a sound the cut removed. Listed under "Tails cut
 before the mouth opens" in edit-plan.md; without MediaPipe nothing is capped (warning).
+The opening is what the Shorts feed autoplays (craft rule): edit-plan.md's "Opening" line gives the final time of
+the first word (after "intro", cuts and J-cuts) and the first OPENING_WORDS s of captions; a first word after
+FIRST_WORD_MAX (0.5 s: silence, a breath, a long intro) is a warning, for the author to judge (an "intro" is theirs).
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -117,6 +120,10 @@ MIN_GAP = 0.12    # a cut shorter than this is a pointless jump cut (same limit 
 MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
 MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
 MAX_ZOOM = 1.2
+# craft rules for edit-plan.md's "Opening" (issue #91): the Shorts feed autoplays the opening, so a first word after
+# FIRST_WORD_MAX s (silence, a breath, a long intro) is a warning; the line shows the captions of OPENING_WORDS s
+FIRST_WORD_MAX = 0.5
+OPENING_WORDS = 2.0
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
 # edit.json's top-level keys (CODING_STANDARDS rule 3): each one is named in this docstring and in the edit-video
 # skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
@@ -392,6 +399,19 @@ def mmss(t):
     return f"{int(t // 60)}:{t % 60:04.1f}"
 
 
+def opening(plan, fps):
+    """(first, words): final time of the first word heard and the captions that start in the OPENING_WORDS seconds
+    after it, or None without captions. Captions follow the sound (timeline.py), so it counts "intro", a cut first
+    piece and a J-cut on the first join (the voice is heard at the join, before its picture)."""
+    caps = timeline.Timeline(plan, fps).captions()
+    if not caps: return None
+    first, texts = caps[0].x0, []  # a caption starts on its first word
+    for c in caps:
+        if c.x0 >= first + OPENING_WORDS: break
+        if not texts or texts[-1] != c.text: texts.append(c.text)  # a caption across a cut counts once
+    return first, " ".join(texts)
+
+
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
@@ -403,7 +423,14 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     if lang:
         o.append(f"Language: {lang[0]} ({lang[1]}); fillers from presets/fillers-{lang[0]}.json. "
                  "Wrong? Set \"lang\" in edit.json and run again with --force.\n")
-    av = list(warnings)  # the skill's: pace and how much was removed
+    op = opening(plan, fps)
+    if op:
+        o.append(f"Opening: first word at {op[0]:.1f} s, \"{op[1][:120]}\" (the first {OPENING_WORDS:g} s of "
+                 "captions, final time).\n")
+    av = list(warnings)  # the skill's: pace and how much was removed; the opening's wait
+    if op and op[0] > FIRST_WORD_MAX:
+        av.append(f"first word at {op[0]:.1f} s: above {FIRST_WORD_MAX:g} s the feed plays a silent opening and the "
+                  "viewer swipes away (start the first piece later, or a shorter \"intro\")")
     if wpm > 190: av.append(f"pace of {wpm:.0f} words per minute: above 190 feels rushed")
     if (total - dur) / total > 0.45: av.append(f"{(total - dur) / total * 100:.0f}% removed: above 45% is usually a wrong cut")
     if av: o += ["## Warnings\n"] + [f"- {a}" for a in av] + [""]

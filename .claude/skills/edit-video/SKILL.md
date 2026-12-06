@@ -39,7 +39,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
    - **Sound in kept pauses** (`edit-plan.md`): before Review 1, listen to each item (its range in the recording, or
      its pitch and level against the words around it). A stutter, an "ééé" or a stray sound: `trim` it, leaving
      ~0.05 s before the next word's onset. The end of a word the transcript timed short stays.
-   - 👀 **Review 1:** show `edit-plan.md` (what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
+   - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
    - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/brand.md` ("Cuts")
      wants them: in the same review, propose a few pauses to hold, each with its sentence and why: after a question
      put to the audience, after a strong statement, before a reveal. Judge from the transcript and from frames of
@@ -88,6 +88,12 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   on 3 of 31 tails. The meter misreads a hand over the mouth, a pout and a face in profile, so only a mouth still
   open at the cut counts and a turned face is not measured: if a listed tail looks wrong on the preview, look at its
   frames before blaming the cut.
+- **The opening decides whether the viewer stays** (the Shorts feed autoplays it in place of the cover).
+  `edit-plan.md`'s `Opening:` line gives the final time of the first word (counting `intro`, cuts and J-cuts; a
+  warning above 0.5 s) and the first ~2 s of captions. At Review 1, read that first second and say: any technical
+  jargon or unexplained term in it, and whether it opens on a concrete symptom ("your export keeps failing at 99%")
+  or a contrarian opinion, or on a preamble ("today I'm going to show you..."). **Point out, never rewrite** the
+  author's script: the fix is theirs (a cut that starts later, `intro`, a retake, or leaving it as is).
 - **A recording the app cut off** (Instagram stories stop at 60 s) ends mid-sentence: `cut` the unfinished words,
   and say so at Review 1.
 - **Trimming an "éé" Parakeet missed, right before a word:** Parakeet often starts that next word a few hundredths
