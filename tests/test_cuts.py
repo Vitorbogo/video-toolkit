@@ -349,6 +349,81 @@ class Decide(unittest.TestCase):
         lead = -plan[1]["j"][0]
         self.assertLessEqual(lead, 0.25 + (plan[0]["e"] - 3.05) + 1 / 30 + 1e-6)
 
+class Opening(unittest.TestCase):
+    """edit-plan.md's "Opening": seconds to the first word and the first words, in final time (issue #91)."""
+
+    def opening(self, md):
+        return next(l for l in md.splitlines() if l.startswith("Opening:"))
+
+    def test_intro_delays_the_first_word_and_warns(self):
+        ws = words(phrase("Seu export trava em noventa e nove por cento.", t0=3.0))
+        plan, removed, maybe = decide(self, ws, {"intro": 1.0}, total=8.0)
+        md = cuts.report(plan, removed, maybe, 8.0, fps=30)
+        self.assertIn("first word at 2.0 s", self.opening(md))
+        self.assertIn("\"Seu export trava", self.opening(md))
+        self.assertIn("first word at 2.0 s: above 0.5 s", md.split("## Warnings")[1])
+
+    def test_without_intro_the_engine_opens_on_the_word(self):
+        ws = words(phrase("Seu export trava em noventa e nove por cento.", t0=3.0))
+        plan, removed, maybe = decide(self, ws, total=8.0)
+        md = cuts.report(plan, removed, maybe, 8.0, fps=30)
+        self.assertIn("first word at 0.3 s", self.opening(md))  # the style's beat (engine "mid")
+        self.assertNotIn("first word at 0.3 s:", md)  # no opening warning
+
+    def test_first_piece_starting_mid_silence(self):
+        # a "keep" from 2.2 s holds 0.8 s of the silence before the first word (3.0 s)
+        ws = words(phrase("Seu export trava em noventa e nove por cento.", t0=3.0))
+        plan, removed, maybe = decide(self, ws, {"intro": 2.2}, total=8.0)
+        md = cuts.report(plan, removed, maybe, 8.0, fps=30)
+        self.assertIn("first word at 0.8 s", self.opening(md))
+        self.assertIn("first word at 0.8 s: above 0.5 s", md)
+
+    def test_a_cut_opening_measures_the_words_left(self):
+        # the preamble is cut by hand: the video opens on the symptom, the time counted from it
+        ws = words(phrase("Hoje eu vou mostrar.", t0=1.0) + phrase("Seu export trava.", t0=4.0))
+        plan, removed, maybe = decide(self, ws, {"cut": [[0.9, 2.6]]}, total=7.0)
+        line = self.opening(cuts.report(plan, removed, maybe, 7.0, fps=30))
+        self.assertIn("first word at 0.3 s", line)
+        self.assertIn("\"Seu export trava.\"", line)
+        self.assertNotIn("Hoje", line)
+
+    def test_a_jcut_on_the_first_join_counts_the_voice_not_the_picture(self):
+        # a silent first piece (1 s), then a J-cut: the voice of piece 1 is heard at the join, 0.5 s before its picture
+        plan = [{"s": 0.0, "e": 1.0, "ev": [], "wt": []},
+                {"s": 3.0, "e": 5.0, "ev": [[0.0, 1.0, "Seu export trava."]], "wt": [[0.0, 0.3, 0.6]],
+                 "j": [0.5, "both"]}]
+        self.assertEqual(cuts.opening(plan, 30), (1.0, "Seu export trava."))
+
+    def test_first_words_are_the_first_two_seconds_of_captions(self):
+        plan = [{"s": 0.0, "e": 6.0, "wt": [],
+                 "ev": [[0.1, 1.0, "Um dois"], [1.0, 2.0, "três quatro"], [2.2, 3.0, "cinco"]]}]
+        self.assertEqual(cuts.opening(plan, 30), (0.1, "Um dois três quatro"))
+        self.assertIsNone(cuts.opening([{"s": 0.0, "e": 2.0, "ev": []}], 30))
+
+
+class MaxDuration(unittest.TestCase):
+    """edit-plan.md warns when the final video runs past the author's max duration (issue #92): edit.json's
+    "max_duration" (the skill writes it from profile/), else the neutral 60 s; the warning names the source."""
+
+    def md(self, seconds, max_duration=None):
+        plan = [{"s": 0.0, "e": seconds, "ev": [[0.1, 1.0, "Oi."]], "wt": [[0.1]]}]
+        return cuts.report(plan, [], [], seconds, fps=30, max_duration=max_duration)
+
+    def test_without_the_key_the_default_is_60_s(self):
+        md = self.md(61.0)
+        self.assertIn("61 s long: above the 60 s target (default", md.split("## Warnings")[1])
+        self.assertNotIn("## Warnings", self.md(59.0))
+
+    def test_the_edit_json_value_wins(self):
+        md = self.md(50.0, max_duration=45)
+        self.assertIn("50 s long: above the 45 s target (\"max_duration\" in edit.json", md.split("## Warnings")[1])
+        self.assertNotIn("## Warnings", self.md(61.0, max_duration=90))
+
+    def test_exactly_at_the_limit_is_no_warning(self):
+        self.assertNotIn("## Warnings", self.md(60.0))
+        self.assertNotIn("## Warnings", self.md(45.0, max_duration=45))
+
+
 class English(unittest.TestCase):
     def test_um_is_a_filler_in_english_and_an_article_in_portuguese(self):
         en = words([("I", 0.0, 0.2), ("have", 0.3, 0.6), ("a", 0.7, 0.8), ("contract.", 0.9, 1.4),

@@ -1,6 +1,6 @@
 ---
 name: publish-video
-description: Writes the titles, description, TikTok caption, hashtags and cover recommendation of a video-toolkit video (videos/<name>/meta.json), in the video's spoken language, and generates publish.md. Use when a video's plan.json has been reviewed, when the final video/covers are generated, or when the user asks for a title, description, hashtags or "everything to post" (PT: título, descrição, legenda, hashtags, publicar, "tudo para postar").
+description: Writes the titles, description, TikTok caption, hashtags and cover recommendation of a video-toolkit video (videos/<name>/meta.json), in the video's spoken language, and generates publish.md. Use when a video's plan.json has been reviewed, when the final video/covers are generated, or when the user asks for a title, description, hashtags or "everything to post", and when the author pastes a published video's numbers (PT: título, descrição, legenda, hashtags, publicar, "tudo para postar", visualizações, retenção).
 ---
 
 # Publishing metadata
@@ -30,7 +30,9 @@ On `ERROR` it names each problem and generates nothing: fix `meta.json` and run 
   "lang": "en",
   "youtube_tags": ["optional"],
   "pinned_comment": "optional",
-  "notes": "optional"
+  "notes": "optional",
+  "never_use_hashtags": ["#optional"],
+  "series": { "name": "optional: playlist name", "part": 2, "of": 3, "previous": "part 1's video folder", "days": [1, 2] }
 }
 ```
 
@@ -39,9 +41,26 @@ On `ERROR` it names each problem and generates nothing: fix `meta.json` and run 
 - **Source of truth:** what the video actually says (`plan.json`/captions) and the source material, if the author points to one (`profile/channel.md`). Don't promise what the video doesn't deliver.
 - **Audience:** follow the video's content. The default is the broadest audience the topic serves; the channel's default audience, if any, is in `profile/channel.md`. A **niche** video (a specific audience or field) only when the content only serves that audience or the author says so. Niche source material doesn't make the video niche: an example from one field in a video on a general topic is an example, not the audience. Say in `hashtags_reason` which audience you assumed.
 - **Tone:** the one in `profile/channel.md`; without one, an experienced colleague talking to a colleague. Always: no condescension, no shouted CAPITALS, no promise of results (financial, professional or other).
-- **Title:** the concrete promise in the **first 50 characters** (the feed cuts it there). Give 3 options, the recommended one first. No bait the video doesn't deliver. No `<` or `>` (YouTube rejects them).
+- **Title:** the concrete promise in the **first 50 characters** (the feed cuts it there). Give 3 options, the recommended one first, one per pattern where the video fits it:
+  1. a direct comparison or capability test ("Which Phone Takes Better Night Photos?");
+  2. a counterintuitive warning, "the truth about" ("The Truth About Standing Desks");
+  3. the exact name of a new release + its practical change ("Python 3.14: Faster Startup, Fewer Imports").
+  Skip a pattern the content doesn't fit (write another option instead): never force one into bait the video doesn't deliver. No `<` or `>` (YouTube rejects them).
+- **Title vs recording:** before writing `meta.json`, check each title against the captions (`plan.json`) or `transcript.json`: every claim and every name in it is said in the video. One that isn't: rewrite the title, don't keep it.
 - **Description and caption:** the hook fits in ~100 characters (what shows before "more"). Then: 1 to 2 sentences on what the viewer takes from the video and a call to the next step (next video, related material). No made-up links: if there is no real link, don't add one.
-- **Hashtags:** default 3 to 5 per platform, one broad on the topic + the rest specific to the video's content, in the video's language. An audience hashtag (e.g. `#<Topic>For<Profession>`) only on a niche video. Use the hashtags `profile/channel.md` marks as decided. For the rest, propose them, mark them as a proposal in `hashtags_reason`, and treat each video's earlier choices as proposals too. CamelCase (`#VideoEditing`, `#EdicaoDeVideo`). YouTube's first ones may show above the title (not confirmed on Shorts): the most important go first. No generic "reach" hashtag by default. Going outside the 3 to 5 range only with a justification in `hashtags_reason` (`publish.py` warns).
-- **Cover:** choose among the `thumb.json` variants (its `name` goes in `cover.variant`), following `profile/brand.md` ("Covers"), and justify it in one sentence (open face, text readable on a phone, a frame that represents the video).
+- **Hashtags:** default 3 to 5 per platform, one broad on the topic + the rest specific to the video's content, in the video's language. An audience hashtag (e.g. `#<Topic>For<Profession>`) only on a niche video. Use the hashtags `profile/channel.md` marks as decided. For the rest, propose them, mark them as a proposal in `hashtags_reason`, and treat each video's earlier choices as proposals too. CamelCase (`#VideoEditing`, `#EdicaoDeVideo`), but the platform reads a hashtag in lowercase, no spaces: before proposing one, read it that way and look for an accidental word across the joins (`#UsarIA` is `#usaria`, another word and another page). `publish.md` lists each in that form. Never propose one `profile/channel.md` lists as never-use, and copy that list into `meta.json` `"never_use_hashtags"` (`publish.py` refuses a match, in any case; no list = no check). YouTube's first ones may show above the title (not confirmed on Shorts): the most important go first. No generic "reach" hashtag by default. Going outside the 3 to 5 range only with a justification in `hashtags_reason` (`publish.py` warns).
+- **Pinned comment:** ends with a yes/no question (one tap to answer; `publish.py` warns otherwise). In a series, it points to the next part once that part is up.
+- **Series** (a topic recorded as several parts): add `"series"`; `publish.md` gets the posting order, the Related video step, the playlist and the next part. `previous` is part N-1's `videos/<name>` folder. Default cadence one part every 1 to 2 days, never two the same day; a different one in `profile/channel.md` ("Series") goes into `"days"`. Before writing part 1's `meta.json`, check its captions (`plan.json`) or `transcript.json`: part 1 delivers something complete without the rest (a viewer from the feed may never see part 2). If it doesn't, tell the author what is missing. Later parts open with one line of context for a viewer who skipped part 1; check that it is in the recording.
+- **Cover:** choose among the `thumb.json` variants (its `name` goes in `cover.variant`, whatever its `"layout"`), following `profile/brand.md` ("Covers"), and justify it in one sentence (open face, text readable on a phone, a frame that represents the video, text and face inside the central 3:4 band the channel grid keeps).
 - **Platform facts** (limits, cover rules) don't go here: if you need a new number, update `presets/publish.json` after checking the official source.
 - **No paid API and no sending audio/video out.**
+
+## After publishing: the performance log
+When you deliver `publish.md`, ask the author for the video's numbers at **48 h** and at **7 days** after posting: a YouTube Studio screenshot or an Ask Studio answer. Shorts have no A/B test, so a hook, cover or length is judged against other videos at the same age.
+```bash
+.venv/bin/python src/vtk/stats.py set --name <name> --age 48h --date <day read> --views N --viewed P --avg-viewed P --drops 2.5,11 --title-pattern comparison
+.venv/bin/python src/vtk/stats.py compare   # every published video side by side, 48 h then 7 d; lists the ones missing each
+```
+- Write only what is legible in what was pasted. A number you can't read: leave its flag out (it stays null) and tell the author, never estimate it. `--viewed` is "Viewed (vs. swiped away)"; `--drops` are the seconds where the retention curve falls.
+- `--title-pattern` is the pattern of the posted title (`meta.json`'s first): `comparison`, `warning`, `release` or `other`. The hook, cover, title and length come from the video's files.
+- `stats.py` refuses an age other than `48h`/`7d` and a viewed % outside 0 to 100 (average percentage viewed can pass 100: a Short that loops). Nothing is fetched: the numbers only come from the author.

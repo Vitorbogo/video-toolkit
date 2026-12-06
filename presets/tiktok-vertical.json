@@ -58,6 +58,19 @@
     "highlight": "#F5A623",
     "outline_color": "#141B28"
   },
+  "hook": {
+    "_note": "edit.json \"hook\" (src/vtk/hook.py): text over the opening. Colors and font from the brand slots; here only sizes (canvas px) and position. top: the block's top edge (over the slide panel here); it must end above the caption strip. Text that doesn't fit shrinks from size to size_min, then is refused.",
+    "top": 790,
+    "margin_x": 90,
+    "size": 72,
+    "size_min": 44,
+    "max_lines": 3,
+    "line_height": 1.2,
+    "pad_x": 26,
+    "pad_y": 8,
+    "gap": 10,
+    "rule": 6
+  },
   "audio": {
     "_note": "Noise reduction OFF by default: afftdn can make a clean voice robotic. Only turn denoise on if background noise shows up, comparing before/after. Gentle 2:1 compressor. Voice EQ/exciter: none by default; the author's treatment is in profile/voice.md. pre_limiter 'auto': postaudio computes the limit that keeps loudnorm linear (the old 1.0 did nothing and loudnorm fell back to dynamic mode). tp_margin_db: peak headroom for AAC; the final limiter sits at TP - tp_margin_db and the result is measured. chain: 'on' (this chain) or 'off' (the voice as recorded: only the effects, the final limiter and the AAC encode; no loudness target).",
     "highpass_hz": 80,

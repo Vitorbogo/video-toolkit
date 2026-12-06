@@ -66,7 +66,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import captions, ff, look, timeline, transitions
+from vtk import brand as brand_mod, captions, ff, hook as hook_mod, look, timeline, transitions
 from vtk import lang as lng
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
@@ -77,6 +77,7 @@ VERSION = 5  # changes when the way of rendering changes: forces the clips to be
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
 CAPTION_RE = re.compile(r"^c(\d+)-cap[-.]")
 CLEAN_RE = re.compile(r"^c(\d+)-clean\.(mov|mov\.part|json)$")  # the uncaptioned clips (clean)
+HOOK_RE = re.compile(r"^c(\d+)-hook\.png$")  # the hook overlay (src/vtk/hook.py) of the clips it is on
 FINAL_RENDER = {"out": workspace.RENDER, "scale": 1.0, "crf": "20"}  # --name's output folder and quality
 PREVIEW_RENDER = {"out": "render_prev", "scale": 0.5, "crf": "30"}   # --preview: light, to watch before the final
 
@@ -183,9 +184,11 @@ def blur_graph(boxes, size, src="v0", tag=""):
     return "".join(g), cur
 
 
-def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, captions=True):
+def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, captions=True, hook=None, brand=None):
     """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: the clean clip's,
-    which leaves the captions out (ev, wt, subtitles, lang) and never equals the captioned clip's."""
+    which leaves the captions out (ev, wt, subtitles, lang) and the hook, and never equals the captioned clip's.
+    hook = {"spec": hook.check()'s, "end": its end in clip time} on a clip it is drawn on, else None; with the
+    preset's "hook" block and brand (colors, title font) it is part of the hash."""
     clean = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
     st = os.stat(video)
     data = {"v": VERSION, "s": c["s"], "e": c["e"], "ev": c["ev"], "wt": c.get("wt"), "z": z, "blur": c.get("blur", []),
@@ -196,18 +199,23 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, capt
             "video": [video, st.st_size, int(st.st_mtime)]}
     if panel:  # (file, start in the final video): the illustration changed or the piece moved in the timeline
         pt = os.stat(panel[0]); data["panel"] = [panel[0], pt.st_size, int(pt.st_mtime), round(panel[1], 4)]
+    if hook and captions:
+        data["hook"] = {**hook, "end": round(hook["end"], 4), "cfg": clean(P.get("hook") or {}),
+                        "brand": brand and {"colors": brand["colors"], "font": brand["fonts"]["title"]}}
     if not captions:
         for k in ("ev", "wt", "subtitles", "lang"): del data[k]
         data["clean"] = True
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None):
+def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None, hook=None):
     """ff.run arguments of the picture-only clip of nq frames. c = {"s": camera source start, "ev", "wt", "blur"} plus, when the slide comes
     from another moment of the recording (J-cut on one area only), "ss" (slide source start) and "bs" (its blur).
     caption = (concat list with the caption PNGs, strip height), from captions.overlay; None: the clean clip, the
     same picture ([t2]) without them.
-    panel = (illustration video, start of this clip in the final video) or None: in place of the cropped slide."""
+    panel = (illustration video, start of this clip in the final video) or None: in place of the cropped slide.
+    hook = (hook PNG, its y on the canvas, the clip time it ends at) or None: drawn over the captioned picture until
+    then (src/vtk/hook.py); the clean clip never gets one."""
     even = lambda x: int(round(x * scale / 2)) * 2
     cv, L, S = P["canvas"], P["layout"], P["source"]
     fps = cv["fps"]; W, H = even(cv["w"]), even(cv["h"])
@@ -233,14 +241,19 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
         else:
             slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         pic = slide + f"[bg][cam]overlay=0:{cam_y}:shortest=1[t1];[t1][sl]overlay={sl_x}:{sl_y}[t2];"
+    extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
+             ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
           f"[0:v]{grab()}[v0];{bg}" + pic + ("" if caption is None else
           f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]"))
-    extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
-             ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
+    last = "t2" if caption is None else "v"
+    if hook and caption is not None:  # its own input, after the caption list and the panel's or the slide's
+        hi = 2 + (1 if extra else 0)
+        fg += f";[{hi}:v]format=rgba[hk];[v][hk]overlay=0:{hook[1]}:enable='lt(t,{hook[2]:.4f})'[vh]"
+        extra = extra + ["-loop", "1", "-framerate", str(fps), "-t", f"{D + 0.5:.3f}", "-i", hook[0]]; last = "vh"
     return ["-y", "-ss", f"{c['s']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video,
             *([] if caption is None else ["-f", "concat", "-safe", "0", "-i", caption[0]]), *extra,
-            "-filter_complex", fg, "-map", "[t2]" if caption is None else "[v]", "-an", "-frames:v", str(nq),
+            "-filter_complex", fg, "-map", f"[{last}]", "-an", "-frames:v", str(nq),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(fps), "-f", "mov", out]
 
 
@@ -275,6 +288,13 @@ def clips(tl, zooms):
     return out
 
 
+def hook_ends(pics, until):
+    """clips()'s list and the hook's "until" (final time; None: no hook) -> per clip, the clip time the hook ends at,
+    or None when the clip starts at or after it. Final time, not pieces: a J/L-cut on the first join moves the clip
+    edges, never the hook."""
+    return [None if until is None or start >= until - 1e-6 else round(until - start, 6) for _, _, _, start in pics]
+
+
 def clean(outdir, total):
     """Deletes clips/sidecars of pieces that left the plan, leftovers of an interrupted render and old .mp4/.z files."""
     for f in os.listdir(outdir):
@@ -286,6 +306,9 @@ def clean(outdir, total):
             os.remove(os.path.join(outdir, f))
         m = CLEAN_RE.match(f)
         if m and (int(m.group(1)) >= total or m.group(2) == "mov.part"):
+            os.remove(os.path.join(outdir, f))
+        m = HOOK_RE.match(f)
+        if m and int(m.group(1)) >= total:
             os.remove(os.path.join(outdir, f))
 
 
@@ -340,13 +363,15 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None, clean_video=None):
+                lang=None, clean_video=None, hook=None, brand=None):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
     the slide. lang: spoken language code, for the caption line breaks (None: punctuation and balance only).
     clean_video: path of the uncaptioned picture (videos/<name>/clean.mp4), written once every clean clip is ready and
-    deleted until then; None: not made. Raises RenderError."""
+    deleted until then; None: not made. hook: edit.json's "hook" (src/vtk/hook.py; None: no overlay), drawn with
+    brand (brand.load()'s slots; None: the default brand) on the captioned clips before its "until". Raises
+    RenderError."""
     # ffmpeg runs with cwd=out (the caption list points to the PNGs there): relative paths used to break
     out, video = os.path.abspath(out), os.path.abspath(video)
     clean_path = clean_video and os.path.abspath(clean_video)
@@ -361,6 +386,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     fps = P["canvas"]["fps"]
     lp = lng.load(lang) if lang else None  # the caption line breaks' language
     tl, zooms = check_plan(plan, fps)
+    try:
+        hook = hook_mod.check(hook, tl.frames[0] / fps)
+    except hook_mod.HookError as e:
+        raise RenderError(f"render: {e}")
+    if hook and brand is None: brand = brand_mod.load(None)
     for n, c in enumerate(plan):
         if not slide and c.get("j") and len(c["j"]) > 1 and c["j"][1] == "slide":
             raise RenderError(f"render: piece {n} has a slide-only J/L-cut (\"j\": [.., \"slide\"]), and this preset "
@@ -387,6 +417,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
     pics = clips(tl, zooms)
+    ends = hook_ends(pics, hook and hook["until"])
     clean(out, len(pics))
     sound(out, plan, tl.frames, P, video)
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
@@ -399,16 +430,25 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     even = lambda x: int(round(x * scale / 2)) * 2
     for n, (c, nq, z, start) in enumerate(pics):
         pn = (panel, start) if panel else None
+        hk = None if ends[n] is None else {"spec": hook, "end": ends[n]}
         for tag in ("", "-clean") if clean_path else ("",):
-            h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn, lang, captions=not tag)
+            h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn, lang, captions=not tag, hook=hk, brand=brand)
             base = os.path.join(out, f"c{n:02d}{tag}")
             if not ready(out, n, h, tag):
                 if time.time() - t0 > budget: break
                 caption = None if tag else captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"],
                                                             even(P["canvas"]["w"]), scale, lp)
+                drawn = None
+                if hk and not tag:
+                    try:
+                        png, y = hook_mod.write(hook, P, brand, even(P["canvas"]["w"]), scale,
+                                                os.path.join(out, f"c{n:02d}-hook.png"))
+                    except hook_mod.HookError as e:
+                        raise RenderError(f"render: {e}")
+                    drawn = (png, y, hk["end"])
                 try:
-                    ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn),
-                           cwd=out)
+                    ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn,
+                                    drawn), cwd=out)
                 except ff.FFmpegError as e:
                     if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
                     raise RenderError(f"render: clip {n}{' (clean)' if tag else ''}: {e}")
@@ -465,10 +505,12 @@ def main(argv=None):
     clean = v.path(workspace.CLEAN) if v else None
     if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
+    hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
-                        clean_video=clean if final else None)
+                        clean_video=clean if final else None, hook=hook,
+                        brand=brand_mod.load() if hook is not None else None)
     except RenderError as e:
         raise SystemExit(str(e))
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"

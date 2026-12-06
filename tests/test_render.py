@@ -440,6 +440,101 @@ class CleanResume(CleanRendered):
         self.assertFalse(os.path.exists(os.path.join(self.d, "clean.mp4")))
 
 
+HOOK = {"text": "Hook", "style": "boxed", "until": 0.6}
+SMALL_HOOK = {"top": 120, "margin_x": 10, "size": 16, "size_min": 10, "pad_x": 4, "pad_y": 2, "gap": 2, "rule": 1}
+JPLAN = [{"s": 0.3, "e": 1.0, "ev": [[0, 0.6, "Um dois"]]},  # a J-cut on the first join: the voice of piece 1
+         {"s": 2.0, "e": 2.7, "ev": [[0, 0.6, "três"]], "j": [0.4, "both"]}]  # starts 0.4 s before its picture
+
+
+class HookTiming(unittest.TestCase):
+    """The hook ends at "until" in final time, whatever the clips: per clip, the time it ends at (clip time)."""
+
+    def ends(self, plan, until):
+        return render.hook_ends(render.clips(*render.check_plan(plan, 30)), until)
+
+    def test_a_j_cut_on_the_first_join_does_not_stretch_it(self):
+        self.assertEqual(self.ends(JPLAN, 0.6), [0.6, None])  # clip 0 runs to 1.1 s: the hook still ends at 0.6
+
+    def test_an_l_cut_carries_it_into_the_next_clip(self):
+        plan = [JPLAN[0], dict(JPLAN[1], j=[-0.4, "both"])]  # the picture switches at 0.3 s
+        ends = self.ends(plan, 0.6)
+        self.assertEqual(ends[0], 0.6); self.assertAlmostEqual(ends[1], 0.3); self.assertEqual(len(ends), 2)
+
+    def test_no_hook_no_ends(self):
+        self.assertEqual(self.ends(JPLAN, None), [None, None])
+
+
+class HookHash(Resume):
+    def test_the_hook_changes_only_the_captioned_clip(self):
+        hk = lambda **kw: dict({"spec": HOOK, "end": 0.6}, **kw)
+        base = self.h()
+        self.assertEqual(base, render.clip_hash(SEG, 1.0, P, "", 1.0, "20", self.video, hook=None))
+        with_hook = {render.clip_hash(SEG, 1.0, P, "", 1.0, "20", self.video, hook=x)
+                     for x in (hk(), hk(spec=dict(HOOK, text="Other")), hk(end=0.3))}
+        self.assertEqual(len(with_hook), 3); self.assertNotIn(base, with_hook)
+        clean = lambda x: render.clip_hash(SEG, 1.0, P, "", 1.0, "20", self.video, hook=x, captions=False)
+        self.assertEqual(clean(hk()), clean(None))  # clean.mp4 has no hook
+
+
+class HookRendered(CleanRendered):
+    PLAN = JPLAN
+
+    @classmethod
+    def render(cls, plan, **opts):
+        P = preset.merge(preset.load(cls.preset), {"subtitles": cls.SMALL, "hook": SMALL_HOOK})
+        with contextlib.redirect_stdout(io.StringIO()):
+            return render.render_plan(plan, P, cls.video, cls.out, clean_video=os.path.join(cls.d, "clean.mp4"),
+                                      **dict({"hook": HOOK}, **opts))
+
+    def white(self, path, t, k=1):
+        """Share of white pixels where the boxed hook sits (x 66-114, y 122-140 at k = 1; over the slide, which has
+        no white there): over half with the hook, none without."""
+        w, h = int(180 * k), int(320 * k)
+        px = ff.grab(path, t, None, (w, h))
+        box = [(x, y) for y in range(int(122 * k), int(140 * k)) for x in range(int(66 * k), int(114 * k))]
+        return sum(all(c > 200 for c in px[(y * w + x) * 3:(y * w + x) * 3 + 3]) for x, y in box) / len(box)
+
+
+@media.skip_without_ffmpeg
+class Hook(HookRendered):
+    def test_drawn_only_until_its_end_in_final_time(self):
+        final = self.path("final.mov")
+        for t in (0.1, 0.5):
+            self.assertGreater(self.white(final, t), 0.5, t)
+        for t in (0.7, 1.0, 1.3):  # 0.7-1.1 s is still clip 0 (the J-cut): the hook is gone all the same
+            self.assertLess(self.white(final, t), 0.05, t)
+
+    def test_clean_mp4_has_no_hook(self):
+        self.assertEqual(self.result.rendered, [0, 1])
+        for t in (0.1, 0.5):
+            self.assertLess(self.white(self.result.clean, t), 0.05, t)
+
+    def test_the_preview_shows_it(self):
+        P = preset.merge(preset.load(self.preset), {"subtitles": self.SMALL, "hook": SMALL_HOOK})
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = render.render_plan(self.PLAN, P, self.video, os.path.join(self.d, "prev"), scale=0.5, crf="30",
+                                   hook=HOOK)
+        self.assertGreater(self.white(r.final, 0.3, 0.5), 0.5)
+        self.assertLess(self.white(r.final, 0.9, 0.5), 0.05)
+
+    def test_until_past_the_first_piece_is_a_render_error(self):
+        with self.assertRaises(render.RenderError) as e:
+            self.render(self.PLAN, hook=dict(HOOK, until=0.9))
+        self.assertIn("first piece", str(e.exception))
+
+
+@media.skip_without_ffmpeg
+class HookResume(HookRendered):
+    def test_a_hook_change_redoes_only_the_clip_it_is_on(self):
+        clean = self.path("c00-clean.mov"); before = os.stat(clean).st_mtime_ns
+        r = self.render(self.PLAN, hook=dict(HOOK, text="Other"))
+        self.assertEqual((r.rendered, os.stat(clean).st_mtime_ns), ([0], before))  # never the clean clips
+        self.assertGreater(self.white(r.final, 0.3), 0.5)
+        r = self.render(self.PLAN, hook=None)  # the key removed: no overlay
+        self.assertEqual(r.rendered, [0])
+        self.assertLess(self.white(r.final, 0.3), 0.05)
+
+
 @media.skip_without_ffmpeg
 class Budget(Rendered):
     PLAN = RealRender.PLAN
@@ -536,6 +631,14 @@ class Name(unittest.TestCase):
             open(clean, "w").close()
             self.assertIsNone(self.main(["--name", "clip", "--video", "rec.mov", *argv])["clean_video"])
             self.assertFalse(os.path.exists(clean), argv)  # it would no longer match the plan
+
+    def test_the_hook_comes_from_edit_json_with_the_brand(self):
+        c = self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
+        self.assertIsNone(c["hook"])  # no key: no overlay
+        dump({"hook": HOOK}, os.path.join(self.dir, "edit.json"))
+        c = self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
+        self.assertEqual(c["hook"], HOOK)
+        self.assertLessEqual({"ink", "surface", "accent"}, set(c["brand"]["colors"]))
 
     def test_out_equal_to_the_render_folder_is_the_final_render(self):
         c = self.main(["--name", "clip", "--video", "rec.mov", "--out", os.path.join(self.dir, "render")])

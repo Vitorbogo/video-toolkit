@@ -93,8 +93,8 @@ class ThumbAuto(unittest.TestCase):
         for bad in ({"time_s": "automatic"}, {"time_s": "auto:0"}, {"time_s": 3, "face_x": "middle"}):
             with self.assertRaises(SystemExit):
                 thumb.validate({"title": "x", **bad})
-        self.assertTrue(thumb.uses_auto({"title": "x", "time_s": 3, "youtube": {"face_x": "auto"}}))
-        self.assertFalse(thumb.uses_auto({"title": "x", "time_s": 3}))
+        self.assertEqual(thumb.auto_expressions({"title": "x", "time_s": 3, "youtube": {"face_x": "auto"}}), {"neutral"})
+        self.assertEqual(thumb.auto_expressions({"title": "x", "time_s": 3}), set())
 
     def test_missing_face_json_explains_what_to_run(self):
         with tempfile.TemporaryDirectory() as d:
@@ -169,7 +169,47 @@ class Edge(unittest.TestCase):
         self.assertTrue(face.edge_line(R).startswith("WARNING"))
 
 
+class Expression(unittest.TestCase):
+    """reaction: the same score, but an open mouth and raised brows count as good instead of bad."""
+    from vtk import preset as _preset
+    P = _preset.load(os.path.join(ROOT, "presets/thumbnail.json"))
+
+    def frame_score(self, bs, expression):
+        N = face.settings(self.P, expression)
+        return face.score(face.toward(face.penalties(bs), expression), N["weights"])
+
+    def test_reaction_prefers_the_open_mouth_and_raised_brows_neutral_avoids(self):
+        rest, wow = {}, {"jawOpen": 0.7, "browInnerUp": 0.8}
+        self.assertLess(self.frame_score(rest, "neutral"), self.frame_score(wow, "neutral"))
+        self.assertLess(self.frame_score(wow, "reaction"), self.frame_score(rest, "reaction"))
+
+    def test_a_blink_is_bad_in_both(self):
+        wow = {"jawOpen": 0.7, "browInnerUp": 0.8}
+        blink = dict(wow, eyeBlinkLeft=0.9, eyeBlinkRight=0.9)
+        for e in face.EXPRESSIONS:
+            with self.subTest(e=e): self.assertLess(self.frame_score(wow, e), self.frame_score(blink, e))
+
+    def test_reaction_weights_come_from_the_preset_the_rest_from_neutral(self):
+        N = face.settings(self.P, "reaction")
+        self.assertEqual(N["weights"], {**face.DEFAULTS["weights"], **self.P["reaction"]["weights"]})
+        self.assertEqual(N["fps"], self.P["neutral"]["fps"])
+        self.assertEqual(face.settings(self.P, "neutral")["weights"], {**face.DEFAULTS["weights"], **self.P["neutral"]["weights"]})
+
+    def test_each_expression_has_its_own_files(self):
+        self.assertEqual(face.files("neutral"), ("face.json", "face_candidates.jpg"))
+        self.assertEqual(face.files("reaction"), ("face_reaction.json", "face_reaction_candidates.jpg"))
+
+
 class Cli(unittest.TestCase):
+    def test_expression_reaction_is_passed_to_the_analysis(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            os.mkdir(os.path.join(d, "clip")); open(os.path.join(d, "clip", "final.mp4"), "w").close()
+            seen = []
+            def analyze(video, P, model, region, expression="neutral"): seen.append(expression); raise SystemExit("stop")
+            with mock.patch.object(face, "analyze", analyze), quiet(), self.assertRaises(SystemExit):
+                face.main(["--name", "clip", "--expression", "reaction"])
+            self.assertEqual(seen, ["reaction"])
+
     def test_name_alone_reads_the_final_video_of_that_folder(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
             with self.assertRaises(SystemExit) as e:
@@ -182,7 +222,7 @@ class Cli(unittest.TestCase):
             os.mkdir(os.path.join(d, "clip")); open(os.path.join(d, "clip", "final.mp4"), "w").close()
             with open(os.path.join(d, "clip", "thumb.json"), "w") as f: json.dump({"face_region": R}, f)
             seen = []
-            def analyze(video, P, model, region): seen.append(region); raise SystemExit("stop")
+            def analyze(video, P, model, region, **kw): seen.append(region); raise SystemExit("stop")
             with mock.patch.object(face, "analyze", analyze), quiet(), self.assertRaises(SystemExit):
                 face.main(["--name", "clip"])
             self.assertEqual([{k: s[k] for k in "xywh"} for s in seen], [R])

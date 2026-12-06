@@ -1,0 +1,203 @@
+"""stats.py: the performance log videos/<name>/stats.json (48 h and 7 d snapshots) and the comparison across videos.
+
+    python3 -m unittest discover tests
+"""
+import contextlib, io, json, os, sys, tempfile, unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+from vtk import stats, video
+
+SNAP = {"date": "2026-12-08", "views": 1200, "viewed_pct": 71.5, "avg_viewed_pct": 88, "drops_s": [2.5, 11]}
+
+
+def snap(**over):
+    s = dict(SNAP)
+    s.update(over)
+    return s
+
+
+class Validate(unittest.TestCase):
+    def assertError(self, S, snippet):
+        errors = stats.validate(S)
+        self.assertTrue(any(snippet in e for e in errors), f"expected '{snippet}' in {errors}")
+
+    def test_valid_log(self):
+        S = {"used": {"hook": "boxed", "cover": "A", "duration_s": 42.3, "title_pattern": "comparison"},
+             "snapshots": {"48h": SNAP, "7d": snap(views=5000)}}
+        self.assertEqual(stats.validate(S), [])
+
+    def test_age_is_48h_or_7d(self):
+        self.assertError({"used": {}, "snapshots": {"24h": SNAP}}, "24h")
+
+    def test_viewed_pct_between_0_and_100(self):
+        for bad in (-1, 100.5, "70", True):
+            self.assertError({"used": {}, "snapshots": {"48h": snap(viewed_pct=bad)}}, "viewed_pct")
+        for ok in (0, 100, 55.5):
+            self.assertEqual(stats.validate({"used": {}, "snapshots": {"48h": snap(viewed_pct=ok)}}), [])
+
+    def test_avg_viewed_pct_can_pass_100_when_a_short_loops(self):
+        for bad in (-1, "70", True):
+            self.assertError({"used": {}, "snapshots": {"48h": snap(avg_viewed_pct=bad)}}, "avg_viewed_pct")
+        for ok in (0, 100, 137.5):
+            self.assertEqual(stats.validate({"used": {}, "snapshots": {"48h": snap(avg_viewed_pct=ok)}}), [])
+
+    def test_a_value_not_legible_is_null_never_guessed(self):
+        S = {"used": {}, "snapshots": {"48h": snap(views=None, viewed_pct=None, avg_viewed_pct=None, drops_s=None)}}
+        self.assertEqual(stats.validate(S), [])
+
+    def test_views_whole_and_not_negative(self):
+        for bad in (-3, 1.5, "1k"):
+            self.assertError({"used": {}, "snapshots": {"48h": snap(views=bad)}}, "views")
+
+    def test_date_read_is_required(self):
+        self.assertError({"used": {}, "snapshots": {"48h": snap(date="08/12")}}, "date")
+        S = {"used": {}, "snapshots": {"48h": {k: v for k, v in SNAP.items() if k != "date"}}}
+        self.assertError(S, "date")
+
+    def test_drops_are_seconds(self):
+        self.assertError({"used": {}, "snapshots": {"48h": snap(drops_s=[-1])}}, "drops_s")
+        self.assertError({"used": {}, "snapshots": {"48h": snap(drops_s=3)}}, "drops_s")
+
+    def test_unknown_keys(self):
+        self.assertError({"used": {}, "snapshots": {"48h": snap(likes=3)}}, "likes")
+        self.assertError({"used": {"mood": "x"}, "snapshots": {}}, "mood")
+
+    def test_title_pattern_is_one_of_the_known(self):
+        self.assertError({"used": {"title_pattern": "clickbait"}, "snapshots": {}}, "title_pattern")
+
+
+USED_A = {"hook": "boxed", "cover": "A", "title": "Which phone is better", "title_pattern": "comparison", "duration_s": 42.3}
+USED_B = {"hook": "none", "cover": "B", "title": "The truth about desks", "title_pattern": "warning", "duration_s": 58}
+
+
+class Compare(unittest.TestCase):
+    LOGS = {"video-a": {"used": USED_A, "snapshots": {"48h": SNAP, "7d": snap(views=5000, date="2026-12-13")}},
+            "video-b": {"used": USED_B, "snapshots": {"48h": snap(views=300, viewed_pct=55, drops_s=[1])}},
+            "video-c": None}  # published, no stats.json yet
+
+    def test_one_row_per_video_with_the_snapshot(self):
+        out = stats.compare(self.LOGS, "48h")
+        rows = [l for l in out.splitlines() if l.startswith("video-")]
+        self.assertEqual([r.split()[0] for r in rows], ["video-a", "video-b"])
+        a, b = rows
+        for x in ("boxed", "A", "comparison", "42.3", "1200", "71.5", "88", "2.5,11"):
+            self.assertIn(x, a)
+        for x in ("none", "B", "warning", "58", "300", "55", "1"):
+            self.assertIn(x, b)
+
+    def test_videos_missing_the_snapshot_are_listed(self):
+        out = stats.compare(self.LOGS, "7d")
+        rows = [l for l in out.splitlines() if l.startswith("video-")]
+        self.assertEqual([r.split()[0] for r in rows], ["video-a"])
+        self.assertIn("5000", rows[0])
+        missing = [l for l in out.splitlines() if l.startswith("Missing")]
+        self.assertEqual(len(missing), 1)
+        self.assertIn("video-b", missing[0])
+        self.assertIn("video-c", missing[0])
+
+    def test_a_value_not_legible_shows_as_unknown(self):
+        logs = {"v": {"used": {"hook": "none"}, "snapshots": {"48h": snap(views=None, drops_s=None)}}}
+        row = next(l for l in stats.compare(logs, "48h").splitlines() if l.startswith("v "))
+        self.assertIn("?", row)
+
+    def test_no_video_has_the_snapshot(self):
+        out = stats.compare({"video-c": None}, "48h")
+        self.assertIn("No video has a 48h snapshot", out)
+        self.assertIn("video-c", out)
+
+
+def fake_ffprobe(bindir, duration):
+    p = os.path.join(bindir, "ffprobe")
+    out = json.dumps({"streams": [{"width": 1080, "height": 1920, "r_frame_rate": "30/1"}],
+                      "format": {"duration": duration}})
+    with open(p, "w") as f:
+        f.write(f"#!/bin/sh\necho '{out}'\n")
+    os.chmod(p, 0o755)
+
+
+class Main(unittest.TestCase):
+    """End to end: a temp videos/ folder (video.VIDEOS patched) and a fake ffprobe in PATH."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.videos = os.path.join(self.tmp.name, "videos")
+        self.bin = os.path.join(self.tmp.name, "bin")
+        os.makedirs(self.bin)
+        fake_ffprobe(self.bin, "42.34")
+        self.write("video-a", "edit.json", {"hook": {"text": "Nobody tells you this", "style": "quote"}})
+        self.write("video-a", "meta.json", {"titles": ["Which phone is better", "Alt"], "cover": {"variant": "B", "reason": "x"}})
+        self.write("video-a", "final.mp4", "")
+        self.write("video-a", "publish.md", "# Publish")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, name, file, data):
+        d = os.path.join(self.videos, name)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, file), "w", encoding="utf-8") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+
+    def read(self, name):
+        with open(os.path.join(self.videos, name, "stats.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def run_main(self, *argv):
+        buf = io.StringIO()
+        with mock.patch.object(video, "VIDEOS", self.videos), mock.patch.dict(os.environ, {"PATH": self.bin}), \
+                contextlib.redirect_stdout(buf):
+            rc = stats.main(list(argv))
+        return rc, buf.getvalue()
+
+    def test_set_writes_the_snapshot_and_what_the_video_used(self):
+        rc, _ = self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "1200",
+                              "--viewed", "71.5", "--avg-viewed", "88", "--drops", "2.5,11", "--title-pattern", "comparison")
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.read("video-a"), {
+            "used": {"hook": "quote", "cover": "B", "title": "Which phone is better", "title_pattern": "comparison",
+                     "duration_s": 42.3},
+            "snapshots": {"48h": {"date": "2026-12-08", "views": 1200, "viewed_pct": 71.5, "avg_viewed_pct": 88,
+                                  "drops_s": [2.5, 11]}}})
+
+    def test_what_is_not_given_or_not_found_is_null(self):
+        self.write("video-b", "publish.md", "# Publish")  # no edit.json, meta.json or final.mp4
+        rc, _ = self.run_main("set", "--name", "video-b", "--age", "7d", "--date", "2026-12-13")
+        self.assertEqual(rc, 0)
+        S = self.read("video-b")
+        self.assertEqual(S["used"], {"hook": "none", "cover": None, "title": None, "title_pattern": None, "duration_s": None})
+        self.assertEqual(S["snapshots"]["7d"], {"date": "2026-12-13", "views": None, "viewed_pct": None,
+                                                "avg_viewed_pct": None, "drops_s": None})
+
+    def test_second_snapshot_keeps_the_first_and_the_title_pattern(self):
+        self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "10",
+                      "--title-pattern", "warning")
+        self.run_main("set", "--name", "video-a", "--age", "7d", "--date", "2026-12-13", "--views", "90")
+        S = self.read("video-a")
+        self.assertEqual(sorted(S["snapshots"]), ["48h", "7d"])
+        self.assertEqual(S["used"]["title_pattern"], "warning")
+
+    def test_invalid_write_is_refused_and_the_file_kept(self):
+        self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "10")
+        before = self.read("video-a")
+        rc, out = self.run_main("set", "--name", "video-a", "--age", "7d", "--date", "2026-12-13", "--viewed", "120")
+        self.assertEqual(rc, 1)
+        self.assertIn("viewed_pct", out)
+        self.assertEqual(self.read("video-a"), before)
+
+    def test_compare_lists_both_ages_and_the_videos_missing_each(self):
+        self.write("video-b", "publish.md", "# Publish")  # published, no numbers yet
+        self.write("draft", "edit.json", {})  # not published: not part of the comparison
+        self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "1200")
+        rc, out = self.run_main("compare")
+        self.assertEqual(rc, 0)
+        self.assertLess(out.index("At 48h"), out.index("7d"))
+        self.assertIn("Missing the 48h snapshot: video-b", out)
+        self.assertIn("Missing the 7d snapshot: video-a, video-b", out)
+        self.assertNotIn("draft", out)
+        rc, out = self.run_main("compare", "--age", "7d")
+        self.assertNotIn("48h", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

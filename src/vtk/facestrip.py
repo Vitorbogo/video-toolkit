@@ -51,6 +51,14 @@ def caption_band(sub, H):
     return c1 - caption_strip.strip_height(sub), c1
 
 
+def off_captions(y0, y1, band):
+    """(y0, y1), or its larger side when the caption band (c0, c1) sits on it (None: no captions)."""
+    if band and band[0] < y1 and band[1] > y0:
+        c0, c1 = band
+        return (y0, c0) if c0 - y0 >= y1 - c1 else (c1, y1)
+    return y0, y1
+
+
 def strip(P, VP=None, captions=True, region=None, where="thumb.json"):
     """The face strip. region (the video's thumb.json "face_region", from `where`) wins, then P's "face_region";
     either is checked against the canvas, refused on the burned captions (captions True), and used as-is. Otherwise
@@ -72,11 +80,21 @@ def strip(P, VP=None, captions=True, region=None, where="thumb.json"):
                              "writes clean.mp4, without them) or move the region off them"
                              % (where, R["y"], R["y"] + R["h"], c0, c1))
         return {**R, "canvas": canvas}
-    cam = VP["layout"]["camera"]; y0, y1 = cam["y"], cam["y"] + cam["h"]
-    if sub:
-        if c0 < y1 and c1 > y0:  # the captions sit on the camera: keep the larger side
-            y0, y1 = (y0, c0) if c0 - y0 >= y1 - c1 else (c1, y1)
+    cam = VP["layout"]["camera"]
+    y0, y1 = off_captions(cam["y"], cam["y"] + cam["h"], (c0, c1) if sub else None)
     return {"x": 0, "y": y0, "w": cv["w"], "h": y1 - y0, "canvas": canvas}
+
+
+def slide(VP=None, captions=True):
+    """The slide panel of VP's layout (layout.slide), for a cover layout with a screen box: {x, y, w, h, canvas}, or
+    None when the layout has none (camera only). Like the face strip, it keeps the larger side of the panel when the
+    burned captions sit on it (captions False: clean.mp4, the whole panel)."""
+    VP = VP or preset.load(workspace.BASE_PRESET)
+    S, cv = VP["layout"].get("slide"), VP["canvas"]
+    if not S: return None
+    sub = VP.get("subtitles") if captions else None
+    y0, y1 = off_captions(S["y"], S["y"] + S["h"], caption_band(sub, cv["h"]) if sub else None)
+    return {"x": S["x"], "y": y0, "w": S["w"], "h": y1 - y0, "canvas": [cv["w"], cv["h"]]}
 
 
 def for_cli(P, layout=None, v=None, video=None, thumb=None):

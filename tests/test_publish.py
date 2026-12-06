@@ -209,10 +209,44 @@ class Hashtags(unittest.TestCase):
         self.assertTrue(any("YouTube tags add up to 501" in e for e in errors), errors)
 
 
+class NeverUse(unittest.TestCase):
+    """meta.json "never_use_hashtags": the skill copies profile/channel.md's never-use list there; a match is an error."""
+    def test_match_in_either_case_is_an_error(self):
+        for listed, used in (("#usaria", "#UsarIA"), ("#UsarIA", "#usaria"), ("usaria", "#USARIA")):
+            with self.subTest(listed=listed, used=used):
+                M = meta(never_use_hashtags=[listed],
+                         hashtags={"tiktok": ["#Prompt", used, "#Produtividade"], "youtube": []})
+                errors, _ = check(M)
+                self.assertTrue(any("never-use" in e and used in e and "tiktok" in e for e in errors), errors)
+
+    def test_no_match_passes(self):
+        self.assertEqual(check(meta(never_use_hashtags=["#usaria"])), ([], []))
+
+    def test_no_list_no_check(self):
+        errors, _ = check(meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ia"], "youtube": []}))
+        self.assertEqual(errors, [])
+
+    def test_list_must_be_texts(self):
+        for bad in ("#usaria", [1], [""]):
+            with self.subTest(bad=bad):
+                errors, _ = check(meta(never_use_hashtags=bad))
+                self.assertTrue(any("never_use_hashtags must be a list" in e for e in errors), errors)
+
+
 class CoverAndDuration(unittest.TestCase):
     def test_missing_variant(self):
         errors, _ = check(meta(cover={"variant": "Z", "reason": "x"}))
         self.assertTrue(any("cover variant 'Z'" in e for e in errors), errors)
+
+    def test_a_variant_with_a_cover_layout_is_chosen_by_its_name(self):
+        T = {"layout": "boxed", "variants": [{"name": "A", "vertical": {"time_s": 14}},
+                                             {"name": "B", "layout": "reaction", "expression": "reaction"}]}
+        M = meta(cover={"variant": "B", "reason": "Open face."})
+        errors, _ = check(M, thumb=T)
+        self.assertEqual(errors, [])
+        md = publish.render("x", publish.nfc(M), P, 45.0, T, [], {"B": {"vertical": {"time_s": 2.5, "face_x": 0.5}}})
+        self.assertIn("**Recommended: variant B.**", md)
+        self.assertIn("cover_B_9x16_1080x1920.png", md); self.assertIn("frame at ~2.5 s", md)
 
     def test_no_thumb_json(self):
         errors, _ = check(META, thumb=None)
@@ -320,6 +354,19 @@ class Main(unittest.TestCase):
         self.assertIn("cover_A_9x16_1080x1920.png", txt)
         self.assertIn("~14 s", txt)
         self.assertIn(f"the first {YT['hashtags_above_title']} hashtags", txt)
+
+    def test_hashtags_shown_as_the_platform_reads_them(self):
+        self.write("meta.json", meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ação"], "youtube": ["#ClaudeCode"]}))
+        self.assertEqual(self.run_main()[0], 0)
+        txt = self.read().decode("utf-8")
+        self.assertIn("- TikTok: `#usaria` `#prompt` `#ação`", txt)
+        self.assertIn("- YouTube: `#claudecode`", txt)
+        self.assertIn("#UsarIA", txt)  # the caption keeps the CamelCase as written
+
+    def test_no_hashtags_no_lowercase_line(self):
+        self.write("meta.json", meta(hashtags={"tiktok": [], "youtube": []}))
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("- TikTok: `", self.read().decode("utf-8"))
 
     PT_WORDS = [{"w": w, "start": 0, "end": 0} for w in "Hoje eu quero mostrar para vocês como isso é feito.".split()]
 
@@ -430,3 +477,87 @@ class Main(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinnedComment(unittest.TestCase):
+    """pinned_comment ends with a yes/no question: anything else warns."""
+    def test_without_question_mark_warns(self):
+        errors, warnings = check(meta(pinned_comment="Part 2 is up."))
+        self.assertEqual(errors, [])
+        self.assertTrue(any("pinned_comment" in w and "?" in w for w in warnings), warnings)
+
+    def test_question_passes(self):
+        self.assertEqual(check(meta(pinned_comment="Did part 1 work for you?  ")), ([], []))
+
+
+SERIES = {"name": "Prompts from scratch", "part": 2, "of": 3, "previous": "prompts-part-1"}
+
+
+class Series(unittest.TestCase):
+    """meta.json "series": several parts of one topic, published as a series."""
+    def test_no_series_is_valid(self):
+        self.assertEqual(check(META), ([], []))
+
+    def test_valid_series(self):
+        for s in (SERIES, {"name": "X", "part": 1, "of": 1}, {**SERIES, "part": 3, "days": [2, 3]}):
+            with self.subTest(s=s): self.assertEqual(check(meta(series=s)), ([], []))
+
+    def test_invalid_part_numbers(self):
+        for part, of in ((0, 3), (4, 3), (-1, 3), (1, 0), (1.5, 3), ("2", 3), (True, 3), (2, "3")):
+            with self.subTest(part=part, of=of):
+                errors, _ = check(meta(series={**SERIES, "part": part, "of": of}))
+                self.assertTrue(any(e.startswith("series") for e in errors), errors)
+
+    def test_invalid_fields(self):
+        for s in ("Prompts", {**SERIES, "name": " "}, {k: v for k, v in SERIES.items() if k != "name"},
+                  {**SERIES, "previous": ""}, {**SERIES, "days": [2, 1]}, {**SERIES, "days": [0, 1]}, {**SERIES, "days": 2}):
+            with self.subTest(s=s):
+                errors, _ = check(meta(series=s))
+                self.assertTrue(any(e.startswith("series") for e in errors), errors)
+
+    def test_later_part_without_previous_warns(self):
+        errors, warnings = check(meta(series={"name": "X", "part": 2, "of": 3}))
+        self.assertEqual(errors, [])
+        self.assertTrue(any("series" in w and "previous" in w for w in warnings), warnings)
+
+
+def series_section(series):
+    """publish.md's "## Series" section ("" when there is none)."""
+    M = publish.nfc(meta(**({"series": series} if series else {})))
+    md = publish.render("v", M, P, 45.0, THUMB, [])
+    return md.split("## Series\n", 1)[1].split("\n## ", 1)[0] if "## Series\n" in md else ""
+
+
+class SeriesSection(unittest.TestCase):
+    def test_no_series_no_section(self):
+        self.assertEqual(series_section(None), "")
+
+    def test_middle_part(self):
+        s = series_section(SERIES)
+        self.assertIn("Prompts from scratch", s)
+        self.assertIn("part 2 of 3", s)
+        self.assertIn("1 to 2 days after part 1 is up", s)
+        self.assertIn("Related video", s)
+        self.assertIn("`prompts-part-1`", s)
+        self.assertIn("playlist", s)
+        self.assertIn("part 3", s)
+
+    def test_related_video_step_follows_youtube_help(self):
+        # https://support.google.com/youtube/answer/14075157
+        s = series_section(SERIES)
+        self.assertIn("YouTube Studio > Content > open this Short > Related video: pick `prompts-part-1` > Save", s)
+        self.assertIn("needs advanced features", s)
+        self.assertIn("part 1 must be public or unlisted", s)
+
+    def test_first_part_has_no_related_video_and_points_to_part_2(self):
+        s = series_section({"name": "X", "part": 1, "of": 2})
+        self.assertNotIn("Related video", s)
+        self.assertIn("part 2", s)
+
+    def test_last_part_has_no_next(self):
+        s = series_section({**SERIES, "part": 3, "previous": "prompts-part-2", "days": [3, 3]})
+        self.assertIn("3 days after part 2 is up", s)
+        self.assertIn("last part", s)
+
+    def test_dates_are_relative(self):
+        self.assertIsNone(re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}", series_section(SERIES)))

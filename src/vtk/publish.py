@@ -9,6 +9,17 @@ Same inputs (meta.json, thumb.json, preset, video duration) = same publish.md, b
 Exits with code 1 on any ERROR: nothing is generated and an old publish.md becomes publish.md.stale.
 WARNINGS go at the top of publish.md.
 
+Hashtags: the platform reads a hashtag in lowercase (#UsarIA is #usaria), so publish.md lists each one in that form.
+The optional "never_use_hashtags" (list, with or without '#') is the author's never-use list: the skill copies it from
+profile/channel.md "Hashtags" (this script never reads profile/). A hashtag on it, in any case, is an ERROR.
+No key = no check.
+
+Series: the optional "series" {"name", "part", "of", "previous" (part N-1's video folder), "days" ([min, max],
+default SERIES_DAYS)} adds a "Series" section: when to post (relative to the previous part, never a date), the
+Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
+two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
+one goes up). An author's other cadence lives in profile/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
+
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, sys, unicodedata
@@ -28,7 +39,8 @@ FIELDS = {
     "hashtags_reason": "1 sentence: why these hashtags (or why none)",
     "cover": '{"variant": "A|B|C" (from thumb.json), "reason": "..."}',
 }
-OPTIONAL = ("youtube_tags", "pinned_comment", "notes", "lang")
+OPTIONAL = ("youtube_tags", "pinned_comment", "notes", "lang", "never_use_hashtags", "series")
+SERIES_DAYS = (1, 2)  # craft rule (docstring): one part every 1-2 days, never two the same day
 # keys of the Portuguese-era meta.json: no backward compatibility, but a clear error pointing to the new name
 OLD_KEYS = {"titulos": "titles", "descricao": "description", "legenda_tiktok": "tiktok_caption",
             "hashtags_motivo": "hashtags_reason", "capa": "cover", "tags_youtube": "youtube_tags",
@@ -54,6 +66,53 @@ def text(v):
 
 def text_list(v):
     return isinstance(v, list) and all(text(x) for x in v)
+
+
+def platform_form(h):
+    """A hashtag as the platform reads it: lowercase, '#' first. "#UsarIA" and "usaria" are both "#usaria"."""
+    return "#" + h.strip().lstrip("#").lower()
+
+
+def count(v, low=1):
+    """An integer (not a bool) >= low."""
+    return isinstance(v, int) and not isinstance(v, bool) and v >= low
+
+
+def series_errors(s):
+    """Errors of meta.json "series" (one message per problem, each starting with "series")."""
+    if not isinstance(s, dict):
+        return ['series must be {"name": "...", "part": N, "of": M} (optional: "previous", "days")']
+    errors = []
+    if not text(s.get("name")): errors.append("series.name missing or empty (the series' playlist name)")
+    if not count(s.get("of")): errors.append(f"series.of must be a whole number >= 1 (got {s.get('of')!r})")
+    if not count(s.get("part")): errors.append(f"series.part must be a whole number >= 1 (got {s.get('part')!r})")
+    elif count(s.get("of")) and s["part"] > s["of"]: errors.append(f"series.part is {s['part']} but the series has {s['of']} parts")
+    if "previous" in s and not text(s["previous"]):
+        errors.append("series.previous must be the previous part's video folder name (videos/<name>)")
+    d = s.get("days")
+    if "days" in s and not (isinstance(d, list) and len(d) == 2 and all(count(x) for x in d) and d[0] <= d[1]):
+        errors.append(f"series.days must be [min, max] whole days, 1 <= min <= max (got {d!r})")
+    for k in sorted(set(s) - {"name", "part", "of", "previous", "days"}): errors.append(f"series: unknown key '{k}'")
+    return errors
+
+
+def series_section(s):
+    """publish.md's "Series" block. Dates are relative to the previous part (no date from today: same input, same file)."""
+    part, of = s["part"], s["of"]
+    lo, hi = s.get("days", SERIES_DAYS)
+    days = f"{lo} day" if lo == hi == 1 else f"{lo} days" if lo == hi else f"{lo} to {hi} days"
+    o = [f"**{s['name']}**: part {part} of {of}.\n"]
+    o.append("- When: " + ("post it first; every later part waits for it." if part == 1 else
+                           f"{days} after part {part - 1} is up. Never two parts the same day."))
+    if part > 1:
+        prev = f"`{s['previous']}`" if s.get("previous") else f"part {part - 1}"
+        o.append(f"- Related video (YouTube Shorts): YouTube Studio > Content > open this Short > Related video: "
+                 f"pick {prev} > Save (needs advanced features; part {part - 1} must be public or unlisted).")
+    o.append(f"- Playlist: add it to the playlist \"{s['name']}\""
+             + (" (create it with this part)." if part == 1 else ", with the other parts."))
+    o.append(f"- Next: part {part + 1} of {of}. Once it is up, point the pinned comment to it." if part < of else
+             "- Next: none, this is the last part.")
+    return "\n".join(o) + "\n"
 
 
 def cover_files(var):
@@ -121,6 +180,9 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
         errors.append("youtube_tags must be a list of non-empty texts")
     for k in ("pinned_comment", "notes"):
         if k in M and not isinstance(M[k], str): errors.append(f"{k} must be text")
+    if "never_use_hashtags" in M and not text_list(M["never_use_hashtags"]):
+        errors.append("never_use_hashtags must be a list of non-empty texts (the hashtags, with or without '#')")
+    if "series" in M: errors += series_errors(M["series"])
     if "lang" in M and M["lang"] not in lng.supported():
         errors.append(f"lang must be one of {', '.join(lng.supported())} (got {M['lang']!r})")
     elif "lang" in M and spoken and M["lang"] != spoken:
@@ -130,6 +192,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
     if errors:
         return errors, warnings
 
+    never = {platform_form(x) for x in M.get("never_use_hashtags", [])}
     L, H = P["limits"], P["hashtags"]
     yt, tt = L["youtube"], L["tiktok"]
     for i, t in enumerate(M["titles"], 1):
@@ -154,6 +217,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
             if x.casefold() in seen: rep.append(x)
             seen.add(x.casefold())
         if rep: errors.append(f"repeated hashtags in {p} (case-insensitive): {rep}")
+        banned = [x for x in hs if platform_form(x) in never]
+        if banned: errors.append(f"never-use hashtags in {p} (never_use_hashtags, case-insensitive): {banned}")
         if hs and not (H["recommended_min"] <= len(hs) <= H["recommended_max"]):
             warnings.append(f"{p}: {len(hs)} hashtags (recommended {H['recommended_min']} to {H['recommended_max']}). If on purpose, explain it in hashtags_reason.")
     if len(M["hashtags"]["youtube"]) > yt["hashtags_max"]:
@@ -165,6 +230,12 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
     if len(d) > yt["description_max"]: errors.append(f"description + hashtags has {len(d)} characters (max {yt['description_max']})")
     elif len(d.encode("utf-8")) > yt["description_max"]:
         warnings.append(f"description + hashtags has {len(d.encode('utf-8'))} bytes in UTF-8 (> {yt['description_max']}); if the limit is in bytes, YouTube truncates it")
+    if M.get("pinned_comment", "").strip() and not M["pinned_comment"].rstrip().endswith("?"):
+        warnings.append("pinned_comment does not end with '?': end it with a yes/no question (one tap to answer)")
+    s = M.get("series")
+    if s and s["part"] > 1 and "previous" not in s:
+        warnings.append(f"series part {s['part']} has no \"previous\" (part {s['part'] - 1}'s video folder): "
+                        "publish.md cannot name the related video")
     tg = M.get("youtube_tags", [])
     if tags_total(tg) > yt["tags_total_max"]:
         errors.append(f"YouTube tags add up to {tags_total(tg)} characters, counting commas and quotes on tags with a space (max {yt['tags_total_max']})")
@@ -227,7 +298,13 @@ def render(name, M, P, dur, thumb, warnings, used=None):
     o.append(f"Before \"more\" (~{yt['description_visible']} characters): {clip(M['description'], yt['description_visible'])}\n")
     if M.get("youtube_tags"): o.append("Tags (hidden Studio field):\n\n```text\n" + ", ".join(M["youtube_tags"]) + "\n```\n")
     if M.get("pinned_comment"): o.append("Pinned comment:\n\n```text\n" + M["pinned_comment"] + "\n```\n")
+    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"]))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
+    read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
+               for p, label in (("tiktok", "TikTok"), ("youtube", "YouTube")) if M["hashtags"][p]]
+    if read_as:
+        o.append("As the platform reads them (lowercase; check for an accidental word across the joins):\n\n"
+                 + "\n".join(read_as) + "\n")
     if M.get("notes"): o.append("## Notes\n\n" + M["notes"] + "\n")
     o.append("## Before posting\n\n" + "\n".join(f"- [ ] {c}" for c in P["checklist"]) + "\n")
     return "\n".join(o)
