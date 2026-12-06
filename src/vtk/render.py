@@ -12,6 +12,13 @@ Usage:
 Outputs in --out: c00.mov, c01.mov... (picture only, one clip per piece of the PICTURE timeline), sound.wav (the
 whole sound track, PCM 48 kHz), list.txt and, when all clips are ready, final.mov (clips joined without re-encoding,
 plus sound.wav). Then: vtk/postaudio.py --in <out>/final.mov.
+The final render of --name (no --preview, no other --out) also writes videos/<name>/clean.mp4: the same picture without the
+captions (picture only, frame for frame with final.mov), from c00-clean.mov, c01-clean.mov... and list-clean.txt.
+face.py and thumb.py read it, so the face strip is the whole camera box (src/vtk/facestrip.py). Each clean clip has
+its own hash, without the captions: a caption fix redoes only the captioned clip. Always on, not a flag: it costs
+one more encode per clip only when the picture changes, and a clean.mp4 left from an older plan would give the
+covers the wrong frames: any other --name render (a preview, another --out) and a run that does not finish delete
+it.
 
 Sound and picture are built apart. The plan's pieces are the sound timeline: sound.wav is each piece's audio,
 exactly round((e - s) * fps) frames long, with a short fade at each end, joined. The picture timeline has the same
@@ -69,6 +76,7 @@ AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
 CAPTION_RE = re.compile(r"^c(\d+)-cap[-.]")
+CLEAN_RE = re.compile(r"^c(\d+)-clean\.(mov|mov\.part|json)$")  # the uncaptioned clips (clean)
 FINAL_RENDER = {"out": workspace.RENDER, "scale": 1.0, "crf": "20"}  # --name's output folder and quality
 PREVIEW_RENDER = {"out": "render_prev", "scale": 0.5, "crf": "30"}   # --preview: light, to watch before the final
 
@@ -82,6 +90,7 @@ class RenderResult:
     out: str                    # the output folder (absolute)
     final: str | None           # final.mov, or None when the budget stopped the run before every clip was ready
     clips: int                  # picture clips of the plan
+    clean: str | None = None    # the uncaptioned picture (render_plan's clean_video) once every clean clip is ready
     ready: int = 0              # clips ready at the end of the run (rendered now or before)
     rendered: list = field(default_factory=list)  # indices re-encoded by this run (the rest were already ready)
     camera_filter: str = ""
@@ -174,8 +183,9 @@ def blur_graph(boxes, size, src="v0", tag=""):
     return "".join(g), cur
 
 
-def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None):
-    """Hash of everything that changes the clip: if it changes, the clip is redone."""
+def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, captions=True):
+    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: the clean clip's,
+    which leaves the captions out (ev, wt, subtitles, lang) and never equals the captioned clip's."""
     clean = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
     st = os.stat(video)
     data = {"v": VERSION, "s": c["s"], "e": c["e"], "ev": c["ev"], "wt": c.get("wt"), "z": z, "blur": c.get("blur", []),
@@ -186,13 +196,17 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None):
             "video": [video, st.st_size, int(st.st_mtime)]}
     if panel:  # (file, start in the final video): the illustration changed or the piece moved in the timeline
         pt = os.stat(panel[0]); data["panel"] = [panel[0], pt.st_size, int(pt.st_mtime), round(panel[1], 4)]
+    if not captions:
+        for k in ("ev", "wt", "subtitles", "lang"): del data[k]
+        data["clean"] = True
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None):
     """ff.run arguments of the picture-only clip of nq frames. c = {"s": camera source start, "ev", "wt", "blur"} plus, when the slide comes
     from another moment of the recording (J-cut on one area only), "ss" (slide source start) and "bs" (its blur).
-    caption = (concat list with the caption PNGs, strip height), from captions.overlay.
+    caption = (concat list with the caption PNGs, strip height), from captions.overlay; None: the clean clip, the
+    same picture ([t2]) without them.
     panel = (illustration video, start of this clip in the final video) or None: in place of the cropped slide."""
     even = lambda x: int(round(x * scale / 2)) * 2
     cv, L, S = P["canvas"], P["layout"], P["source"]
@@ -205,27 +219,28 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     has_slide = preset.has_slide(P)
     apart = has_slide and not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
     grab = lambda: f"setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
+    ix = 1 if caption is None else 2  # the panel's or the slide's own input: after the caption list, when there is one
     if not has_slide:  # camera only: no slide panel, the camera alone on the canvas (render_plan refuses a panel)
         pic = f"[{src}]{cam}[bg][cam]overlay=0:{cam_y}:shortest=1[t2];"
     else:
         sl_w, sl_h, sl_x, sl_y = (even(L["slide"][k]) for k in ("w", "h", "x", "y"))
         sw, sh, sx, sy = S["slide_crop"]
         if panel:
-            slide = f"[{src}]{cam}[2:v]{grab()},scale={sl_w}:{sl_h}[sl];"
+            slide = f"[{src}]{cam}[{ix}:v]{grab()},scale={sl_w}:{sl_h}[sl];"
         elif apart:  # slide from another moment of the recording: its own input and its own blur
             bs, ssrc = blur_graph(c.get("bs", []), size, "w0", "s")
-            slide = f"[{src}]{cam}[2:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+            slide = f"[{src}]{cam}[{ix}:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         else:
             slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         pic = slide + f"[bg][cam]overlay=0:{cam_y}:shortest=1[t1];[t1][sl]overlay={sl_x}:{sl_y}[t2];"
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
-          f"[0:v]{grab()}[v0];{bg}" + pic +
-          f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]")
+          f"[0:v]{grab()}[v0];{bg}" + pic + ("" if caption is None else
+          f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]"))
     extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
              ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
     return ["-y", "-ss", f"{c['s']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video,
-            "-f", "concat", "-safe", "0", "-i", caption[0], *extra,
-            "-filter_complex", fg, "-map", "[v]", "-an", "-frames:v", str(nq),
+            *([] if caption is None else ["-f", "concat", "-safe", "0", "-i", caption[0]]), *extra,
+            "-filter_complex", fg, "-map", "[t2]" if caption is None else "[v]", "-an", "-frames:v", str(nq),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(fps), "-f", "mov", out]
 
 
@@ -269,10 +284,14 @@ def clean(outdir, total):
         m = CAPTION_RE.match(f)  # caption images (captions.overlay) of pieces that left the plan
         if m and int(m.group(1)) >= total:
             os.remove(os.path.join(outdir, f))
+        m = CLEAN_RE.match(f)
+        if m and (int(m.group(1)) >= total or m.group(2) == "mov.part"):
+            os.remove(os.path.join(outdir, f))
 
 
-def ready(outdir, n, h):
-    base = os.path.join(outdir, f"c{n:02d}")
+def ready(outdir, n, h, tag=""):
+    """Clip n (tag "-clean": its clean clip) is rendered with hash h."""
+    base = os.path.join(outdir, f"c{n:02d}{tag}")
     if not os.path.exists(base + ".mov") or not os.path.exists(base + ".json"):
         return False
     try:
@@ -282,19 +301,22 @@ def ready(outdir, n, h):
         return False
 
 
-def concat(outdir, total):
-    """list.txt with c00..c{total-1}, joined without re-encoding, plus sound.wav -> final.mov."""
-    lst = os.path.join(outdir, "list.txt")
-    with open(lst, "w", encoding="utf-8") as f:
-        f.writelines(f"file 'c{n:02d}.mov'\n" for n in range(total))
-    tmp = os.path.join(outdir, "final.mov.part")
+def concat(outdir, total, clean=None):
+    """list.txt with c00..c{total-1}, joined without re-encoding, plus sound.wav -> final.mov. clean (a path):
+    list-clean.txt with the clean clips, the picture alone -> clean."""
+    tag, dest = ("-clean", clean) if clean else ("", os.path.join(outdir, "final.mov"))
+    with open(os.path.join(outdir, f"list{tag}.txt"), "w", encoding="utf-8") as f:
+        f.writelines(f"file 'c{n:02d}{tag}.mov'\n" for n in range(total))
+    tmp = dest + ".part"
+    sound = [] if clean else ["-i", "sound.wav", "-map", "1:a", "-c:a", "pcm_s16le"]
     try:
-        ff.run(["-y", "-f", "concat", "-safe", "0", "-i", "list.txt", "-i", "sound.wav",
-                "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-f", "mov", tmp], cwd=outdir)
+        ff.run(["-y", "-f", "concat", "-safe", "0", "-i", f"list{tag}.txt", *sound,
+                "-map", "0:v", "-c:v", "copy", "-f", "mp4" if clean else "mov", tmp], cwd=outdir)
     except ff.FFmpegError as e:
+        if os.path.exists(tmp): os.remove(tmp)
         raise RenderError(f"render: all {total} clips are ready, but joining them failed (run again to retry "
                           f"the join only): {e}")
-    os.replace(tmp, os.path.join(outdir, "final.mov"))
+    os.replace(tmp, dest)
 
 
 def sound(outdir, plan, nframes, P, video):
@@ -318,14 +340,16 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None):
+                lang=None, clean_video=None):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
     the slide. lang: spoken language code, for the caption line breaks (None: punctuation and balance only).
-    Raises RenderError."""
+    clean_video: path of the uncaptioned picture (videos/<name>/clean.mp4), written once every clean clip is ready and
+    deleted until then; None: not made. Raises RenderError."""
     # ffmpeg runs with cwd=out (the caption list points to the PNGs there): relative paths used to break
     out, video = os.path.abspath(out), os.path.abspath(video)
+    clean_path = clean_video and os.path.abspath(clean_video)
     if panel:
         panel = os.path.abspath(panel)
         if not os.path.exists(panel): raise RenderError(f"render: --panel {panel} does not exist")
@@ -369,31 +393,42 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
                        lcuts=sum(1 for c in plan if transitions.lead(c) < 0))
 
-    t0 = time.time(); done = 0
+    if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
+
+    t0 = time.time(); done = {"": 0, "-clean": 0}  # clips ready, captioned and clean
     even = lambda x: int(round(x * scale / 2)) * 2
     for n, (c, nq, z, start) in enumerate(pics):
         pn = (panel, start) if panel else None
-        h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn, lang)
-        base = os.path.join(out, f"c{n:02d}")
-        if ready(out, n, h):
-            done += 1; continue
-        if time.time() - t0 > budget: print("time budget reached"); break
-        caption = captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), scale,
-                                   lp)
-        try:
-            ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn), cwd=out)
-        except ff.FFmpegError as e:
-            if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
-            raise RenderError(f"render: clip {n}: {e}")
-        os.replace(base + ".mov.part", base + ".mov")
-        with open(base + ".json", "w", encoding="utf-8") as f:
-            json.dump({"hash": h, "frames": nq, "z": z}, f)
-        done += 1; res.rendered.append(n)
-        print("ok", n, "%.1fs" % (time.time() - t0) + (f" zoom {z:g}x" if z > 1 else ""), flush=True)
-    res.ready = done
-    if done == len(pics):
+        for tag in ("", "-clean") if clean_path else ("",):
+            h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn, lang, captions=not tag)
+            base = os.path.join(out, f"c{n:02d}{tag}")
+            if not ready(out, n, h, tag):
+                if time.time() - t0 > budget: break
+                caption = None if tag else captions.overlay(c, out, f"c{n:02d}-cap", P["subtitles"],
+                                                            even(P["canvas"]["w"]), scale, lp)
+                try:
+                    ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part", pn),
+                           cwd=out)
+                except ff.FFmpegError as e:
+                    if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
+                    raise RenderError(f"render: clip {n}{' (clean)' if tag else ''}: {e}")
+                os.replace(base + ".mov.part", base + ".mov")
+                with open(base + ".json", "w", encoding="utf-8") as f:
+                    json.dump({"hash": h, "frames": nq, "z": z}, f)
+                if not tag: res.rendered.append(n)
+                print("ok", n, "%.1fs" % (time.time() - t0) + (f" zoom {z:g}x" if z > 1 else "") + (" clean" if tag else ""),
+                      flush=True)
+            done[tag] += 1
+        else:
+            continue
+        print("time budget reached"); break
+    res.ready = done[""]
+    if done[""] == len(pics):
         concat(out, len(pics))
         res.final = os.path.join(out, "final.mov")
+    if clean_path and done["-clean"] == len(pics):
+        concat(out, len(pics), clean_path)
+        res.clean = clean_path
     return res
 
 
@@ -426,15 +461,21 @@ def main(argv=None):
         if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     plan = workspace.load_plan(a.plan, v)
+    final = v and not a.preview and os.path.realpath(a.out) == os.path.realpath(v.path(workspace.RENDER))
+    clean = v.path(workspace.CLEAN) if v else None
+    if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
+        os.remove(clean); print("removed", clean, "(the final render writes it again)")
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
-                        camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v))
+                        camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
+                        clean_video=clean if final else None)
     except RenderError as e:
         raise SystemExit(str(e))
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"
           + (f"; {r.jcuts} J-cuts" if r.jcuts else "") + (f"; {r.lcuts} L-cuts" if r.lcuts else ""))
     if r.final:
         print("final:", r.final)
+        if r.clean: print("clean (no captions, for the covers):", r.clean)
     else:
         print("run again to finish; final.mov only comes out with all clips")
     return r

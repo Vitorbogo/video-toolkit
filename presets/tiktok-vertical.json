@@ -25,6 +25,7 @@
     ]
   },
   "layout": {
+    "_note": "camera takes only y and h: render.py draws it across the whole canvas width (preset.py refuses an x or w).",
     "camera": {
       "y": 120,
       "h": 607

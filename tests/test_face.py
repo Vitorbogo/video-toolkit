@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, math, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, math, os, shutil, sys, tempfile, types, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,6 +51,13 @@ class Score(unittest.TestCase):
         self.assertEqual(idx[:2], [9, 30])  # 0 and 39 fall in the margin; 8 is too close to 9
         self.assertTrue(all(abs(ts[a] - ts[b]) >= 1.5 for a in idx for b in idx if a != b))
 
+    def test_pick_puts_faces_the_strip_cuts_last(self):
+        ts = [i * 0.5 for i in range(10)]
+        scores = [0.1, 1, 1, 0.9, 1, 1, 0.5, 1, 1, 1]
+        cut = [True] + [False] * 9  # the best score has its chin cut by the strip
+        self.assertEqual(face.pick(ts, scores, 2, 1.5, cut=cut), [6, 3])
+        self.assertEqual(face.pick(ts, scores, 4, 1.5, cut=cut)[-1], 0)  # still offered, after every uncut face
+
     def test_pose_from_matrix(self):
         a = math.radians(20)
         yaw = [[math.cos(a), 0, math.sin(a), 0], [0, 1, 0, 0], [-math.sin(a), 0, math.cos(a), 0], [0, 0, 0, 1]]
@@ -95,6 +102,72 @@ class ThumbAuto(unittest.TestCase):
                 thumb.read_face(os.path.join(d, "face.json"), "final.mp4")
             self.assertIn("face.py", str(e.exception))
 
+    def test_face_json_of_another_strip_is_refused(self):
+        # face_x/face_y are fractions of face.json's strip: on another strip (final.mp4's above the captions, now
+        # clean.mp4's whole camera box) they point elsewhere
+        on_final = {"x": 0, "y": 0, "w": 1080, "h": 672, "canvas": [1080, 1920]}
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "face.json")
+            with open(p, "w") as f: json.dump({"video": "final.mp4", "strip": on_final, "candidates": []}, f)
+            self.assertEqual(thumb.read_face(p, "final.mp4", dict(on_final))["strip"], on_final)
+            with self.assertRaises(SystemExit) as e:
+                thumb.read_face(p, "clean.mp4", dict(on_final, h=864))
+            self.assertIn("face.py", str(e.exception)); self.assertIn("face_region or layout", str(e.exception))
+
+
+class Edge(unittest.TestCase):
+    """A face whose landmarks reach the edge of the strip is cut by it: the layout's strip is wrong for this video."""
+    P = lambda self, x, y: types.SimpleNamespace(x=x, y=y)
+
+    def test_face_inside_the_strip(self):
+        self.assertEqual(face.at_edge([self.P(0.3, 0.2), self.P(0.6, 0.8)]), ())
+
+    def test_names_the_sides_that_cut_the_face(self):
+        for pts, sides in (([(0.3, 0.2), (0.6, 0.995)], ("bottom",)), ([(0.003, 0.2), (0.6, 0.8)], ("left",)),
+                           ([(0.3, -0.02), (0.6, 0.8)], ("top",)), ([(0.3, 0.2), (1.01, 1.0)], ("right", "bottom"))):
+            with self.subTest(pts=pts): self.assertEqual(face.at_edge([self.P(*p) for p in pts]), sides)
+
+    def test_warning_counts_the_frames_and_names_the_captions_on_a_bottom_cut(self):
+        R = {"frames": 10, "no_face": 2, "edge_frames": 6, "edge_sides": ["bottom"],
+             "candidates": [{"edge": []}, {"edge": ["bottom"]}]}
+        w = face.edge_line(R)
+        self.assertTrue(w.startswith("WARNING")); self.assertIn("6 of 8 frames", w); self.assertIn("1 of the 2 candidates", w)
+        self.assertIn("bottom", w); self.assertIn("captions sit on the face", w)
+        self.assertNotIn("captions", face.edge_line(dict(R, edge_sides=["top", "left"])))
+        self.assertIn("layout.camera, --layout", w)  # no source recorded: the layout
+        named = face.edge_line(dict(R, strip={"source": "face_region of videos/x/thumb.json"}))
+        self.assertIn("face_region of videos/x/thumb.json", named); self.assertNotIn("--layout", named)
+        self.assertIsNone(face.edge_line(dict(R, edge_frames=0, edge_sides=[])))
+
+    def test_a_few_cut_frames_and_no_cut_candidate_is_a_note(self):
+        # one frame of 242 (the author leaning out for a second): a one-line note, not a WARNING
+        R = {"frames": 250, "no_face": 8, "edge_frames": 1, "edge_sides": ["left"], "candidates": [{"edge": []}] * 6}
+        n = face.edge_line(R)
+        self.assertTrue(n.startswith("note:")); self.assertIn("1 of 242 frames", n); self.assertNotIn("WARNING", n)
+        self.assertNotIn("\n", n)
+
+    def test_the_share_of_cut_frames_decides_both_sides_of_the_threshold(self):
+        R = {"frames": 100, "no_face": 0, "edge_sides": ["top"], "candidates": [{"edge": []}]}
+        at = int(face.EDGE_SHARE * 100)
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at)).startswith("note:"))  # at the threshold: a note
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at + 1)).startswith("WARNING"))
+
+    def test_the_threshold_counts_only_the_frames_with_a_face(self):
+        R = {"frames": 60, "no_face": 10, "edge_sides": ["top"], "candidates": [{"edge": []}]}
+        at = int(face.EDGE_SHARE * 50)
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at)).startswith("note:"))
+        self.assertTrue(face.edge_line(dict(R, edge_frames=at + 1)).startswith("WARNING"))
+
+    def test_no_candidates(self):
+        R = {"frames": 100, "no_face": 0, "edge_sides": ["left"], "candidates": []}
+        self.assertTrue(face.edge_line(dict(R, edge_frames=1)).startswith("note:"))
+        self.assertIn("0 of the 0 candidates", face.edge_line(dict(R, edge_frames=90)))
+
+    def test_a_cut_candidate_warns_even_below_the_threshold(self):
+        R = {"frames": 250, "no_face": 8, "edge_frames": 1, "edge_sides": ["left"],
+             "candidates": [{"edge": []}, {"edge": ["left"]}]}
+        self.assertTrue(face.edge_line(R).startswith("WARNING"))
+
 
 class Cli(unittest.TestCase):
     def test_name_alone_reads_the_final_video_of_that_folder(self):
@@ -102,6 +175,18 @@ class Cli(unittest.TestCase):
             with self.assertRaises(SystemExit) as e:
                 face.main(["--name", "clip"])
             self.assertIn(os.path.join(d, "clip", "final.mp4"), str(e.exception))
+
+    def test_name_takes_the_face_region_of_the_folders_thumb_json(self):
+        R = {"x": 0, "y": 200, "w": 1080, "h": 900}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            os.mkdir(os.path.join(d, "clip")); open(os.path.join(d, "clip", "final.mp4"), "w").close()
+            with open(os.path.join(d, "clip", "thumb.json"), "w") as f: json.dump({"face_region": R}, f)
+            seen = []
+            def analyze(video, P, model, region): seen.append(region); raise SystemExit("stop")
+            with mock.patch.object(face, "analyze", analyze), quiet(), self.assertRaises(SystemExit):
+                face.main(["--name", "clip"])
+            self.assertEqual([{k: s[k] for k in "xywh"} for s in seen], [R])
+            self.assertIn("thumb.json", seen[0]["source"])
 
     def test_out_without_video_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):

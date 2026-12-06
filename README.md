@@ -11,7 +11,7 @@ creates it from the `profile.example/` template on the first video.
 
 | Folder | What it holds |
 |--------|---------------|
-| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `pauses.py` (pauses inside the talking kept whole or held: the hesitation rule, its face-jump check, edit.json's `pause`), `tails.py` (a hard cut's kept tail ends before the mouth opens), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `look.py` (camera looks: filters and LUTs, and a sheet to compare them), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `thumb.py`, `publish.py` (publishing metadata), `preset.py` (loads a preset with inheritance), `layout.py` (the starting `preset.json` picked from the recording's format: portrait → camera only, landscape → a choice), `ff.py` (the one place that runs ffmpeg/ffprobe: `run`, `probe`, frame and audio reads; filter graphs stay in their modules), `clock.py` (one timeline: the picture's pts, even when the audio starts later; converts an older transcript and its edit.json onto it, once), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`), `models.py` (where `models/` is: a git worktree without one uses the main checkout's). |
+| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `pauses.py` (pauses inside the talking kept whole or held: the hesitation rule, its face-jump check, edit.json's `pause`), `tails.py` (a hard cut's kept tail ends before the mouth opens), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `look.py` (camera looks: filters and LUTs, and a sheet to compare them), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `facestrip.py` (where the face is in the final video, from its layout: read by `face.py` and `thumb.py`), `thumb.py`, `publish.py` (publishing metadata), `preset.py` (loads a preset with inheritance), `layout.py` (the starting `preset.json` picked from the recording's format: portrait → camera only, landscape → a choice), `ff.py` (the one place that runs ffmpeg/ffprobe: `run`, `probe`, frame and audio reads; filter graphs stay in their modules), `clock.py` (one timeline: the picture's pts, even when the audio starts later; converts an older transcript and its edit.json onto it, once), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`), `models.py` (where `models/` is: a git worktree without one uses the main checkout's). |
 | `models/` | Transcription (487 MB) and face (3.7 MB) models, **outside git**. See below. |
 | `presets/` | Per-format parameters (layout, cuts, captions, audio, image): `tiktok-vertical.json` (screen + camera: camera on top, slide panel in the middle) and `camera-vertical.json` (camera only: no slide panel, the camera fills the canvas), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration styles (`illustration/styles/<style>/`: `style.md`, `example.html`, assets) with the default brand (`illustration/brand.json`). |
 | `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
@@ -39,14 +39,15 @@ The hexagons are the review checkpoints where the agent stops and waits for the 
 flowchart LR
     A[Recording .mov] --> L[layout.py<br/>preset.json from the format]
     L --> B[transcribe_words.py<br/>per-word timing, local]
-    B --> C[cuts.py<br/>plan.json]
+    B --> V[voice.py<br/>voice chain from the noise]
+    V --> C[cuts.py<br/>plan.json]
     C --> R1{{Review with the author<br/>cuts + captions}}
     R1 -->|adjustments in edit.json| C
     R1 --> D[sfx.json<br/>sound effects]
     D --> E[render.py<br/>0.5x preview]
     E --> R2{{Preview review}}
     R2 --> F[render.py final]
-    F --> G[postaudio.py<br/>-14 LUFS]
+    F --> G[postaudio.py<br/>-14 LUFS or voice.py's target]
     G --> H[face.py + thumb.py<br/>covers]
     H --> I[publish.py<br/>publish.md]
 ```
@@ -69,6 +70,11 @@ python3 src/vtk/transcribe_words.py --video RECORDING.mov --name <name>   # vide
 #    transcript.json gets "lang" (spoken language detected from the words; null when it can't tell)
 #    and "clock": "pts": every time is the recording's picture time, even when its audio starts later (src/vtk/clock.py;
 #    cuts.py refuses an older transcript without it; clock.py --name <name> --video RECORDING.mov converts it once)
+python3 src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
+#    measures the noise in the pauses between words (transcript.json) and the loudness (ebur128): when the default
+#    chain's gain would lift the noise past -60 dBFS, writes the near-neutral chain into videos/<name>/preset.json
+#    (no compressor, highpass 20 Hz, a target that keeps the noise down); otherwise writes nothing. Pauses under 1 s:
+#    the device decides (a phone, from the recording's metadata). Never replaces audio keys the preset sets without --force
 # 2. cuts decided by engine.py (the language's fillers, shortened pauses, edges from the audio) -> draft
 #    plan.json + edit-plan.md. Review cuts and captions with the author.
 python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scenes] [--force]
@@ -110,10 +116,11 @@ python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--st
 #    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
 #    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
 python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
-python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/
+python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
+#    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
-# 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, peak <= -1.5 dBTP
+# 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
 #    the ok line ends with what the final limiter did: "limiter idle" or "limiter -1.9 dB (true peak in ..., limit ...)";
@@ -121,12 +128,16 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it),
                                               # effects checked against plan.json and the render's duration first
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
-python3 src/vtk/face.py --name <name>   # reads videos/<name>/final.mp4 -> face.json + face_candidates.jpg (check it)
+python3 src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else final.mp4) -> face.json + face_candidates.jpg
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
 #    the 16:9 on the face. Score weights in presets/thumbnail.json ("neutral"). A fixed number in time_s still works.
+#    The face strip is the camera box of the video's layout (videos/<name>/preset.json, or --layout): whole on
+#    clean.mp4; on final.mp4 above the captions when they sit on it. "face_region": {x, y, w, h} in thumb.json sets
+#    it by hand for that video (face.py and thumb.py; it wins over --layout). face.py warns when a candidate is cut
+#    by its edge, or a large share of the frames are (EDGE_SHARE in face.py).
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
-python3 src/vtk/thumb.py --name <name>   # videos/<name>/final.mp4 + thumb.json -> covers/
+python3 src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
 python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 # 6. publishing: checks platform limits and generates videos/<name>/publish.md (titles, description, caption, hashtags, cover)
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover
