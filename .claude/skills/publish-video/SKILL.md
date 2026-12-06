@@ -14,9 +14,9 @@ Goal: the author reaches the end of the edit and only copies and pastes. No rese
 - **Run `publish.py` after `postaudio.py` and `thumb.py`**, with the final mp4. Covers are read from `videos/<name>/covers/` (or `--covers`).
 
 ```bash
-python3 src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
+.venv/bin/python src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
 ```
-It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish.md.stale`) if: a field is missing or has the wrong type, a platform limit is exceeded, there is a `#hashtag` in the title/description/caption, the cover is `PROVISIONAL`, the variant doesn't exist in `thumb.json` or its files are not in `covers/`, `lang` is not a two-letter lowercase code, the video doesn't exist or has no readable duration. Fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
+On `ERROR` it names each problem and generates nothing: fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
 
 ## Format of `videos/<name>/meta.json`
 ```json

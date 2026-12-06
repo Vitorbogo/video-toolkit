@@ -52,7 +52,7 @@ when they want to change their look.
      "styles": {"whiteboard": {"board": "#0F3D2E"}}
    }
    ```
-6. **Previews.** `python3 src/vtk/illustration.py previews` (output in the repo's `work/previews/`, outside git).
+6. **Previews.** `.venv/bin/python src/vtk/illustration.py previews` (output in the repo's `work/previews/`, outside git).
    It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds
    every style × variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
    (ink under 4.5:1 on the board stops it: pick a lighter or darker board; `accent`, `success` or `danger` under

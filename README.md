@@ -201,42 +201,6 @@ Adding a language: create `presets/fillers-<code>.json` (two-letter code) with `
 `tests/test_fillers.py` and `tests/test_retakes.py`. Nothing else changes: `lang.py` finds the
 presets by file name. The language must be one Parakeet TDT v3 transcribes.
 
-## Status (v0.2)
-
-- [x] 9:16 layout (face, slide, captions) from a preset; per-video preset inherits from the base (`"base"`)
-- [x] Camera-only layout (`camera-vertical.json`, no slide panel) and the starting preset picked from the recording's format (`layout.py`: portrait phone → camera only; landscape → screen + camera or `--camera-only`)
-- [x] Deterministic 2-pass audio, -14 LUFS (1st video, old chain: -14.05 LUFS, -1.36 dBTP)
-- [x] New audio chain as default: no noise reduction (`afftdn` made the voice robotic), 2:1 compressor, automatic pre-limiter (loudnorm always linear) and peak headroom for AAC. Measured on synthetic speech with plosives: -14.1 LUFS, -2.2 dBTP, linear. Accepted without a measurement on a real video (2026-11-06)
-- [x] Light camera image treatment (optional); skin/warm/cool looks and 3D LUTs with a mix, picked from a sheet (`look.py`, #61)
-- [x] Deterministic 9:16 and 16:9 covers (`thumb.py`), with their own frame and texts per format; text shrinks to fit
-- [x] Cover with a neutral expression: `face.py` scores each frame (MediaPipe, local) against the resting face of the video itself; `thumb.json` uses `"auto"`
-- [x] Cut engine as our own code (`engine.py`, derived from the dev-video-editing skill)
-- [x] `engine.py` wired to `render.py` through `cuts.py` (used on the "especialista" and "instrucoes" videos)
-  - Our decision on top of the original engine: it leaves a "breath" in place of the removed filler, and a bit of its sound stayed audible. `cuts.py` removes that bit too, but doesn't cut if the join would be shorter than 0.12 s or leave a piece with less than 0.4 s of speech (the word goes back to the caption). `edit-plan.md` is rebuilt from the final pieces
-- [x] Portuguese filler list (`presets/fillers-pt.json`, applied by `cuts.py`)
-- [x] J-cuts (issue #8): sound and picture rendered apart, so a join can bring the next voice in before its picture.
-  `cuts.py` refuses joins over a filler/retake, measures the mouth in the borrowed footage, picks length and area per
-  join and lists candidates. Tested on 6 real joins (2026-11-19), approved by the author on the preview
-- [x] L-cuts (`"lcut"`, issue #8): the mirror, the next picture under the last words before it. Same rules on the
-  footage before the next piece; the mouth often opens there before speaking, so many joins are refused. Covered by
-  tests; not yet watched by an author on a real video
-- [x] Variant render (`variants.py`, issue #10): one join or range rendered N ways to compare before building a
-  new cut technique. Reproduces the J-cut test renders of "grilling" (same join measurements, same length; the
-  0.25 s J-cut leads one frame more than the throwaway script, rounding up like `cuts.py`)
-- [x] English support: `presets/fillers-en.json`, language detection (`lang.py`) and `"lang"` override. Covered by tests; not yet used on a real English video
-- [x] Short pauses instead of deleted ones (the engine shortens them to a breath)
-- [x] Joins without audio drift: clips with PCM audio and an exact frame duration, joined by `render.py` itself
-- [x] Blur a region over a time range (`blur` in `edit.json`), to hide data on screen
-- [x] Light zoom on the camera only, **optional** (`cuts.py --zoom` suggests, `zoom` in `edit.json` decides; `render.py` applies it). Accepted without running on a real video (2026-11-06)
-- [ ] Join check image (the original engine's `cut_sheet`, 24 lines, deleted in #22: recover it from `git show 574c07c:src/vtk/engine.py`)
-- [x] Captions drawn with Pillow (Homebrew's ffmpeg has no libass): whole sentence, spoken word in orange (style chosen on 2026-11-05)
-- [x] Generated sound effects (`sfx/`), per-video list (`sfx.json`), mixed in `postaudio.py --sfx`. Tested on segments; accepted without a full video (2026-11-06)
-- [ ] Illustrations with HyperFrames (skill `illustrations`). Tested on the "teste ilustração" video (2026-11-05); already goes in through `render.py --panel`. Not yet used on a full video
-  - Styles (issue #17): `cards`, `whiteboard`, `kinetic`, `flat-icons`, each with named variants, drawn with the
-    author's brand (`profile/brand.json`, skill `branding`); `illustration.py init` scaffolds the project
-- [x] Transcription with per-word timing, free and local (`transcribe_words.py`, Parakeet TDT v3; gets terms wrong, e.g. "IA" → "Ya": review the text). Long windows split at the quietest point, no duplicated word; word end aligned to the silence
-- [x] Model kept in `models/` (ignored by git)
-
 ## Transcription model
 
 `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` (487 MB, not in git). To download again: release `asr-models` of
