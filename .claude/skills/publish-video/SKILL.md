@@ -16,7 +16,7 @@ Goal: the author reaches the end of the edit and only copies and pastes. No rese
 ```bash
 python3 src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
 ```
-It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish.md.stale`) if: a field is missing or has the wrong type, a platform limit is exceeded, there is a `#hashtag` in the title/description/caption, the cover is `PROVISIONAL`, the variant doesn't exist in `thumb.json` or its files are not in `covers/`, a hashtag is on `never_use_hashtags`, `lang` is not a two-letter lowercase code, the video doesn't exist or has no readable duration. Fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
+It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish.md.stale`) if: a field is missing or has the wrong type, a platform limit is exceeded, there is a `#hashtag` in the title/description/caption, the cover is `PROVISIONAL`, the variant doesn't exist in `thumb.json` or its files are not in `covers/`, a hashtag is on `never_use_hashtags`, `series` is malformed (empty name, part outside 1 to `of`), `lang` is not a two-letter lowercase code, the video doesn't exist or has no readable duration. Fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
 
 ## Format of `videos/<name>/meta.json`
 ```json
@@ -31,7 +31,8 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
   "youtube_tags": ["optional"],
   "pinned_comment": "optional",
   "notes": "optional",
-  "never_use_hashtags": ["#optional"]
+  "never_use_hashtags": ["#optional"],
+  "series": { "name": "optional: playlist name", "part": 2, "of": 3, "previous": "part 1's video folder", "days": [1, 2] }
 }
 ```
 
@@ -48,6 +49,8 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
 - **Title vs recording:** before writing `meta.json`, check each title against the captions (`plan.json`) or `transcript.json`: every claim and every name in it is said in the video. One that isn't: rewrite the title, don't keep it.
 - **Description and caption:** the hook fits in ~100 characters (what shows before "more"). Then: 1 to 2 sentences on what the viewer takes from the video and a call to the next step (next video, related material). No made-up links: if there is no real link, don't add one.
 - **Hashtags:** default 3 to 5 per platform, one broad on the topic + the rest specific to the video's content, in the video's language. An audience hashtag (e.g. `#<Topic>For<Profession>`) only on a niche video. Use the hashtags `profile/channel.md` marks as decided. For the rest, propose them, mark them as a proposal in `hashtags_reason`, and treat each video's earlier choices as proposals too. CamelCase (`#VideoEditing`, `#EdicaoDeVideo`), but the platform reads a hashtag in lowercase, no spaces: before proposing one, read it that way and look for an accidental word across the joins (`#UsarIA` is `#usaria`, another word and another page). `publish.md` lists each in that form. Never propose one `profile/channel.md` lists as never-use, and copy that list into `meta.json` `"never_use_hashtags"` (`publish.py` refuses a match, in any case; no list = no check). YouTube's first ones may show above the title (not confirmed on Shorts): the most important go first. No generic "reach" hashtag by default. Going outside the 3 to 5 range only with a justification in `hashtags_reason` (`publish.py` warns).
+- **Pinned comment:** ends with a yes/no question (one tap to answer; `publish.py` warns otherwise). In a series, it points to the next part once that part is up.
+- **Series** (a topic recorded as several parts): add `"series"`; `publish.md` gets the posting order, the Related video step, the playlist and the next part. `previous` is part N-1's `videos/<name>` folder. Default cadence one part every 1 to 2 days, never two the same day; a different one in `profile/channel.md` ("Series") goes into `"days"`. Before writing part 1's `meta.json`, check its captions (`plan.json`) or `transcript.json`: part 1 delivers something complete without the rest (a viewer from the feed may never see part 2). If it doesn't, tell the author what is missing. Later parts open with one line of context for a viewer who skipped part 1; check that it is in the recording.
 - **Cover:** choose among the `thumb.json` variants (its `name` goes in `cover.variant`), following `profile/brand.md` ("Covers"), and justify it in one sentence (open face, text readable on a phone, a frame that represents the video).
 - **Platform facts** (limits, cover rules) don't go here: if you need a new number, update `presets/publish.json` after checking the official source.
 - **No paid API and no sending audio/video out.**

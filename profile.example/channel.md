@@ -18,6 +18,11 @@ the rejected ones into meta.json "never_use_hashtags", where publish.py refuses 
 - **#<Hashtag>**: <where it fits>. decided, <YYYY-MM-DD>, video "<name>".
 - **#<Hashtag>**: never use. rejected, <YYYY-MM-DD>, video "<name>". <why> -->
 
+## Series
+
+<!-- Optional: the cadence between parts of a series, if not the default (one every 1 to 2 days, never two the same
+day). The publish-video skill copies it into meta.json "series" "days".
+- **Cadence**: <min> to <max> days between parts. decided, <YYYY-MM-DD>, video "<name>". -->
 
 ## Calls to action and source material
 

@@ -467,3 +467,80 @@ class Main(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PinnedComment(unittest.TestCase):
+    """pinned_comment ends with a yes/no question: anything else warns."""
+    def test_without_question_mark_warns(self):
+        errors, warnings = check(meta(pinned_comment="Part 2 is up."))
+        self.assertEqual(errors, [])
+        self.assertTrue(any("pinned_comment" in w and "?" in w for w in warnings), warnings)
+
+    def test_question_passes(self):
+        self.assertEqual(check(meta(pinned_comment="Did part 1 work for you?  ")), ([], []))
+
+
+SERIES = {"name": "Prompts from scratch", "part": 2, "of": 3, "previous": "prompts-part-1"}
+
+
+class Series(unittest.TestCase):
+    """meta.json "series": several parts of one topic, published as a series."""
+    def test_no_series_is_valid(self):
+        self.assertEqual(check(META), ([], []))
+
+    def test_valid_series(self):
+        for s in (SERIES, {"name": "X", "part": 1, "of": 1}, {**SERIES, "part": 3, "days": [2, 3]}):
+            with self.subTest(s=s): self.assertEqual(check(meta(series=s)), ([], []))
+
+    def test_invalid_part_numbers(self):
+        for part, of in ((0, 3), (4, 3), (-1, 3), (1, 0), (1.5, 3), ("2", 3), (True, 3), (2, "3")):
+            with self.subTest(part=part, of=of):
+                errors, _ = check(meta(series={**SERIES, "part": part, "of": of}))
+                self.assertTrue(any(e.startswith("series") for e in errors), errors)
+
+    def test_invalid_fields(self):
+        for s in ("Prompts", {**SERIES, "name": " "}, {k: v for k, v in SERIES.items() if k != "name"},
+                  {**SERIES, "previous": ""}, {**SERIES, "days": [2, 1]}, {**SERIES, "days": [0, 1]}, {**SERIES, "days": 2}):
+            with self.subTest(s=s):
+                errors, _ = check(meta(series=s))
+                self.assertTrue(any(e.startswith("series") for e in errors), errors)
+
+    def test_later_part_without_previous_warns(self):
+        errors, warnings = check(meta(series={"name": "X", "part": 2, "of": 3}))
+        self.assertEqual(errors, [])
+        self.assertTrue(any("series" in w and "previous" in w for w in warnings), warnings)
+
+
+def series_section(series):
+    """publish.md's "## Series" section ("" when there is none)."""
+    M = publish.nfc(meta(**({"series": series} if series else {})))
+    md = publish.render("v", M, P, 45.0, THUMB, [])
+    return md.split("## Series\n", 1)[1].split("\n## ", 1)[0] if "## Series\n" in md else ""
+
+
+class SeriesSection(unittest.TestCase):
+    def test_no_series_no_section(self):
+        self.assertEqual(series_section(None), "")
+
+    def test_middle_part(self):
+        s = series_section(SERIES)
+        self.assertIn("Prompts from scratch", s)
+        self.assertIn("part 2 of 3", s)
+        self.assertIn("1 to 2 days after part 1 is up", s)
+        self.assertIn("Related video", s)
+        self.assertIn("`prompts-part-1`", s)
+        self.assertIn("playlist", s)
+        self.assertIn("part 3", s)
+
+    def test_first_part_has_no_related_video_and_points_to_part_2(self):
+        s = series_section({"name": "X", "part": 1, "of": 2})
+        self.assertNotIn("Related video", s)
+        self.assertIn("part 2", s)
+
+    def test_last_part_has_no_next(self):
+        s = series_section({**SERIES, "part": 3, "previous": "prompts-part-2", "days": [3, 3]})
+        self.assertIn("3 days after part 2 is up", s)
+        self.assertIn("last part", s)
+
+    def test_dates_are_relative(self):
+        self.assertIsNone(re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}", series_section(SERIES)))
