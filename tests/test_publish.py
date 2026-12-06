@@ -209,6 +209,30 @@ class Hashtags(unittest.TestCase):
         self.assertTrue(any("YouTube tags add up to 501" in e for e in errors), errors)
 
 
+class NeverUse(unittest.TestCase):
+    """meta.json "never_use_hashtags": the skill copies profile/channel.md's never-use list there; a match is an error."""
+    def test_match_in_either_case_is_an_error(self):
+        for listed, used in (("#usaria", "#UsarIA"), ("#UsarIA", "#usaria"), ("usaria", "#USARIA")):
+            with self.subTest(listed=listed, used=used):
+                M = meta(never_use_hashtags=[listed],
+                         hashtags={"tiktok": ["#Prompt", used, "#Produtividade"], "youtube": []})
+                errors, _ = check(M)
+                self.assertTrue(any("never-use" in e and used in e and "tiktok" in e for e in errors), errors)
+
+    def test_no_match_passes(self):
+        self.assertEqual(check(meta(never_use_hashtags=["#usaria"])), ([], []))
+
+    def test_no_list_no_check(self):
+        errors, _ = check(meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ia"], "youtube": []}))
+        self.assertEqual(errors, [])
+
+    def test_list_must_be_texts(self):
+        for bad in ("#usaria", [1], [""]):
+            with self.subTest(bad=bad):
+                errors, _ = check(meta(never_use_hashtags=bad))
+                self.assertTrue(any("never_use_hashtags must be a list" in e for e in errors), errors)
+
+
 class CoverAndDuration(unittest.TestCase):
     def test_missing_variant(self):
         errors, _ = check(meta(cover={"variant": "Z", "reason": "x"}))
@@ -320,6 +344,19 @@ class Main(unittest.TestCase):
         self.assertIn("cover_A_9x16_1080x1920.png", txt)
         self.assertIn("~14 s", txt)
         self.assertIn(f"the first {YT['hashtags_above_title']} hashtags", txt)
+
+    def test_hashtags_shown_as_the_platform_reads_them(self):
+        self.write("meta.json", meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ação"], "youtube": ["#ClaudeCode"]}))
+        self.assertEqual(self.run_main()[0], 0)
+        txt = self.read().decode("utf-8")
+        self.assertIn("- TikTok: `#usaria` `#prompt` `#ação`", txt)
+        self.assertIn("- YouTube: `#claudecode`", txt)
+        self.assertIn("#UsarIA", txt)  # the caption keeps the CamelCase as written
+
+    def test_no_hashtags_no_lowercase_line(self):
+        self.write("meta.json", meta(hashtags={"tiktok": [], "youtube": []}))
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("- TikTok: `", self.read().decode("utf-8"))
 
     PT_WORDS = [{"w": w, "start": 0, "end": 0} for w in "Hoje eu quero mostrar para vocês como isso é feito.".split()]
 

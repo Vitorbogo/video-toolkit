@@ -12,7 +12,12 @@ Default: the broadest audience the topic serves, and the `publish-video` skill's
 
 ## Hashtags
 
-<!-- Hashtags the author has decided to use, and the ones still being tried. -->
+<!-- One entry per hashtag, in the README's format: decided (use it on every video), testing (still being tried) or
+rejected (the never-use list, with why, e.g. "reads as another word in lowercase"). The publish-video skill copies
+the rejected ones into meta.json "never_use_hashtags", where publish.py refuses them.
+- **#<Hashtag>**: <where it fits>. decided, <YYYY-MM-DD>, video "<name>".
+- **#<Hashtag>**: never use. rejected, <YYYY-MM-DD>, video "<name>". <why> -->
+
 
 ## Calls to action and source material
 

@@ -16,7 +16,7 @@ Goal: the author reaches the end of the edit and only copies and pastes. No rese
 ```bash
 python3 src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
 ```
-It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish.md.stale`) if: a field is missing or has the wrong type, a platform limit is exceeded, there is a `#hashtag` in the title/description/caption, the cover is `PROVISIONAL`, the variant doesn't exist in `thumb.json` or its files are not in `covers/`, `lang` is not a two-letter lowercase code, the video doesn't exist or has no readable duration. Fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
+It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish.md.stale`) if: a field is missing or has the wrong type, a platform limit is exceeded, there is a `#hashtag` in the title/description/caption, the cover is `PROVISIONAL`, the variant doesn't exist in `thumb.json` or its files are not in `covers/`, a hashtag is on `never_use_hashtags`, `lang` is not a two-letter lowercase code, the video doesn't exist or has no readable duration. Fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
 
 ## Format of `videos/<name>/meta.json`
 ```json
@@ -30,7 +30,8 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
   "lang": "en",
   "youtube_tags": ["optional"],
   "pinned_comment": "optional",
-  "notes": "optional"
+  "notes": "optional",
+  "never_use_hashtags": ["#optional"]
 }
 ```
 
@@ -39,9 +40,14 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
 - **Source of truth:** what the video actually says (`plan.json`/captions) and the source material, if the author points to one (`profile/channel.md`). Don't promise what the video doesn't deliver.
 - **Audience:** follow the video's content. The default is the broadest audience the topic serves; the channel's default audience, if any, is in `profile/channel.md`. A **niche** video (a specific audience or field) only when the content only serves that audience or the author says so. Niche source material doesn't make the video niche: an example from one field in a video on a general topic is an example, not the audience. Say in `hashtags_reason` which audience you assumed.
 - **Tone:** the one in `profile/channel.md`; without one, an experienced colleague talking to a colleague. Always: no condescension, no shouted CAPITALS, no promise of results (financial, professional or other).
-- **Title:** the concrete promise in the **first 50 characters** (the feed cuts it there). Give 3 options, the recommended one first. No bait the video doesn't deliver. No `<` or `>` (YouTube rejects them).
+- **Title:** the concrete promise in the **first 50 characters** (the feed cuts it there). Give 3 options, the recommended one first, one per pattern where the video fits it:
+  1. a direct comparison or capability test ("Which Phone Takes Better Night Photos?");
+  2. a counterintuitive warning, "the truth about" ("The Truth About Standing Desks");
+  3. the exact name of a new release + its practical change ("Python 3.14: Faster Startup, Fewer Imports").
+  Skip a pattern the content doesn't fit (write another option instead): never force one into bait the video doesn't deliver. No `<` or `>` (YouTube rejects them).
+- **Title vs recording:** before writing `meta.json`, check each title against the captions (`plan.json`) or `transcript.json`: every claim and every name in it is said in the video. One that isn't: rewrite the title, don't keep it.
 - **Description and caption:** the hook fits in ~100 characters (what shows before "more"). Then: 1 to 2 sentences on what the viewer takes from the video and a call to the next step (next video, related material). No made-up links: if there is no real link, don't add one.
-- **Hashtags:** default 3 to 5 per platform, one broad on the topic + the rest specific to the video's content, in the video's language. An audience hashtag (e.g. `#<Topic>For<Profession>`) only on a niche video. Use the hashtags `profile/channel.md` marks as decided. For the rest, propose them, mark them as a proposal in `hashtags_reason`, and treat each video's earlier choices as proposals too. CamelCase (`#VideoEditing`, `#EdicaoDeVideo`). YouTube's first ones may show above the title (not confirmed on Shorts): the most important go first. No generic "reach" hashtag by default. Going outside the 3 to 5 range only with a justification in `hashtags_reason` (`publish.py` warns).
+- **Hashtags:** default 3 to 5 per platform, one broad on the topic + the rest specific to the video's content, in the video's language. An audience hashtag (e.g. `#<Topic>For<Profession>`) only on a niche video. Use the hashtags `profile/channel.md` marks as decided. For the rest, propose them, mark them as a proposal in `hashtags_reason`, and treat each video's earlier choices as proposals too. CamelCase (`#VideoEditing`, `#EdicaoDeVideo`), but the platform reads a hashtag in lowercase, no spaces: before proposing one, read it that way and look for an accidental word across the joins (`#UsarIA` is `#usaria`, another word and another page). `publish.md` lists each in that form. Never propose one `profile/channel.md` lists as never-use, and copy that list into `meta.json` `"never_use_hashtags"` (`publish.py` refuses a match, in any case; no list = no check). YouTube's first ones may show above the title (not confirmed on Shorts): the most important go first. No generic "reach" hashtag by default. Going outside the 3 to 5 range only with a justification in `hashtags_reason` (`publish.py` warns).
 - **Cover:** choose among the `thumb.json` variants (its `name` goes in `cover.variant`), following `profile/brand.md` ("Covers"), and justify it in one sentence (open face, text readable on a phone, a frame that represents the video).
 - **Platform facts** (limits, cover rules) don't go here: if you need a new number, update `presets/publish.json` after checking the official source.
 - **No paid API and no sending audio/video out.**

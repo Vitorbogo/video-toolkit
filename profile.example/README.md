@@ -36,7 +36,8 @@ it belongs to, the moment the author decides it (usually at a review checkpoint)
 
 - **decided**: apply it on every video.
 - **testing**: apply it and offer the comparison again until the author decides.
-- **rejected**: the author heard it and turned it down. Keep it, so it is never proposed again.
+- **rejected**: the author heard it and turned it down. Keep it, so it is never proposed again (a rejected hashtag
+  is on the never-use list that `publish.py` enforces).
 
 For a set of options the agent picks from per video (the illustration styles), `decided` means **in the pool**, not
 used every time: one pool entry listing every approved option, updated when the pool changes, and one `rejected`
