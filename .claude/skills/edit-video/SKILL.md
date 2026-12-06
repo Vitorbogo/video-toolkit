@@ -69,7 +69,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 7. **Cover.** `face.py --name <name>` and look at `face_candidates.jpg`. Write `thumb.json` (following `profile/brand.md` "Covers", texts in the video's language, `"time_s": "auto"` and `"face_x": "auto"` in the variants) and run `thumb.py --name <name>`. 👀 **Review 3:** show the covers in `videos/<name>/covers/` and wait for the variant choice: update `cover` in `meta.json` (without "PROVISIONAL"). **Done when** the cover is chosen.
 
-8. **Publish.** Run `publish.py --name <name>` until it exits without `ERROR`. If `profile/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`.
+8. **Publish.** Run `publish.py --name <name>` until it exits without `ERROR`. If `profile/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`. Then ask for the numbers at 48 h and 7 days (skill `publish-video`, "After publishing").
 
 ## Gotchas
 

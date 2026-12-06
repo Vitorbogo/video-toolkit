@@ -1,6 +1,6 @@
 ---
 name: publish-video
-description: Writes the titles, description, TikTok caption, hashtags and cover recommendation of a video-toolkit video (videos/<name>/meta.json), in the video's spoken language, and generates publish.md. Use when a video's plan.json has been reviewed, when the final video/covers are generated, or when the user asks for a title, description, hashtags or "everything to post" (PT: título, descrição, legenda, hashtags, publicar, "tudo para postar").
+description: Writes the titles, description, TikTok caption, hashtags and cover recommendation of a video-toolkit video (videos/<name>/meta.json), in the video's spoken language, and generates publish.md. Use when a video's plan.json has been reviewed, when the final video/covers are generated, or when the user asks for a title, description, hashtags or "everything to post", and when the author pastes a published video's numbers (PT: título, descrição, legenda, hashtags, publicar, "tudo para postar", visualizações, retenção).
 ---
 
 # Publishing metadata
@@ -54,3 +54,13 @@ It gives `ERROR` (and nothing is generated; an old `publish.md` becomes `publish
 - **Cover:** choose among the `thumb.json` variants (its `name` goes in `cover.variant`), following `profile/brand.md` ("Covers"), and justify it in one sentence (open face, text readable on a phone, a frame that represents the video).
 - **Platform facts** (limits, cover rules) don't go here: if you need a new number, update `presets/publish.json` after checking the official source.
 - **No paid API and no sending audio/video out.**
+
+## After publishing: the performance log
+When you deliver `publish.md`, ask the author for the video's numbers at **48 h** and at **7 days** after posting: a YouTube Studio screenshot or an Ask Studio answer. Shorts have no A/B test, so a hook, cover or length is judged against other videos at the same age.
+```bash
+python3 src/vtk/stats.py set --name <name> --age 48h --date <day read> --views N --viewed P --avg-viewed P --drops 2.5,11 --title-pattern comparison
+python3 src/vtk/stats.py compare   # every published video side by side, 48 h then 7 d; lists the ones missing each
+```
+- Write only what is legible in what was pasted. A number you can't read: leave its flag out (it stays null) and tell the author, never estimate it. `--viewed` is "Viewed (vs. swiped away)"; `--drops` are the seconds where the retention curve falls.
+- `--title-pattern` is the pattern of the posted title (`meta.json`'s first): `comparison`, `warning`, `release` or `other`. The hook, cover, title and length come from the video's files.
+- `stats.py` refuses an age other than `48h`/`7d` and a percentage outside 0 to 100. Nothing is fetched: the numbers only come from the author.
