@@ -95,6 +95,7 @@ BLOCKED = [
     f"uv run python {U} x",
     f"bin/py {T} x.mov",
     f"./bin/py -u {T} x.mov --engine auto",
+    f"bin/py {U} final.mp4",
 ]
 
 ALLOWED = [
