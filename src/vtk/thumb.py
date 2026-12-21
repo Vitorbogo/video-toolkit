@@ -25,12 +25,13 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     preset's "layouts" instead of the default arrangement: "reaction" (big face + 2 huge uppercase lines),
     "screen_banner" (the slide panel of the video's layout + a highlight-coloured banner with the title), "boxed" (the
     title on boxes, one per line, over the face: hook.py's boxed look, in the same brand slots, colors.ink boxes and
-    colors.surface text, from brand.load(): presets/illustration/brand.json, profile/brand.json over it, as render.py
+    colors.surface text, from brand.for_author(): presets/illustration/brand.json, the video's author's brand.json over
+    it, as render.py
     reads them for the hook). No "layout" = the default arrangement, pixel
     for pixel as before layouts existed. Unknown name: error listing the valid ones. A kicker or footer the layout has
     no box for, or a highlight on a boxed title, is refused (set it to "" in that variant). screen_banner on a video
     whose layout has no slide (camera only) is refused. Which arrangement an author keeps is a preference: the skill
-    copies it from profile/brand.md "Covers"; the code's default is the default arrangement.
+    copies it from profile/<author>/brand.md "Covers"; the code's default is the default arrangement.
   - "expression": "neutral" | "reaction" (top level or variant): which face "auto" picks. Default: the layout's
     ("reaction" for the reaction layout), else neutral. A non-neutral expression reads face_<expression>.json
     (face.py --expression <it>); one made for another expression is refused.
@@ -68,7 +69,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, facestrip, ff, hook, preset
+from vtk import brand as brand_mod, facestrip, ff, hook, preset, profile
 from vtk.face import EXPRESSIONS, files as face_files
 from vtk import video as workspace
 
@@ -661,7 +662,8 @@ def main(argv=None):
     faces = {e: read_face(a.face if a.face and e == "neutral" else os.path.join(here, face_files(e)[0]), a.video,
                           region, e) for e in sorted(need)}
     return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region,
-               preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)), brand_mod.load())
+               preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)),
+               brand_mod.for_author(profile.author_of(v)))
 
 
 if __name__ == "__main__":

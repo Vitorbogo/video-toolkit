@@ -1,7 +1,8 @@
 """The illustration brand: colors and fonts that every illustration style draws with.
 
-Default: presets/illustration/brand.json. The author's own: profile/brand.json (optional, partial), merged over the
-default slot by slot. Slots are fixed, an unknown one is an error (catches typos):
+Default: presets/illustration/brand.json. The author's own: brand.json in their profile (profile/<author>/brand.json,
+found by src/vtk/profile.py; optional, partial), merged over the default slot by slot: for_author(author). Slots are
+fixed, an unknown one is an error (catches typos):
 
     colors: surface line ink muted accent success danger  (#RRGGBB)
     fonts: title text  ({family, file, weight}: family and file strings, weight an integer)
@@ -15,10 +16,10 @@ faux-bolded; a font's `weight` is metadata only.
 """
 import json, os, re, shutil
 
+from vtk import profile
 from vtk.preset import merge, resolve
 
 DEFAULT = "presets/illustration/brand.json"
-PROFILE = "profile/brand.json"
 TOP = ("colors", "fonts", "styles")
 STYLE_KEYS = {"whiteboard": ("board",)}
 FORMATS = {".ttf": "truetype", ".otf": "opentype", ".woff": "woff", ".woff2": "woff2"}
@@ -54,7 +55,13 @@ def _check_font(slot, f):
                              % (slot, key, "an integer" if kind is int else "a string", f[key]))
 
 
-def load(profile_path=PROFILE):
+def for_author(author):
+    """The brand of author's profile (None: the only profile; no profile or no brand.json: the default)."""
+    return load(profile.file(author, "brand.json"))
+
+
+def load(profile_path):
+    """The default brand with the brand.json at profile_path over it (None or a missing file: the default alone)."""
     base = _read(resolve(DEFAULT))
     over = {}
     if profile_path and os.path.exists(resolve(profile_path)):

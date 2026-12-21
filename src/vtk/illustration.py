@@ -1,8 +1,8 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
   python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
-  python3 src/vtk/illustration.py previews [--out <repo>/work/previews]
-  python3 src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]]
+  python3 src/vtk/illustration.py previews [--out <repo>/work/previews] [--author A]
+  python3 src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
   python3 src/vtk/illustration.py icons find <word>...
   python3 src/vtk/illustration.py icons add --name N <icon>...
 
@@ -17,9 +17,10 @@ import argparse, datetime, json, os, re, shutil, subprocess, sys
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/profile.py)"
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, ff, lucide, preset, video as workspace  # noqa: E402
+from vtk import brand as brand_mod, ff, lucide, preset, profile, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -75,7 +76,7 @@ def board_vars(brand, style, variant):
     board = _brand_board(brand) if variant == "brand" else BOARDS.get(variant)
     if not board:
         raise SystemExit(f"whiteboard variant '{variant}' has no board color"
-                         + (" (set styles.whiteboard.board in profile/brand.json)" if variant == "brand" else ""))
+                         + (" (set styles.whiteboard.board in the author's brand.json)" if variant == "brand" else ""))
     ink = INKS["light"] if brand_mod.luminance(board) > 0.179 else INKS["dark"]
     ratio = brand_mod.contrast(ink, board)
     if ratio < 4.5:
@@ -143,7 +144,7 @@ def scaffold(project, style, variant, duration, brand, ground, force=False):
     if variant not in vs:
         hint = ""
         if variant in variants(style):
-            hint = " ('brand' needs styles.whiteboard.board in profile/brand.json)"
+            hint = " ('brand' needs styles.whiteboard.board in the author's brand.json)"
         raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}{hint}")
     extra = board_vars(brand, style, variant)
     brand_mod.check_fonts(brand)
@@ -203,7 +204,7 @@ def init(name, style, variant, duration, force=False):
         raise SystemExit(f"--duration must be greater than 0 (seconds), got {duration:g}")
     project = v.path("illustration")
     ground = brand_mod.ground_from_preset(v.preset())
-    scaffold(project, style, variant, duration, brand_mod.load(), ground, force)
+    scaffold(project, style, variant, duration, brand_mod.for_author(profile.author_of(v)), ground, force)
     with open(os.path.join(project, "style.json"), "w", encoding="utf-8") as f:
         json.dump({"style": style, "variant": variant,
                    "created": datetime.date.today().isoformat()}, f, indent=2)
@@ -367,12 +368,14 @@ def main(argv=None):
     i.add_argument("--force", action="store_true")
     pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
     pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
+    pv.add_argument("--author", help=AUTHOR_HELP)
     ck = sub.add_parser("check", help="every style x variant through render.py --panel: does the panel show as a box?")
     ck.add_argument("--out", default=os.path.join(ROOT, "work", "check"))
     ck.add_argument("--preset", default=workspace.BASE_PRESET,
                     help="the video's preset (videos/<name>/preset.json) to check against its canvas.bg and layout")
     ck.add_argument("--style")
     ck.add_argument("--variant", help="needs --style")
+    ck.add_argument("--author", help=AUTHOR_HELP)
     ic = sub.add_parser("icons", help="Lucide icons for flat-icons: find by name or tag, add to a video")
     isub = ic.add_subparsers(dest="icons_cmd", required=True)
     f = isub.add_parser("find", help="icon names matching any word (name or Lucide tag)")
@@ -399,7 +402,7 @@ def main(argv=None):
             raise SystemExit(f"check: --preset {a.preset} does not exist")
         if a.style:
             variants(a.style)  # unknown style: the error lists them
-        results = check(a.out, brand_mod.load(), a.preset, a.style, a.variant)
+        results = check(a.out, brand_mod.for_author(a.author), a.preset, a.style, a.variant)
         failed = [n for n, p in results.items() if p]
         print(f"{len(results) - len(failed)}/{len(results)} passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
         if failed:
@@ -407,7 +410,7 @@ def main(argv=None):
         return
     if a.cmd == "previews":
         ground = brand_mod.ground_from_preset(preset.load(workspace.BASE_PRESET))
-        for p in previews(a.out, brand_mod.load(), ground):
+        for p in previews(a.out, brand_mod.for_author(a.author), ground):
             print(p)
         return
     print(init(a.name, a.style, a.variant, a.duration, a.force))
