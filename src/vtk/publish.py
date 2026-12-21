@@ -24,6 +24,11 @@ Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
+Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
+the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
+so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
+there are none, and none is needed: a leftover .srt there is neither listed nor checked.
+
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
 
@@ -36,15 +41,27 @@ cover.compare (optional, long videos only): the variants to upload to YouTube's 
 limits.youtube.test_compare_max, cover.variant among them; publish.md lists them with the steps. On a short it is an
 ERROR: Test & Compare does not take Shorts.
 
+Chapters (a long video): edit.json "chapters" (src/vtk/chapters.py) go into the YouTube description, between the text
+and the hashtags, as "0:00 Title" lines at each chapter's start in final time, computed from plan.json on the video
+preset's fps (the timeline final.mp4 was rendered from). Craft rule: YouTube's chapter rules (--preset's
+limits.youtube.chapters, presets/publish.json by default); a list that breaks one is refused whole, as YouTube does: no
+timestamps, the reason a WARNING. ERRORs: chapters without plan.json, a final video whose length is not plan.json's
+(rendered from another plan: the timestamps would be wrong), a timestamp line written into meta.json's description
+(they come from edit.json), a preset without limits.youtube.chapters. A long video without chapters is a WARNING. A
+short never reads them.
+
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, struct, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from vtk import chapters
 from vtk import ff
 from vtk import lang as lng
 from vtk import levels
 from vtk import preset
+from vtk import srt
+from vtk import timeline
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -52,7 +69,7 @@ PRESET = "presets/publish.json"
 
 FIELDS = {
     "titles": "list of 1 to 3 titles (the first is the recommended one)",
-    "description": "YouTube description, without hashtags (hook in the first 100 characters)",
+    "description": "YouTube description, without hashtags or timestamps (hook in the first 100 characters)",
     "tiktok_caption": "TikTok caption, without hashtags",
     "hashtags": '{"tiktok": [...], "youtube": [...]}, each with "#"',
     "hashtags_reason": "1 sentence: why these hashtags (or why none)",
@@ -66,8 +83,10 @@ OLD_KEYS = {"titulos": "titles", "descricao": "description", "legenda_tiktok": "
             "comentario_fixado": "pinned_comment", "notas": "notes"}
 PLATFORMS = ("tiktok", "youtube")
 
+RX_SRT = re.compile("^" + re.escape(srt.FILE).replace(re.escape("{lang}"), r"(\w+)") + "$")  # srt.py's file name
 RX_HASHTAG = re.compile(r"^#\w+$")
 RX_HASH_IN_TEXT = re.compile(r"(?<![\w&/])#\w+")
+RX_STAMP_LINE = re.compile(r"^[^\w\n]*\d{1,2}:\d{2}(:\d{2})?\b", re.M)  # "0:00 Intro", "(1:02:03) Demo"
 RX_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 
 
@@ -186,9 +205,37 @@ def tiktok_caption(M):
     return M["tiktok_caption"] + ("\n\n" + " ".join(hs) if hs else "")
 
 
-def youtube_description(M):
+def youtube_description(M, stamps=()):
+    """The description as pasted: the text, a long video's chapter lines (chapter_stamps), the hashtags."""
     hs = M["hashtags"]["youtube"]
-    return M["description"] + ("\n\n" + " ".join(hs) if hs else "")
+    return (M["description"] + ("\n\n" + "\n".join(stamps) if stamps else "")
+            + ("\n\n" + " ".join(hs) if hs else ""))
+
+
+def chapter_stamps(edit, plan, fps, dur, limits):
+    """A long video's chapter lines for the description -> (stamps, errors, warnings). edit: edit.json; plan:
+    plan.json or None (missing); fps: the video preset's; dur: final video seconds or None (not checked); limits: the
+    publish preset's limits.youtube.chapters, or None when it has none (an ERROR)."""
+    try: chs = chapters.parse(edit.get("chapters"))
+    except chapters.ChapterError as e: return [], [str(e)], []
+    if not chs:
+        return [], [], ["no \"chapters\" in edit.json: the description has no chapter timestamps (the edit-video "
+                        "skill proposes them from the transcript)"]
+    if plan is None:
+        return [], ["plan.json is missing: the chapter timestamps are computed from it (run cuts.py)"], []
+    try: tl = timeline.Timeline(plan, fps)
+    except timeline.TimelineError as e: return [], [f"plan.json: {e}"], []
+    if dur is not None and abs(dur - tl.duration) > 1 / fps + 0.05:  # one frame, plus dur's rounding to 0.1 s
+        return [], [f"the final video lasts {dur:.1f} s but plan.json gives {tl.duration:.1f} s: rendered from another "
+                    "plan? Render it again: the chapter timestamps follow plan.json"], []
+    if not isinstance(limits, dict) or not {"min_count", "min_seconds"} <= set(limits):
+        return [], ["the publish preset (--preset) has no limits.youtube.chapters {\"min_count\", \"min_seconds\"}: "
+                    "the chapter rules can't be checked"], []
+    why = chapters.refusal(chs, tl, limits)
+    if why:
+        return [], [], [f"chapters refused, the description has no timestamps: {why}. Fix \"chapters\" in edit.json "
+                        "and run publish.py again"]
+    return chapters.stamps(chs, tl), [], []
 
 
 def tags_total(tags):
@@ -206,13 +253,14 @@ def duration(video):
         raise ValueError(f"could not read the duration of {video}: {e}")
 
 
-def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, used=None, kind="short"):
+def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, used=None, kind="short", stamps=()):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: {file in covers/: png_info} or
     None (no folder); spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None
     (not checked); cover: False below the cover's level: "cover", thumb and covers are not checked; used:
     covers/covers.json (thumb.py), which names the covers; kind: the video preset's (preset.kind):
-    the Shorts length warning is a "short"'s only, a long video takes cover.compare and lists the 16:9 first."""
+    the Shorts length warning is a "short"'s only, a long video takes cover.compare and lists the 16:9 first;
+    stamps: a long video's chapter lines (chapter_stamps), counted in the description and checked like its text."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -271,6 +319,11 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
             warnings.append(f"title {i} has {len(t)} characters; the feed only shows ~{yt['title_visible_feed']}. Put the key point first.")
 
     texts = [(f"title {i}", t) for i, t in enumerate(M["titles"], 1)] + [("description", M["description"]), ("tiktok_caption", M["tiktok_caption"])]
+    if stamps: texts.append(("chapters", "\n".join(stamps)))
+    stamp = kind == "long" and RX_STAMP_LINE.search(M["description"])
+    if stamp:
+        errors.append(f"description has a timestamp line ({stamp.group(0)!r}...): the "
+                      "chapter timestamps come from edit.json \"chapters\" (publish.py adds them); remove it")
     for name, s in texts:
         found = RX_HASH_IN_TEXT.findall(s)
         if found: errors.append(f"{name} has a hashtag in the text {found}: hashtags go only in the hashtag lists")
@@ -296,7 +349,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
 
     n = len(tiktok_caption(M))
     if n > tt["caption_max"]: errors.append(f"TikTok caption + hashtags has {n} characters (max {tt['caption_max']})")
-    d = youtube_description(M)
+    d = youtube_description(M, stamps)
     if len(d) > yt["description_max"]: errors.append(f"description + hashtags has {len(d)} characters (max {yt['description_max']})")
     elif len(d.encode("utf-8")) > yt["description_max"]:
         warnings.append(f"description + hashtags has {len(d.encode('utf-8'))} bytes in UTF-8 (> {yt['description_max']}); if the limit is in bytes, YouTube truncates it")
@@ -348,6 +401,24 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     return errors, warnings
 
 
+def subtitles(v, spoken, long, level):
+    """(the .srt files of v's folder, sorted; errors): a long video needs the spoken language's (any, when the
+    language is unknown), and none may be older than plan.json. Below the captions' level: none, and no error (a
+    leftover .srt is not this edit's)."""
+    if not levels.runs("captions", level):
+        return [], []
+    names = sorted(f for f in os.listdir(v.dir) if RX_SRT.match(f)) if os.path.isdir(v.dir) else []
+    errors = []
+    if long and not any(spoken in (None, RX_SRT.match(f).group(1)) for f in names):
+        errors.append(f"a long video's subtitles are missing: captions.{spoken or '<lang>'}.srt (the final render.py "
+                      f"writes it; or run srt.py --name {v.arg})")
+    plan = v.path(workspace.PLAN)
+    for f in names:
+        if os.path.exists(plan) and os.path.getmtime(v.path(f)) < os.path.getmtime(plan):
+            errors.append(f"{f} is older than plan.json: run srt.py --name {v.arg} (or the final render.py) again")
+    return names, errors
+
+
 def cover_section(M, thumb, used, kind="short"):
     """publish.md's "Cover" section: the variant's files as covers.json names them (the 16:9 first on a long video)
     and how to use them (long: the YouTube thumbnail or Test & Compare steps)."""
@@ -388,10 +459,11 @@ def checklist(P, level):
             if isinstance(c, str) or levels.runs(c["step"], level)]
 
 
-def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short"):
+def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short", subs=(), stamps=()):
     """Builds publish.md. Depends only on the inputs (no date, no absolute path).
     used: covers/covers.json from thumb.py (the files and actual times, including the neutral-face "auto" ones);
-    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section."""
+    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section;
+    subs: the .srt file names (subtitles()); stamps: a long video's chapter lines, in the description."""
     yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     clip = lambda s, n: " ".join(s[:n].split()) + ("…" if len(s) > n else "")  # on a single line
     mmss = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
@@ -408,11 +480,17 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, ki
     o.append("**Recommended title:**\n\n```text\n" + M["titles"][0] + "\n```\n")
     if len(M["titles"]) > 1:
         o.append("Alternatives:\n" + "\n".join(f"- {t}" for t in M["titles"][1:]) + "\n")
-    o.append(f"Description (paste all of it; the first {yt['hashtags_above_title']} hashtags may appear above the title, "
-             "not verified for Shorts):\n\n```text\n" + youtube_description(M) + "\n```\n")
+    how = f"the first {yt['hashtags_above_title']} hashtags may appear above the title"
+    if kind != "long": how += ", not verified for Shorts"
+    elif stamps: how += f"; its {len(stamps)} timestamps make the video's chapters"
+    o.append(f"Description (paste all of it; {how}):\n\n```text\n" + youtube_description(M, stamps) + "\n```\n")
     o.append(f"Before \"more\" (~{yt['description_visible']} characters): {clip(M['description'], yt['description_visible'])}\n")
     if M.get("youtube_tags"): o.append("Tags (hidden Studio field):\n\n```text\n" + ", ".join(M["youtube_tags"]) + "\n```\n")
     if M.get("pinned_comment"): o.append("Pinned comment:\n\n```text\n" + M["pinned_comment"] + "\n```\n")
+    if subs:
+        o.append("## Subtitles\n\n" + "\n".join(
+            f"- `{f}`: upload it as the video's subtitles (YouTube Studio > Subtitles > the video's language > "
+            "Upload file > With timing)." for f in subs) + "\n")
     if M.get("series"): o.append("## Series\n\n" + series_section(M["series"]))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
     read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
@@ -477,14 +555,26 @@ def main(argv=None):
     try: kind = preset.kind(v.preset())
     except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
         errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
+    stamps, chapter_warnings = [], []
+    if kind == "long":  # a short never reads its chapters
+        pp = v.path(workspace.PLAN)
+        plan = read_json(pp, "plan.json", errors) if os.path.exists(pp) else None
+        if plan is not None or not os.path.exists(pp):  # an unreadable plan.json is read_json's error already
+            try: limits = P["limits"]["youtube"]["chapters"]
+            except (KeyError, TypeError): limits = None  # chapter_stamps makes it an ERROR
+            stamps, e2, chapter_warnings = chapter_stamps(edit, plan, preset.fps(v.preset()), dur, limits=limits)
+            errors += e2
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
     used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
+    subs, e2 = subtitles(v, spoken, kind == "long", level)
+    errors += e2
     if M is not None and P is not None:
         M = nfc(M)
         files = ({f: png_info(os.path.join(covers, f)) for f in os.listdir(covers)
                   if os.path.isfile(os.path.join(covers, f))} if os.path.isdir(covers) else None)
-        e2, warnings = validate(M, P, dur, thumb, files, spoken, cover=not skipped, used=used, kind=kind)
+        e2, warnings = validate(M, P, dur, thumb, files, spoken, cover=not skipped, used=used, kind=kind, stamps=stamps)
         errors += e2
+        warnings += chapter_warnings
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
 
@@ -497,7 +587,7 @@ def main(argv=None):
         return 1
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind))
+        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind, subs=subs, stamps=stamps))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

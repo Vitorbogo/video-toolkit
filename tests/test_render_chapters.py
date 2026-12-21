@@ -4,7 +4,7 @@ the whole video.
 
     python3 -m unittest discover tests
 """
-import contextlib, io, os, shutil, sys, tempfile, unittest
+import contextlib, io, os, shutil, sys, tempfile, threading, time, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,7 +29,8 @@ def long_preset():
         "canvas": {"w": 320, "h": 180, "fps": FPS},
         "source": {"w": 320, "h": 180, "camera_crop": [80, 45, 240, 135], "slide_crop": [320, 180, 0, 0]},
         "layout": {"camera": {"x": 224, "y": 124, "w": 80, "h": 45}, "slide": {"x": 0, "y": 0, "w": 320, "h": 180}},
-        "subtitles": {"size": 14, "outline": 2, "margin_v": 10, "max_chars_per_line": 30, "max_chars_per_event": 60}})
+        "subtitles": {"size": 14, "outline": 2, "margin_v": 10, "x": 10, "w": 210,  # 1/6 of the preset, like the canvas
+                      "max_chars_per_line": 30, "max_chars_per_event": 60}})
 
 
 
@@ -161,11 +162,84 @@ class ChapterCli(unittest.TestCase):
             self.main("--preview", "--chapter", "9")
         self.assertIn("chapters 1 to 3", str(e.exception))
 
+    def test_a_chapter_render_starts_by_deleting_its_older_file(self):
+        prev = os.path.join(self.dir, "render_prev")
+        os.makedirs(prev)
+        for f in ("chapter02.mov", "list-chapter02.txt"):
+            with open(os.path.join(prev, f), "w") as fh: fh.write("old")
+        with mock.patch.object(render, "concat"):  # the clips ready, the join not done: no chapter02.mov this run
+            r, _ = self.main("--preview", "--chapter", "2")
+        for f in ("chapter02.mov", "list-chapter02.txt"):
+            self.assertFalse(os.path.exists(os.path.join(prev, f)), f)
+
+    def test_chapter_goes_with_preview(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            self.main("--chapter", "1")
+        self.assertIn("--chapter goes with --preview", err.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "render")))
+
     def test_a_short_has_no_chapters(self):
         media.tiny_preset(os.path.join(self.dir, "preset.json"))  # vertical: kind "short"
         with self.assertRaises(SystemExit) as e:
             self.main("--preview", "--chapter", "1")
         self.assertIn("no chapters", str(e.exception))
+
+
+@media.skip_without_ffmpeg
+class Pool(unittest.TestCase):
+    """--jobs N on a short (tiny preset): the first failure stops the clips not yet started, --budget, and two clips
+    with the same hash encoded once."""
+    PLAN = [{"s": 0.1 + 0.5 * i, "e": 0.5 + 0.5 * i, "ev": []} for i in range(6)]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        cls.rec = media.recording(os.path.join(cls.d, "rec.mov"), d=4)
+        cls.P = preset.load(media.tiny_preset(os.path.join(cls.d, "tiny.json")))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d)
+
+    def render(self, out, plan=None, run=None, **opts):
+        """render_plan with ff.run wrapped: run(args, real, first) handles each clip's encode (real() runs it, first:
+        the first encode to start). -> (result or exception, the
+        clip encodes started)."""
+        started, lock, real = [], threading.Lock(), ff.run
+        def wrap(args, *a, **k):
+            if os.sep + render.CLIPS + os.sep not in args[-1]: return real(args, *a, **k)
+            with lock: started.append(args[-1]); first = len(started) == 1
+            return (run or (lambda args, go, first: go()))(args, lambda: real(args, *a, **k), first)
+        with mock.patch.object(ff, "run", wrap), contextlib.redirect_stdout(io.StringIO()):
+            try: res = render.render_plan(plan or self.PLAN, self.P, self.rec, os.path.join(self.d, out), **opts)
+            except BaseException as e: res = e
+        return res, started
+
+    def test_the_first_failure_stops_the_clips_not_yet_started(self):
+        for exc in (ff.FFmpegError("boom"), KeyboardInterrupt()):
+            with self.subTest(type(exc).__name__):
+                def run(args, real, first):
+                    if first: raise exc
+                    time.sleep(0.3); return real()
+                res, started = self.render(f"fail-{type(exc).__name__}", run=run, jobs=2)
+                self.assertIsInstance(res, render.RenderError if isinstance(exc, ff.FFmpegError) else KeyboardInterrupt)
+                self.assertEqual(len(started), 2)  # the failed clip and the one running beside it; 4 never started
+
+    def test_budget_with_jobs(self):
+        def run(args, real, first):
+            time.sleep(0.4); return real()
+        res, started = self.render("budget", run=run, jobs=2, budget=0.3)
+        self.assertEqual((res.rendered, res.final, len(started)), ([0, 1], None, 2))  # none starts after 0.3 s
+        res, started = self.render("budget", jobs=2)
+        self.assertEqual(res.rendered, [2, 3, 4, 5])
+        self.assertIsNotNone(res.final)
+
+    def test_two_clips_with_the_same_hash_are_encoded_once(self):
+        res, started = self.render("same", self.PLAN[:2] + [self.PLAN[0]], jobs=3)
+        self.assertEqual(res.rendered, [0, 1, 2])
+        self.assertEqual(len(started), 2)
+        self.assertEqual(res.files[0], res.files[2])
+        self.assertEqual(len(ff.frames(res.final)), 36)  # 3 x 12 frames: the shared clip joined twice
 
 
 if __name__ == "__main__":

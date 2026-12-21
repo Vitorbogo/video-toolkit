@@ -10,6 +10,9 @@ it through skipped() and say so when they skip ("captions: skipped: level 1 (cut
 edit-video skill shows this script's lines, so the two never disagree. The cuts (cuts.py, plan.json, the review) and
 the render itself run at every level, so raising the level never re-runs the cuts: only the added steps run.
 
+publish.md (publish.py) is required from PUBLISH_MD on; below it (the cuts of a video someone else publishes, say) the
+agent asks the author whether they want it (epic #100, decision 11). publish_md() gives the line --name prints.
+
 No "level" in edit.json: DEFAULT (4, the whole pipeline, as before levels; illustrations still only when the video
 needs one). Anything else than 1, 2, 3 or 4 is refused, with the valid values listed.
 """
@@ -33,6 +36,7 @@ STEPS = {
     "cover": (3, "cover", "render.py's clean.mp4, face.py, thumb.py"),
     "illustration": (4, "illustrations", "illustration.py init, render.py --panel"),
 }
+PUBLISH_MD = 2  # the lowest level publish.md is required at; below it, optional: the agent asks
 
 
 class LevelError(ValueError):
@@ -69,6 +73,13 @@ def skipped(step, level):
     return None if level >= n else f"{what}: skipped: level {level} ({NAMES[level]}); from level {n} ({NAMES[n]})"
 
 
+def publish_md(level):
+    """What this level says about publish.md: required, or optional and the agent asks the author."""
+    if level >= PUBLISH_MD: return "publish.md: required"
+    return (f"publish.md: optional at level {level} ({NAMES[level]}): ask the author; required from level "
+            f"{PUBLISH_MD} ({NAMES[PUBLISH_MD]})")
+
+
 def lines():
     """One line per level: its number, name and what it adds."""
     out = []
@@ -89,6 +100,7 @@ def main(argv=None):
     print(f"\n{v.name}: level {level} ({NAMES[level]})" + ("" if "level" in v.edit() else " (no \"level\" in edit.json)"))
     for step, (n, what, where) in STEPS.items():
         print(f"  {'runs' if runs(step, level) else 'skips'}  {what} ({where})")
+    print(f"  {publish_md(level)}")
     return level
 
 

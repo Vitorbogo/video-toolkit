@@ -2,9 +2,11 @@
 """The performance log: videos/<name>/stats.json, a video's numbers at 48 h and 7 days, compared across videos.
 
 Shorts have no A/B test, so a hook, cover or length is judged by comparing videos at the same age, with what each one
-used kept next to its numbers. Local only: nothing is fetched. The numbers come from what the author pastes (a
-YouTube Studio screenshot or an Ask Studio answer); the agent reads them and writes them with `set`. A value not
-legible in what was pasted is left out (null), never guessed.
+used kept next to its numbers. A long video's covers have YouTube's Test & Compare (publish.py, cover.compare), which
+judges the cover inside the video; its hook, title and length are still judged against other long videos.
+Local only: nothing is fetched. The numbers come from what the author pastes (a YouTube Studio screenshot or an Ask
+Studio answer); the agent reads them and writes them with `set`. A value not legible in what was pasted is left out
+(null), never guessed.
 
 stats.json:
     {"used": {"hook": "boxed", "cover": "A", "title": "...", "title_pattern": "comparison", "duration_s": 42.3},
@@ -19,15 +21,21 @@ stats.json:
 - snapshots: at most one per AGES. date: the day the numbers were read (YYYY-MM-DD, required). views: whole number
   >= 0. viewed_pct: "Viewed (vs. swiped away)" %, 0-100, a short's only (below). avg_viewed_pct: average percentage viewed, >= 0
   (a Short replayed in a loop shows more than 100 in Studio: kept as shown). drops_s: the second(s) of the final
-  video where the retention curve drops. Any metric may be null (not legible).
+  video where the retention curve drops. A long video's only (below): impressions (whole number >= 0), ctr_pct
+  (impressions click-through rate %, 0-100) and avg_view_s (average view duration, seconds >= 0; `set` takes
+  Studio's m:ss or h:mm:ss too). Any metric may be null (not legible).
 Every write is validated (validate()); an invalid one exits and the file is left as it was.
 
-The video's kind is its preset's "kind" (preset.kind, read from the folder, not stored). "Viewed (vs. swiped away)" is
-the Shorts feed's metric: a long video (kind "long") has none, so `set` refuses one, and `compare` lists long videos
-in their own table without that column (a short's numbers and a long video's don't compare).
+The video's kind is its preset's "kind" (preset.kind, read from the folder, not stored). Each kind has its own metrics
+(KIND_METRICS): "Viewed (vs. swiped away)" is the Shorts feed's, so a long video (kind "long") has none; impressions,
+click-through rate and average view duration are the long video's (a thumbnail clicked in browse and search), so a
+short has none. `set` refuses a metric of the other kind and writes only its kind's; `compare` lists long videos in
+their own table with their own columns (a short's numbers and a long video's don't compare).
 
     python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 \\
         --avg-viewed 88 --drops 2.5,11 --title-pattern comparison
+    python3 src/vtk/stats.py set --name <long> --age 7d --date 2026-12-13 --views 900 --impressions 15000 \\
+        --ctr 4.8 --avg-duration 3:24 --avg-viewed 41 --drops 30,95
     python3 src/vtk/stats.py compare            # every video: all 48 h snapshots side by side, then all 7 d ones
     python3 src/vtk/stats.py compare --age 7d   # one age only
 """
@@ -39,9 +47,11 @@ from vtk import publish
 from vtk import video as workspace
 
 AGES = ("48h", "7d")
-TITLE_PATTERNS = ("comparison", "warning", "release", "other")  # publish-video skill, "Title"
+TITLE_PATTERNS = ("comparison", "warning", "release", "search", "other")  # publish-video skill, "Title"
 USED = ("hook", "cover", "title", "title_pattern", "duration_s")
-METRICS = ("views", "viewed_pct", "avg_viewed_pct", "drops_s")
+KIND_METRICS = {"short": ("views", "viewed_pct", "avg_viewed_pct", "drops_s"),
+                "long": ("views", "impressions", "ctr_pct", "avg_view_s", "avg_viewed_pct", "drops_s")}
+METRICS = tuple(dict.fromkeys(m for ms in KIND_METRICS.values() for m in ms))  # every kind's, each once
 RX_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 FILE = "stats.json"
 
@@ -51,7 +61,8 @@ def _number(v):
 
 
 def snapshot_errors(age, s, kind="short"):
-    """Errors of one snapshot (each message starts with its age). kind: the video's; a long one has no viewed_pct."""
+    """Errors of one snapshot (each message starts with its age). kind: the video's; a metric of another kind's
+    (KIND_METRICS) is refused when it holds a value."""
     if not isinstance(s, dict):
         return [f"{age}: must be an object"]
     errors = []
@@ -63,9 +74,22 @@ def snapshot_errors(age, s, kind="short"):
     p = s.get("viewed_pct")
     if p is not None and not (_number(p) and 0 <= p <= 100):
         errors.append(f"{age}.viewed_pct must be a percentage 0-100 or null (got {p!r})")
-    if p is not None and kind != "short":
+    if p is not None and kind == "long":
         errors.append(f"{age}.viewed_pct: a {kind} video has no \"Viewed (vs. swiped away)\" (the Shorts feed's "
                       "metric): leave it out")
+    v = s.get("impressions")
+    if v is not None and not (isinstance(v, int) and not isinstance(v, bool) and v >= 0):
+        errors.append(f"{age}.impressions must be a whole number >= 0 or null (got {v!r})")
+    p = s.get("ctr_pct")
+    if p is not None and not (_number(p) and 0 <= p <= 100):
+        errors.append(f"{age}.ctr_pct must be a percentage 0-100 or null (got {p!r})")
+    p = s.get("avg_view_s")
+    if p is not None and not (_number(p) and p >= 0):
+        errors.append(f"{age}.avg_view_s must be seconds >= 0 or null (got {p!r})")
+    for k in ("impressions", "ctr_pct", "avg_view_s"):
+        if s.get(k) is not None and kind == "short":
+            errors.append(f"{age}.{k}: a short has no {k} (a long video's metric: the Shorts feed shows no "
+                          "thumbnail to click): leave it out")
     p = s.get("avg_viewed_pct")
     if p is not None and not (_number(p) and p >= 0):
         errors.append(f"{age}.avg_viewed_pct must be a percentage >= 0 or null (got {p!r})")
@@ -110,7 +134,9 @@ def validate(S, kind="short"):
 COLUMNS = (("video", None), ("hook", "hook"), ("cover", "cover"), ("title", "title_pattern"), ("length s", "duration_s"),
            ("views", "views"), ("viewed %", "viewed_pct"), ("avg viewed %", "avg_viewed_pct"),
            ("drops at s", "drops_s"), ("read on", "date"))
-LONG_COLUMNS = tuple(c for c in COLUMNS if c[1] != "viewed_pct")  # a long video has no swiped metric
+LONG_COLUMNS = (COLUMNS[:6] + (("impressions", "impressions"), ("CTR %", "ctr_pct"), ("avg view", "avg_view_s"))
+                + COLUMNS[7:])  # no swiped metric; the thumbnail's and the watch time's instead
+ALL_COLUMNS = COLUMNS[:7] + LONG_COLUMNS[6:9] + COLUMNS[7:]  # a video of unknown kind: every metric
 UNKNOWN = "unknown"  # the kind of a video whose preset can't be read (kinds_of)
 
 
@@ -121,11 +147,21 @@ def _cell(v):
     return str(v)
 
 
+def _clock(v):
+    """Seconds as Studio shows a duration: m:ss, h:mm:ss from an hour; "?" when None."""
+    if v is None: return "?"
+    t = int(round(v))
+    return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+CELLS = {"avg_view_s": _clock}  # a column shown another way than _cell's
+
+
 def _table(title, logs, names, age, columns):
     rows = [[h for h, _ in columns]]
     for n in names:
         used, s = logs[n].get("used", {}), logs[n]["snapshots"][age]
-        rows.append([n] + [_cell(used.get(k) if k in USED else s.get(k)) for _, k in columns[1:]])
+        rows.append([n] + [CELLS.get(k, _cell)(used.get(k) if k in USED else s.get(k)) for _, k in columns[1:]])
     widths = [max(len(r[i]) for r in rows) for i in range(len(columns))]
     return [title] + ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows]
 
@@ -133,8 +169,9 @@ def _table(title, logs, names, age, columns):
 def compare(logs, age, kinds=None):
     """The comparison at one age: one row per video that has that snapshot (what it used, then its numbers), then
     the videos that don't, listed by name. logs: {video name: stats.json content, or None (no stats.json)}.
-    kinds: {video name: preset kind}, "short" when absent; long videos get their own table, without "viewed %", and
-    a video whose preset can't be read (UNKNOWN) its own, with every column.
+    kinds: {video name: preset kind}, "short" when absent; long videos get their own table (LONG_COLUMNS: no "viewed
+    %", their impressions, CTR and average view duration), and a video whose preset can't be read (UNKNOWN) its own,
+    with every column.
     A value not legible (null) or not known shows as "?"."""
     kinds = kinds or {}
     have = sorted(n for n, S in logs.items() if S and age in S.get("snapshots", {}))
@@ -143,7 +180,7 @@ def compare(logs, age, kinds=None):
     for k, title, columns in (("short", f"At {age}:", COLUMNS),
                               ("long", f"At {age}, long videos (no \"viewed %\": the Shorts feed's metric):",
                                LONG_COLUMNS),
-                              (UNKNOWN, f"At {age}, kind unknown (the video's preset can't be read):", COLUMNS)):
+                              (UNKNOWN, f"At {age}, kind unknown (the video's preset can't be read):", ALL_COLUMNS)):
         names = [n for n in have if kinds.get(n, "short") == k]
         if names:
             out += ([""] if out else []) + _table(title, logs, names, age, columns)
@@ -196,6 +233,17 @@ def published():
     return logs
 
 
+def _seconds(text):
+    """Studio's average view duration: "3:24", "1:02:05" or plain seconds -> seconds."""
+    try:
+        parts = [float(x) for x in text.split(":")]
+        if len(parts) > 3 or any(x < 0 for x in parts) or any(x >= 60 for x in parts[1:]): raise ValueError
+    except ValueError: raise argparse.ArgumentTypeError(f"m:ss, h:mm:ss or seconds, got {text!r}")
+    t = 0.0
+    for x in parts: t = t * 60 + x
+    return t
+
+
 def _drops(text):
     try: return [float(x) for x in text.split(",") if x.strip()]
     except ValueError: raise argparse.ArgumentTypeError(f"seconds separated by commas, got {text!r}")
@@ -211,6 +259,9 @@ def main(argv=None):
     s.add_argument("--views", type=int)
     s.add_argument("--viewed", type=float, help='"Viewed (vs. swiped away)" %% (a short only; refused for a long video)')
     s.add_argument("--avg-viewed", type=float, help="average percentage viewed")
+    s.add_argument("--impressions", type=int, help="impressions (a long video only; refused for a short)")
+    s.add_argument("--ctr", type=float, help="impressions click-through rate %% (a long video only)")
+    s.add_argument("--avg-duration", type=_seconds, help="average view duration, m:ss or seconds (a long video only)")
     s.add_argument("--drops", type=_drops, help="second(s) where retention drops, comma separated")
     s.add_argument("--title-pattern", choices=TITLE_PATTERNS)
     c = sub.add_parser("compare", help="every published video side by side at the same age")
@@ -229,9 +280,12 @@ def main(argv=None):
     path = v.path(FILE)
     S = workspace.load(path) if os.path.exists(path) else {"used": {}, "snapshots": {}}
     S["used"] = used_by(v, S.get("used"), a.title_pattern)
-    S.setdefault("snapshots", {})[a.age] = {"date": a.date, "views": a.views, "viewed_pct": a.viewed,
-                                            "avg_viewed_pct": a.avg_viewed, "drops_s": a.drops}
-    errors = validate(S, preset.kind(v.preset()))
+    kind = preset.kind(v.preset())
+    given = {"views": a.views, "viewed_pct": a.viewed, "avg_viewed_pct": a.avg_viewed, "drops_s": a.drops,
+             "impressions": a.impressions, "ctr_pct": a.ctr, "avg_view_s": a.avg_duration}
+    other = {k: x for k, x in given.items() if k not in KIND_METRICS[kind] and x is not None}  # refused below
+    S.setdefault("snapshots", {})[a.age] = {"date": a.date, **{k: given[k] for k in KIND_METRICS[kind]}, **other}
+    errors = validate(S, kind)
     if errors:
         print("\n".join("ERROR: " + e for e in errors) + f"\n{FILE} not written")
         return 1

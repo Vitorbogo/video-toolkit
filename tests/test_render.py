@@ -743,6 +743,60 @@ class Name(unittest.TestCase):
         self.assertIn("line", c["brand"]["colors"])
 
 
+class NameCaptions(unittest.TestCase):
+    """main(): burned in or not from edit.json and the kind; a long video's final render writes its .srt first."""
+    setUp, main = Name.setUp, Name.main
+    CAPTIONED = [{"s": 0, "e": 2, "ev": [[0.1, 1.9, "Oi, tudo bem?"]], "wt": [[0.1, 0.5, 0.9]]}]
+
+    def long(self, plan=None):
+        dump({"base": "presets/youtube-horizontal.json"}, os.path.join(self.dir, "preset.json"))
+        dump(plan or self.CAPTIONED, os.path.join(self.dir, "plan.json"))
+        dump({"lang": "pt"}, os.path.join(self.dir, "edit.json"))
+
+    def test_burn_by_kind_and_edit_json(self):
+        self.assertTrue(self.main(["--name", "clip", "--video", "rec.mov", "--preview"])["burn"])
+        self.long()
+        self.assertFalse(self.main(["--name", "clip", "--video", "rec.mov", "--preview"])["burn"])
+        dump({"lang": "pt", "burn_captions": True}, os.path.join(self.dir, "edit.json"))
+        self.assertTrue(self.main(["--name", "clip", "--video", "rec.mov", "--preview"])["burn"])
+        dump({"burn_captions": "yes"}, os.path.join(self.dir, "edit.json"))
+        with self.assertRaises(SystemExit) as e:
+            self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
+        self.assertIn("\"burn_captions\" in edit.json must be true or false", str(e.exception.code))
+
+    def test_a_long_videos_final_render_writes_the_srt(self):
+        self.long()
+        srt_path = os.path.join(self.dir, "captions.pt.srt")
+        self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
+        self.assertFalse(os.path.exists(srt_path))  # a preview doesn't
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertIn("subtitles: " + srt_path, self.log)
+        self.assertIn("Oi, tudo bem?", read(srt_path))
+
+    def test_no_srt_below_the_captions_level(self):
+        self.long()
+        dump({"lang": "pt", "level": 1}, os.path.join(self.dir, "edit.json"))
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "captions.pt.srt")))
+
+    def test_a_short_gets_no_srt_from_the_render(self):
+        dump(self.CAPTIONED, os.path.join(self.dir, "plan.json"))
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertFalse(any(f.endswith(".srt") for f in os.listdir(self.dir)))
+
+    def test_a_broken_cue_skips_the_srt_and_the_render_goes_on(self):
+        # cuts.py already listed it in edit-plan.md; publish.py refuses a long video without its .srt
+        self.long()
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        srt_path = os.path.join(self.dir, "captions.pt.srt")
+        dump([{"s": 0, "e": 2, "ev": [[0.1, 1.9, "x" * 50]], "wt": [[0.1]]}], os.path.join(self.dir, "plan.json"))
+        r = self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertIsNotNone(r)  # rendered
+        self.assertIn("captions.pt.srt not written", self.log)
+        self.assertFalse(os.path.exists(srt_path))
+        self.assertTrue(os.path.exists(srt_path + ".stale"))
+
+
 def rgb(rec, size, t=0.3):
     """The RGB pixel at (x, y) of rec's frame at t: a function of (x, y)."""
     b = ff.grab(rec, t, None, size)

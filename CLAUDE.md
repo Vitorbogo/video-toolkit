@@ -16,4 +16,4 @@ Local tools (ffmpeg + Python) for vertical shorts and horizontal (16:9) videos, 
 - Cuts and captions are reviewed with the author. A word you didn't understand: ask, never invent.
 - Sort every lesson: a **preference** goes in the author's `profile/<author>/` the moment the author decides it, a **craft rule** in the skill's gotchas. The test and the entry format: `profile.example/README.md`.
 - Reply to the author in the language they write in. Video outputs (captions, cover texts, metadata) follow the video's spoken language.
-- Every video ends with `videos/<name>/publish.md` delivered to the author. Platform limits live in `presets/publish.json`, not in the conversation.
+- Every video ends with `videos/<name>/publish.md` delivered to the author; at edit level 1 (cuts only) it is optional: ask the author (`levels.py --name <name>` says which). Platform limits live in `presets/publish.json`, not in the conversation.

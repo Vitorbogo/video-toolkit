@@ -24,6 +24,13 @@ layout.camera is the camera's box on the canvas: x, y, w, h. x and w are optiona
 absent (the vertical presets: the camera spans the canvas width); camera_box(P) reads it. render.py scales the camera
 crop into that box, and facestrip.py reads the face there. load() refuses a box that is not inside the canvas (whole
 numbers, w and h > 0): render.py would cut it at the edge and the face strip would read pixels that are not there.
+
+subtitles.style is "karaoke" (default) or "line" (src/vtk/captions.py), and the line style's caption area
+subtitles.x/w (optional) lies inside the canvas width: load() refuses another style or an area off the canvas.
+
+Every preset is written at its 1080p canvas. edit.json "resolution": "4k" asks the final render for 3840x2160:
+output_scale(P, resolution, size) gives the factor (2 on a 1920x1080 canvas) and refuses it on a recording under
+3840x2160 or a canvas that is not 16:9.
 """
 import json, os
 
@@ -68,11 +75,37 @@ def camera_box(P):
     return cam.get("x", 0), cam["y"], cam.get("w", P["canvas"]["w"]), cam["h"]
 
 
+RESOLUTIONS = {"4k": (3840, 2160)}  # edit.json "resolution" -> the output size it asks for
+
+
+def output_scale(P, resolution, size):
+    """edit.json "resolution" (None: left out) and the recording's upright (w, h) -> the factor the final render
+    scales the preset's pixel geometry by (render.py's --scale: canvas, layout, captions, hook, the pip's frame); 1.0
+    for None, which needs no size. The presets stay written at 1080p. ValueError, the message for the author: a value
+    not in RESOLUTIONS, a canvas that does not scale to that size (4K is 16:9: the horizontal presets), and a recording
+    smaller than it (craft rule: upscaling adds pixels, not detail, and renders several times slower)."""
+    if resolution is None:
+        return 1.0
+    if not isinstance(resolution, str) or resolution not in RESOLUTIONS:
+        raise ValueError("\"resolution\" in edit.json: %r, expected %s or left out (the preset's canvas)"
+                         % (resolution, " or ".join('"%s"' % k for k in RESOLUTIONS)))
+    (tw, th), (cw, ch) = RESOLUTIONS[resolution], (P["canvas"]["w"], P["canvas"]["h"])
+    if cw * th != ch * tw:
+        raise ValueError("\"resolution\": \"%s\" is a %dx%d output, and this preset's canvas is %dx%d: it is for a "
+                         "16:9 (horizontal) video" % (resolution, tw, th, cw, ch))
+    w, h = size
+    if w < tw or h < th:
+        raise ValueError("\"resolution\": \"%s\" needs a recording of at least %dx%d, and this one is %dx%d: leave it "
+                         "out (the preset's %dx%d)" % (resolution, tw, th, w, h, cw, ch))
+    return tw / cw
+
+
 def check(P, path):
     """SystemExit when the merged preset P (from path) sets what render.py can't draw: a "kind" other than short or
     long, or a layout.camera box that is not whole pixels inside the canvas."""
     if kind(P) not in KINDS:
         raise SystemExit("preset %s: \"kind\": %r, expected %s" % (path, kind(P), " or ".join(map(repr, KINDS))))
+    check_subtitles(P, path)
     if "camera" not in (P.get("layout") or {}) or "canvas" not in P:
         return P
     missing = [k for k in ("y", "h") if k not in P["layout"]["camera"]]
@@ -87,6 +120,22 @@ def check(P, path):
                          "(x + w <= %s, y + h <= %s; x and w default to 0 and the canvas width)"
                          % (path, x, y, w, h, W, H, W, H))
     return P
+
+
+def check_subtitles(P, path):
+    """SystemExit when subtitles.style is unknown or its caption area (x, w) is not whole pixels inside the canvas."""
+    from vtk import captions
+    sub = P.get("subtitles") or {}
+    if captions.style(sub) not in captions.STYLES:
+        raise SystemExit("preset %s: subtitles.style %r, expected %s"
+                         % (path, captions.style(sub), " or ".join(map(repr, captions.STYLES))))
+    if "canvas" not in P or not ({"x", "w"} & set(sub)):
+        return
+    W = P["canvas"]["w"]; x, w = sub.get("x", 0), sub.get("w", W - sub.get("x", 0))
+    whole = all(isinstance(v, int) and not isinstance(v, bool) for v in (x, w))
+    if not (whole and x >= 0 and w > 0 and x + w <= W):
+        raise SystemExit("preset %s: subtitles x %r w %r must be whole pixels inside the canvas width %s (x + w <= %s)"
+                         % (path, x, w, W, W))
 
 
 def load(path, _seen=None):

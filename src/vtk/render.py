@@ -57,10 +57,12 @@ An older render's positional clips (c00.mov + c00.json...) are moved into clips/
 Chapters (a long video, edit.json "chapters" that keep their craft rules, src/vtk/chapters.py; main() passes them):
 the clips are also cut where each chapter starts (chapters.spans' final time, on the frame grid), so a chapter is a run
 of whole clips, and a change in one chapter re-renders only its clips (an illustration --panel is the exception: it is
-in final time, so a change of length moves it under every later clip). --chapter N renders only chapter N's clips into
-<out>/chapterNN.mov, with its slice of sound.wav (sample exact): the preview to watch before reviewing the next
-chapter. Those clips are the same files the whole render joins, so it reuses them. The recording is never split: one
-sound.wav for the whole plan, and postaudio.py's voice chain and loudness run once, on the whole final.mov.
+in final time, so a change of length moves it under every later clip). --chapter N (with --preview, refused without
+it: the final render is the whole video) renders only chapter N's clips into <out>/chapterNN.mov, with its slice of
+sound.wav (sample exact): the preview to watch before reviewing the next chapter. An older chapterNN.mov is deleted
+when its render starts. Those clips are the same files the whole render joins, so it reuses them. The recording is
+never split: one sound.wav for the whole plan, and postaudio.py's voice chain and loudness run once, on the whole
+final.mov.
 
 Camera look: camera_filter in the preset, its "mode" by default (--camera-filter picks another key). Each look is an
 ffmpeg filter string or an object with a LUT, its mix, a white balance and vibrance (src/vtk/look.py); look.py
@@ -89,21 +91,34 @@ turns into the exit message.
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file. A caption's
 line break follows the spoken language (lang.break_cost): main() resolves it as cuts.py does (caption_lang).
+Burned in or not: captions.burned (edit.json "burn_captions"; by default a short's are and a long video's are not);
+the preset's subtitles "style" draws them ("line" on the horizontal presets). The final render of a long video
+(kind "long") also writes videos/<name>/captions.<lang>.srt (src/vtk/srt.py), before any clip, when its edit level
+has captions. A cue that breaks a caption-file rule skips it (an older one is renamed .stale) and prints why; the
+render goes on: cuts.py listed the cue in edit-plan.md, and publish.py refuses a long video without its .srt.
 
 Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
 level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
 "illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every level: raising the
 level re-renders, it never re-cuts.
+
+4K (edit.json "resolution": "4k" with --name, src/vtk/preset.py output_scale): the final render (no --preview, no
+other --out, no --scale) runs at --scale 2, 3840x2160 from the 1080p preset, every pixel size (canvas, layout,
+captions, hook, the pip's frame) doubled; clean.mp4 too (face.py and thumb.py scale it to the canvas first, the
+covers stay 1280x720). Refused (exit) for a recording under 3840x2160, a canvas that is not 16:9, or a --panel
+smaller than the doubled slide box (illustration.py draws it at 1920x1080: upscaled, it adds pixels, not detail; render
+4K without it, or keep it at 1080p). The preview stays at its 0.5 of the preset's canvas. The previews and another
+--out never read "resolution", so a bad value passes them: cuts.py and the final render refuse it.
 """
 import argparse, hashlib, json, math, os, re, sys, threading, time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, timeline, transitions
+from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, srt, timeline, transitions
 from vtk import lang as lng
 from vtk import levels
 from vtk import shots as shots_mod
@@ -248,8 +263,10 @@ def blur_graph(boxes, size, src="v0", tag=""):
 
 
 def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, captions=True, hook=None, brand=None):
-    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: the clean clip's,
-    which leaves the captions out (ev, wt, subtitles, lang) and the hook, and never equals the captioned clip's.
+    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: a clip with nothing
+    drawn over the picture, which leaves the captions out (ev, wt, subtitles, lang) and the hook: the clean clip's,
+    and also a bare captioned clip's (no captions burned and no hook), which is the same picture, so the same hash.
+    A captioned clip that draws something never equals the clean clip's.
     hook = {"spec": hook.check()'s, "end": its end in clip time} on a clip it is drawn on, else None; with the
     preset's "hook" block and brand (colors, title font) it is part of the hash."""
     clean = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
@@ -471,7 +488,7 @@ def concat(outdir, keys, dest, name, audio=None):
 
 def chapter_parts(chs, tl):
     """[(Span, f0, f1)]: each chapter's frames [f0, f1) of the final video (chapters.spans' final time, on the frame
-    grid). The clips are cut at each f0, so a chapter is a run of whole clips; f0 == f1: a chapter the cuts emptied."""
+    grid). The clips are cut at each f0, so a chapter is a run of whole clips."""
     return [(s, round(s.final[0] * tl.fps), round(s.final[1] * tl.fps)) for s in chapters_mod.spans(chs, tl)]
 
 
@@ -496,8 +513,8 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, chapters=None,
-                chapter=None, jobs=1):
+                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, burn=None,
+                chapters=None, chapter=None, jobs=1):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
@@ -512,7 +529,9 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     used only when they keep their craft rules (chapters.refusal None), as cuts.py does: the clips are cut where each
     starts, and RenderResult.chapters says what each one rendered. chapter: N (from 1) renders only chapter N's clips,
     into out/chapterNN.mov with its slice of sound.wav (no final.mov, views.json or clean_video). jobs: clips encoded
-    at once. Raises RenderError."""
+    at once. burn: draw the captions (captions.burned; None: by P's kind); False draws none. A captioned clip with no
+    captions drawn and no hook is the clean picture: its clean clip has the same hash, so the same file (one encode).
+    Raises RenderError."""
     skipped = []
     def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
         line = used and levels.skipped(step, level)
@@ -549,10 +568,6 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                                  " (edit.json \"chapters\", a long video only)"))
         if not 1 <= chapter <= len(parts):
             raise RenderError(f"render: --chapter {chapter}: the video has chapters 1 to {len(parts)}")
-        if parts[chapter - 1][1] == parts[chapter - 1][2]:
-            raise RenderError(f"render: chapter {chapter} (\"{parts[chapter - 1][0].title}\") has no footage left "
-                              "after the cuts")
-        clean_video = None  # the covers' clean.mp4 comes only from the whole final render
     try:
         hook = hook_mod.check(hook, tl.frames[0] / fps)
     except hook_mod.HookError as e:
@@ -598,12 +613,17 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     except look.LookError as e:
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
+    draw = show_captions and (captions.burned(P, {}) if burn is None else burn)  # the captions on the picture
     pics = clips(tl, zooms, switches, frame, [f0 for _, f0, _ in parts[1:]])
     ends = hook_ends(pics, hook and hook["until"])
     tags = ("", "-clean") if clean_path and chapter is None else ("",)
-    hashes = {tag: [clip_hash(c, z, P, cam_extra, scale, crf, video, (panel, start) if panel else None, lang,
-                              captions=not tag and show_captions, brand=brand,
-                              hook=None if ends[n] is None else {"spec": hook, "end": ends[n]})
+    hks = [None if e is None else {"spec": hook, "end": e} for e in ends]
+    shown = [c if draw else dict(c, ev=[], wt=[]) for c, *_ in pics]  # the captions each captioned clip draws
+    bare = [not draw and hk is None for hk in hks]  # the captioned clip draws nothing: the clean picture, same hash
+    subs = [captions.for_view(P, c.get("view")) if draw else P["subtitles"] for c, *_ in pics]  # its view's area
+    hashes = {tag: [clip_hash(c if tag else shown[n], z, dict(P, subtitles=subs[n]), cam_extra, scale, crf, video,
+                              (panel, start) if panel else None, lang, captions=not tag and not bare[n],
+                              hook=hks[n], brand=brand)
                     for n, (c, nq, z, start) in enumerate(pics)] for tag in tags}
     firsts = [round(start * fps) for *_, start in pics]  # each clip's first frame in the final video
     part_of = lambda n: max(k for k, (_, f0, _) in enumerate(parts) if f0 <= firsts[n])
@@ -623,6 +643,9 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     if chapter is None:  # a chapter render leaves the whole render's files as they are
         if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
         if os.path.exists(views_path): os.remove(views_path)  # the same: written with final.mov
+    else:  # an older chapterNN.mov would sit next to a newer sound.wav: written again once its clips are ready
+        for f in (f"chapter{chapter:02d}.mov", f"list-chapter{chapter:02d}.txt"):
+            if os.path.exists(os.path.join(out, f)): os.remove(os.path.join(out, f))
 
     even = lambda x: int(round(x * scale / 2)) * 2
     jobs_of = {}  # hash -> [(clip, tag)]: two clips with the same hash are one encode
@@ -633,26 +656,29 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
 
     def encode(h, n, tag):
         """Renders clip n (tag "-clean": its clean clip) as clips/<key>.mov. False: not started (budget or a failure
-        elsewhere)."""
+        elsewhere). A failure stops the clips not yet started."""
         if stop.is_set(): return False
         if time.time() - t0 > budget: late.append(n); return False
-        c, nq, z, start = pics[n]
-        base = os.path.join(clipdir, clip_key(h))
-        caption = None if tag or not show_captions else captions.overlay(
-            c, clipdir, clip_key(h) + "-cap", P["subtitles"], even(P["canvas"]["w"]), scale, lp)
-        drawn = None
-        if ends[n] is not None and not tag:
-            try:
-                png, y = hook_mod.write(hook, P, brand, even(P["canvas"]["w"]), scale, base + "-hook.png")
-            except hook_mod.HookError as e:
-                raise RenderError(f"render: {e}")
-            drawn = (png, y, ends[n])
         try:
-            ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part",
-                            (panel, start) if panel else None, drawn), cwd=out)
-        except ff.FFmpegError as e:
-            if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
-            raise RenderError(f"render: clip {n}{' (clean)' if tag else ''}: {e}")
+            c, nq, z, start = pics[n]
+            base = os.path.join(clipdir, clip_key(h))
+            caption = None if tag or bare[n] else captions.overlay(
+                shown[n], clipdir, clip_key(h) + "-cap", subs[n], even(P["canvas"]["w"]), scale, lp)
+            drawn = None
+            if ends[n] is not None and not tag:
+                try:
+                    png, y = hook_mod.write(hook, P, brand, even(P["canvas"]["w"]), scale, base + "-hook.png")
+                except hook_mod.HookError as e:
+                    raise RenderError(f"render: {e}")
+                drawn = (png, y, ends[n])
+            try:
+                ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part",
+                                (panel, start) if panel else None, drawn), cwd=out)
+            except ff.FFmpegError as e:
+                if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
+                raise RenderError(f"render: clip {n}{' (clean)' if tag else ''}: {e}")
+        except BaseException:
+            stop.set(); raise
         os.replace(base + ".mov.part", base + ".mov")
         with open(base + ".json", "w", encoding="utf-8") as f:
             json.dump({"hash": h, "frames": nq, "z": z}, f)
@@ -660,14 +686,22 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
               flush=True)
         return True
 
-    with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futures = [(pool.submit(encode, h, *who[0]), who) for h, who in jobs_of.items()]
-        failed = None
-        for fut, who in futures:
+    pool, failed = ThreadPoolExecutor(max_workers=max(1, jobs)), None
+    futures = {pool.submit(encode, h, *who[0]): who for h, who in jobs_of.items()}
+    try:
+        for fut in as_completed(futures):
+            if fut.cancelled(): continue
             try:
-                if fut.result(): res.rendered += [n for n, tag in who if not tag]
-            except Exception as e:  # the first failure stops the clips not yet started
+                if fut.result(): res.rendered += [n for n, tag in futures[fut] if not tag]
+            except Exception as e:  # the first failure: the clips not yet started never start
                 stop.set(); failed = failed or e
+                for f in futures: f.cancel()
+    except BaseException:  # Ctrl-C: the same, then wait for the encodes running
+        stop.set()
+        for f in futures: f.cancel()
+        raise
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
     if failed: raise failed
     if late: print("time budget reached")
     res.rendered.sort()
@@ -710,6 +744,21 @@ def caption_lang(v):
     except ValueError: return None
 
 
+def check_panel(P, panel, factor, resolution):
+    """SystemExit when the illustration video is smaller than layout.slide scaled by factor (edit.json "resolution"):
+    render_plan would upscale it, which adds pixels, not detail (craft rule, as preset.output_scale for the
+    recording). illustration.py draws the panel at layout.slide's 1080p size."""
+    sl = P["layout"]["slide"]
+    need = (round(sl["w"] * factor), round(sl["h"] * factor))
+    try: p = ff.probe(panel)
+    except ff.FFmpegError as e: raise SystemExit(f"render: {e}")
+    if p.w < need[0] or p.h < need[1]:
+        raise SystemExit(f"render: \"resolution\": \"{resolution}\" draws the slide panel at {need[0]}x{need[1]}, and the "
+                         f"--panel illustration {panel} is {p.w}x{p.h}: it would be upscaled, which adds pixels, not "
+                         f"detail. Render 4K without --panel, or leave \"resolution\" out to keep the illustration "
+                         f"(1080p)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
@@ -722,23 +771,35 @@ def main(argv=None):
     ap.add_argument("--budget", type=float, default=math.inf)
     ap.add_argument("--camera-filter", default=None, help="a key of the preset's camera_filter: off|natural|warm|cool|... (default: its mode)")
     ap.add_argument("--panel", help="illustration video (skill illustrations), in final video time, in place of the slide")
-    ap.add_argument("--chapter", type=int, help="with --name, a long video: only chapter N (from 1), into <out>/chapterNN.mov")
+    ap.add_argument("--chapter", type=int, help="with --name and --preview, a long video: only chapter N (from 1), into <out>/chapterNN.mov")
     ap.add_argument("--jobs", type=int, default=JOBS, help=f"clips encoded at once (default {JOBS})")
     a = ap.parse_args(argv)
     look = PREVIEW_RENDER if a.preview else FINAL_RENDER
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": look["out"]})
+    scale_given = a.scale is not None
     for k in ("scale", "crf"):
         if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     plan = workspace.load_plan(a.plan, v)
     if a.chapter is not None and v is None: ap.error("--chapter needs --name (the chapters are edit.json's)")
+    if a.chapter is not None and not a.preview:
+        ap.error("--chapter goes with --preview: a chapter is watched at 540p before the next is reviewed, and the "
+                 "final render is the whole video")
     final = (v and not a.preview and a.chapter is None
              and os.path.realpath(a.out) == os.path.realpath(v.path(workspace.RENDER)))
+    resolution = v.edit().get("resolution") if final and not scale_given else None
+    factor = 1.0
+    if resolution is not None:  # edit.json's (preset.output_scale): the final render only, the previews stay light
+        try: p = ff.probe(a.video); factor = preset.output_scale(P, resolution, (p.w, p.h))
+        except (ValueError, ff.FFmpegError) as e: raise SystemExit(f"render: {e}")
+        a.scale *= factor
     clean = v.path(workspace.CLEAN) if v else None
     if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
     hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
     level = levels.of_video(v)
+    if factor > 1 and a.panel and levels.runs("illustration", level):
+        check_panel(P, a.panel, factor, resolution)
     shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
     branded = hook is not None or P.get("views") is not None  # the hook and the pip's frame draw with the brand
     try:  # a long video's (src/vtk/chapters.py); a short never reads them
@@ -746,10 +807,17 @@ def main(argv=None):
     except chapters_mod.ChapterError as e:
         raise SystemExit(f"render: {e}")
     try:
+        burn = captions.burned(P, v.edit() if v else {})
+    except ValueError as e:
+        raise SystemExit(f"render: {e}")
+    if final and preset.kind(P) == "long" and levels.runs("captions", level):
+        try: print("subtitles:", srt.write(v, plan, P))
+        except srt.SrtError as e: print(f"{e}\nrender: going on without it (publish.py refuses the video until it is fixed)")
+    try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
                         clean_video=clean if final else None, hook=hook, shots=shots,
-                        brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level,
+                        brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level, burn=burn,
                         chapters=chs, chapter=a.chapter, jobs=a.jobs)
     except RenderError as e:
         raise SystemExit(str(e))
