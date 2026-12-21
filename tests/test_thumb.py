@@ -396,7 +396,10 @@ class Haar(unittest.TestCase):
             self.assertAlmostEqual(fx, cx, delta=0.1 * r); self.assertAlmostEqual(fy, cy, delta=0.2 * r)
             self.assertEqual(out.getvalue(), "")
         im = drawn_face((1280, 720), 320, 360, 120)
-        self.assertEqual(thumb.square(im, None).size, (720, 720))
+        # the face at x=320 is left of the 360 px half-square, so the 720 square sits flush left (a middle crop: x=280)
+        from PIL import ImageChops
+        self.assertIsNone(ImageChops.difference(thumb.square(im, None), im.crop((0, 0, 720, 720))).getbbox(),
+                          "square() did not crop around the face")
         self.assertEqual(thumb.face_center(im, None, 0.25)[1], 180)  # a given face_y still wins over Haar's
 
     def test_no_face_x_and_no_detector_is_refused(self):
