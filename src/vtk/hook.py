@@ -21,7 +21,7 @@ both); text that doesn't fit shrinks from "size" to "size_min", then is refused,
 
 The look comes from the brand slots (src/vtk/brand.py: presets/illustration/brand.json and the video's author's
 profile/<author>/brand.json over it, as the illustrations read them); sizes, padding and position from the preset's "hook"
-block (presets/tiktok-vertical.json, presets/camera-vertical.json). render.py draws it on the captioned clips that
+block (every base preset in presets/ has one, vertical or horizontal). render.py draws it on the captioned clips that
 start before `until` (final time, so a J/L-cut on the first join doesn't move it) and never on clean.mp4.
 """
 import os
@@ -104,7 +104,7 @@ def picture(h, P, brand, width, k=1.0):
     cfg = P.get("hook")
     if not cfg:
         raise HookError("hook: the preset has no \"hook\" block (sizes and position): base it on "
-                        "presets/tiktok-vertical.json or presets/camera-vertical.json")
+                        "a base preset in presets/ (tiktok-vertical, camera-vertical, youtube-horizontal...)")
     even = lambda x: int(round(x * k / 2)) * 2
     px = lambda x: max(1, int(round(x * k)))
     boxed = h["style"] == "boxed"

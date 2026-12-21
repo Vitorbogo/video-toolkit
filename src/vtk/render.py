@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Renders each plan piece in 9:16 (face + slide + captions), from a preset, and joins them all. A camera-only preset
+"""Renders each plan piece on the preset's canvas (vertical 9:16 or horizontal 16:9: face + slide + captions), and
+joins them all. The camera is scaled into its box (layout.camera, preset.camera_box: the canvas width on the vertical
+presets, a picture-in-picture on youtube-horizontal) and drawn over the slide panel. A camera-only preset
 ("layout": {"slide": null}, src/vtk/preset.py) draws no slide panel: the camera alone fills its box (the whole
-canvas), its crop of that box's shape (checked: it would stretch), with blur, zoom, camera_filter and captions as
-always; it takes no --panel and no slide-only J/L-cut ("slide" in a piece's "j").
+canvas), with blur, zoom, camera_filter and captions as always; it takes no --panel and no slide-only J/L-cut
+("slide" in a piece's "j"). The camera crop must have its box's shape (checked: it would stretch) on a camera-only
+preset and on one whose layout.camera declares w (the picture-in-picture of youtube-horizontal); the vertical
+screen + camera presets' full-width camera is not checked.
+The frame rate is the preset's canvas.fps. A long video ("kind": "long", the horizontal presets) keeps the
+recording's rate (30 or 60, src/vtk/layout.py writes it): one whose canvas.fps differs from the recording's (rounded)
+is refused. The recording's rate is ff.probe's: rounded (29.97 -> 30, 59.94 -> 60), and 30 when outside 23.5-60.5.
 
 Usage:
   python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
   python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # = --out videos/<name>/render_prev --scale 0.5 --crf 30
-  --name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none),
+  --name fills --preset (videos/<name>/preset.json, or the default base preset, video.BASE_PRESET, when it has none),
   --plan (videos/<name>/plan.json) and --out; each flag given wins, and without --name they are required.
 Outputs in --out: c00.mov, c01.mov... (picture only, one clip per piece of the PICTURE timeline), sound.wav (the
 whole sound track, PCM 48 kHz), list.txt and, when all clips are ready, final.mov (clips joined without re-encoding,
@@ -50,7 +57,7 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 (src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
-crops/boxes inside the frame (camera only: the camera crop of its box's shape).
+crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, or an explicit box).
 
 In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=) -> RenderResult (what was
 rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
@@ -77,7 +84,7 @@ from vtk import levels
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
-STRETCH_PX = 2  # camera only: a crop this many px off its box's shape still passes (even-pixel rounding)
+STRETCH_PX = 2  # a camera crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
@@ -140,25 +147,36 @@ def check_plan(plan, fps):
     return tl, [zoom_of(c, n) for n, c in enumerate(plan)]
 
 
-def check_source(S, size, plan, fill=None):
+def camera_shape(P):
+    """check_source's camera keyword for preset P: {"fill": (w, h)} for a camera-only preset, {"box": (w, h)} for a
+    screen + camera preset whose layout.camera declares w (a picture-in-picture: youtube-horizontal), else {} (the
+    vertical screen + camera presets' full-width camera, whose crop is not checked against its box)."""
+    shape = preset.camera_box(P)[2:]
+    if not preset.has_slide(P):
+        return {"fill": shape}
+    return {"box": shape} if "w" in P["layout"]["camera"] else {}
+
+
+def check_source(S, size, plan, fill=None, box=None):
     """List of problems: resolution different from source.w/h, crop or blur box outside the frame. fill = (w, h)
-    of the box a camera-only preset's camera fills (preset.has_slide false; layout.camera_box): slide_crop is then
-    not read, and a camera_crop of another shape is a problem (scaled into the box, it would stretch)."""
+    of the box a camera-only preset's camera fills (preset.has_slide false; preset.camera_box): slide_crop is then
+    not read. box = (w, h) of a screen + camera preset's explicit camera box (camera_shape). With either, a
+    camera_crop of another shape is a problem (scaled into the box, it would stretch)."""
     W, H = size; errs = []
     if "w" in S and "h" in S and (S["w"], S["h"]) != (W, H):
         errs.append(f"the recording is {W}x{H}, but the preset expects {S['w']}x{S['h']} (source.w/h). "
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
     boxes = [("camera_crop", S["camera_crop"])]
-    if fill:
-        cw, ch = S["camera_crop"][:2]; fw, fh = fill
+    if fill or box:
+        cw, ch = S["camera_crop"][:2]; fw, fh = fill or box
         if abs(cw - ch * fw / fh) > STRETCH_PX:
-            errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box (camera only): it "
-                        f"would stretch. Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)}); "
-                        "src/vtk/layout.py writes the largest centered one.")
-    elif S.get("slide_crop") is None:
+            errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box: it would stretch. "
+                        f"Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)})"
+                        + ("; src/vtk/layout.py writes the largest centered one." if fill else "."))
+    if not fill and S.get("slide_crop") is None:
         errs.append("slide_crop is missing, and the preset draws a slide panel (layout.slide). A camera-only preset "
                     "sets \"layout\": {\"slide\": null} (presets/camera-vertical.json).")
-    else:
+    elif not fill:
         boxes.append(("slide_crop", S["slide_crop"]))
     for n, c in enumerate(plan):
         boxes += [(f"piece {n} {key} {b}", [b[4], b[5], b[2], b[3]]) for key in BLUR_KEYS for b in c.get(key, [])]
@@ -200,7 +218,7 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, capt
     st = os.stat(video)
     data = {"v": VERSION, "s": c["s"], "e": c["e"], "ev": c["ev"], "wt": c.get("wt"), "z": z, "blur": c.get("blur", []),
             "ss": c.get("ss"), "bs": c.get("bs", []),
-            "canvas": clean(P["canvas"]), "source": clean(P["source"]), "layout": P["layout"],
+            "canvas": clean(P["canvas"]), "source": clean(P["source"]), "layout": clean(P["layout"]),
             "subtitles": clean(P["subtitles"]),
             "cam": cam_extra, "scale": scale, "crf": str(crf), "lang": lang,
             "video": [video, st.st_size, int(st.st_mtime)]}
@@ -226,9 +244,9 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     even = lambda x: int(round(x * scale / 2)) * 2
     cv, L, S = P["canvas"], P["layout"], P["source"]
     fps = cv["fps"]; W, H = even(cv["w"]), even(cv["h"])
-    cam_h, cam_y = even(L["camera"]["h"]), even(L["camera"]["y"])
+    cam_x, cam_y, cam_w, cam_h = (even(v) for v in preset.camera_box(P))
     cw, ch, cx, cy = zoom_crop(S["camera_crop"], z)
-    cam = f"crop={cw}:{ch}:{cx}:{cy},scale={W}:{cam_h}{cam_extra}[cam];"
+    cam = f"crop={cw}:{ch}:{cx}:{cy},scale={cam_w}:{cam_h}{cam_extra}[cam];"
     bg, src = blur_graph(c.get("blur", []), size)
     D = nq / fps
     has_slide = preset.has_slide(P)
@@ -236,7 +254,7 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     grab = lambda: f"setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
     ix = 1 if caption is None else 2  # the panel's or the slide's own input: after the caption list, when there is one
     if not has_slide:  # camera only: no slide panel, the camera alone on the canvas (render_plan refuses a panel)
-        pic = f"[{src}]{cam}[bg][cam]overlay=0:{cam_y}:shortest=1[t2];"
+        pic = f"[{src}]{cam}[bg][cam]overlay={cam_x}:{cam_y}:shortest=1[t2];"
     else:
         sl_w, sl_h, sl_x, sl_y = (even(L["slide"][k]) for k in ("w", "h", "x", "y"))
         sw, sh, sx, sy = S["slide_crop"]
@@ -247,7 +265,8 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
             slide = f"[{src}]{cam}[{ix}:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         else:
             slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
-        pic = slide + f"[bg][cam]overlay=0:{cam_y}:shortest=1[t1];[t1][sl]overlay={sl_x}:{sl_y}[t2];"
+        # the camera last: a picture-in-picture sits over the slide panel (apart boxes: the same picture)
+        pic = slide + f"[bg][sl]overlay={sl_x}:{sl_y}[t1];[t1][cam]overlay={cam_x}:{cam_y}:shortest=1[t2];"
     extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
              ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
@@ -402,7 +421,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     if panel and not slide:
         raise RenderError("render: --panel goes in place of the slide panel, and this preset has none (camera only, "
                           "\"layout\": {\"slide\": null}). An illustration needs the screen + camera layout: "
-                          "base presets/tiktok-vertical.json with camera_crop around the face.")
+                          "base presets/tiktok-vertical.json (or youtube-horizontal.json) with camera_crop around "
+                          "the face.")
     fps = P["canvas"]["fps"]
     lp = lng.load(lang) if lang else None  # the caption line breaks' language
     tl, zooms = check_plan(plan, fps)
@@ -420,7 +440,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         p = ff.probe(video); size = (p.w, p.h)
     except ff.FFmpegError as e:
         raise RenderError(f"render: {e}")
-    errs = check_source(P["source"], size, plan, None if slide else (P["canvas"]["w"], P["layout"]["camera"]["h"]))
+    if preset.kind(P) == "long" and round(p.fps) != fps:
+        raise RenderError(f"render: the recording runs at {p.fps:g} fps and the preset's canvas at {fps:g}: a long "
+                          f"video keeps the recording's rate. Set \"canvas\": {{\"fps\": {round(p.fps)}}} in the "
+                          "video's preset.json (layout.py --format horizontal writes it).")
+    errs = check_source(P["source"], size, plan, **camera_shape(P))
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
     try:
@@ -506,7 +530,7 @@ def caption_lang(v):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
-    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--preset", help=workspace.PRESET_HELP)
     ap.add_argument("--video", required=True)
     ap.add_argument("--plan", help="default: videos/<name>/plan.json")
     ap.add_argument("--out", help="default: videos/<name>/render (render_prev with --preview)")

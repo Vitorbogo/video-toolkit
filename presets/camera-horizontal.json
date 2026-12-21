@@ -1,0 +1,24 @@
+{
+  "base": "presets/youtube-horizontal.json",
+  "name": "camera-horizontal",
+  "description": "Camera-only recording -> 16:9 with the camera filling the canvas, captions at the bottom.",
+  "source": {
+    "_note": "Camera only: \"layout\": {\"slide\": null} means no slide panel, so slide_crop is not read (null here). The camera fills layout.camera (the whole canvas): camera_crop must have its shape (16:9), or render.py refuses it (it would stretch). src/vtk/layout.py --format horizontal writes a video's preset.json with the largest centered 16:9 crop and the recording's fps.",
+    "camera_crop": [
+      1920,
+      1080,
+      0,
+      0
+    ],
+    "slide_crop": null
+  },
+  "layout": {
+    "camera": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+    },
+    "slide": null
+  }
+}

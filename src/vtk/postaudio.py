@@ -58,8 +58,8 @@ Usage:
   python3 src/vtk/postaudio.py --name <name>   # videos/<name>/render/final.mov -> videos/<name>/final.mp4
   python3 src/vtk/postaudio.py --preset presets/tiktok-vertical.json --in final.mov --out final.mp4 [--sfx sfx.json]
                                [--plan plan.json | --no-plan]
---name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none), --in,
---out and --sfx (videos/<name>/sfx.json when it exists: no file, or [], mixes nothing; --no-sfx skips it). Each
+--name fills --preset (videos/<name>/preset.json, or the default base preset, video.BASE_PRESET, when it has none),
+--in, --out and --sfx (videos/<name>/sfx.json when it exists: no file, or [], mixes nothing; --no-sfx skips it). Each
 flag given wins; without --name, --preset, --in and --out are required.
 """
 import argparse, json, math, os, re, subprocess, sys
@@ -388,7 +388,7 @@ def plan_timeline(a, v, cues):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --in, --out and --sfx")
-    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--preset", help=workspace.PRESET_HELP)
     ap.add_argument("--in", dest="inp", help="default: videos/<name>/render/final.mov")
     ap.add_argument("--out", help="output video (.mp4); default: videos/<name>/final.mp4")
     g = ap.add_mutually_exclusive_group()

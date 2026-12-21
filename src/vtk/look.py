@@ -156,7 +156,7 @@ def sheet(video, P, times, entries, out_jpg, width=320):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --video and --out")
-    ap.add_argument("--preset", help="default: videos/<name>/preset.json, or presets/tiktok-vertical.json")
+    ap.add_argument("--preset", help=workspace.PRESET_HELP)
     ap.add_argument("--video", help="default: the recording in videos/<name>/transcript.json")
     ap.add_argument("--out", help="default: videos/<name>/looks.jpg")
     ap.add_argument("--at", help="times in the recording, s, comma-separated (default: 20%%, 50%%, 80%%)")

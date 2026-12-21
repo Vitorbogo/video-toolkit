@@ -1,6 +1,6 @@
 # video-toolkit
 
-Local tools and agent skills that turn one person's screen-and-camera recording into a short vertical video ready to publish. Anyone can clone it and use it for their own videos.
+Local tools and agent skills that turn one person's screen-and-camera recording into a video ready to publish: a vertical short or a horizontal (16:9) one. Anyone can clone it and use it for their own videos.
 
 ## Language
 
@@ -66,9 +66,17 @@ _Avoid_: theme, template
 
 ## Layout
 
+**Format**:
+The video's output frame: **vertical** (9:16, a 1080x1920 canvas by default) or **horizontal** (16:9, 1920x1080 by default; 4K when the recording is 4K and the author asks). `src/vtk/layout.py` proposes it from the recording's orientation and duration and the author confirms it; the video's `preset.json` `"base"` holds it.
+_Avoid_: orientation (that is the recording's), aspect ratio
+
+**Video kind**:
+`"kind"` in the preset: **short** (a Short or TikTok: the vertical presets) or **long** (a horizontal YouTube video). The Shorts-only craft rules apply only to a short.
+_Avoid_: type, length
+
 **Layout**:
-Where the recording goes on the 9:16 canvas, set by the video's preset. Two: **screen + camera** (camera window on top, slide panel in the middle: `presets/tiktok-vertical.json`) and **camera only** (no slide panel, the camera fills the canvas: `presets/camera-vertical.json`, `"layout": {"slide": null}`). The starting one comes from the recording's format (`src/vtk/layout.py`). A property of the recording, not a preference.
-_Avoid_: template, format (alone)
+Where the recording goes on the format's canvas, set by the video's preset. Two: **screen + camera** (vertical: camera window on top, slide panel in the middle, `presets/tiktok-vertical.json`; horizontal: the screen fills the canvas and the camera is a picture-in-picture in a corner, `presets/youtube-horizontal.json`) and **camera only** (no slide panel, the camera fills the canvas: `presets/camera-vertical.json`, `presets/camera-horizontal.json`, `"layout": {"slide": null}`). The starting one comes from the recording (`src/vtk/layout.py`). A property of the recording, not a preference.
+_Avoid_: template, format
 
 **Slide panel**:
 The area of the canvas that shows the screen (the cropped slide) or, with `--panel`, an illustration. A camera-only layout has none.
