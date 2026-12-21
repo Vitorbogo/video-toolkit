@@ -5,7 +5,7 @@ caught two design bugs before any code.
 
 Usage:
   python3 src/vtk/variants.py --name <name> --video REC.mov --join 2 --variants variants.json
-  # --name fills --preset (videos/<name>/preset.json, or presets/tiktok-vertical.json when the folder has none),
+  # --name fills --preset (videos/<name>/preset.json, or the default base preset, video.BASE_PRESET, when it has none),
   # --plan (videos/<name>/plan.json) and --out (videos/<name>/variants); each flag given wins
   # --join N: the join plan[N] | plan[N+1], --ctx seconds of each piece around it (default 3)
   # --range T0,T1: any range of the RECORDING instead (the plan's pieces clipped to it, snapped to the frame grid)
@@ -162,7 +162,7 @@ def load_variants(arg):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Render one excerpt of a plan N ways, to compare side by side.")
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
-    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--preset", help=workspace.PRESET_HELP)
     ap.add_argument("--video", required=True)
     ap.add_argument("--plan", help="default: videos/<name>/plan.json")
     ap.add_argument("--out", help="default: videos/<name>/variants")

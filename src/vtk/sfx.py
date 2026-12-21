@@ -6,7 +6,7 @@
   python3 src/vtk/sfx.py check --name <name>   # videos/<name>/sfx.json against videos/<name>/plan.json (required)
   --plan and --sfx override the files of --name. Without --name, check's --plan is optional (no plan: no plan checks).
   --preset: its canvas fps puts the times on the frame grid (default: preset.json next to the plan, if it exists,
-  else presets/tiktok-vertical.json, as cuts.py). The times are render.py's, from src/vtk/timeline.py.
+  else the default base preset video.BASE_PRESET, as cuts.py). The times are render.py's, from src/vtk/timeline.py.
 
 sfx.json: [{"t": 11.0, "sound": "whoosh-short"}, {"t": 7.5, "sound": "pop-blip", "vol": 0.25}, ...]
   t   = moment in the FINAL video (after the cuts) where the effect "hits". The sound starts a little earlier
@@ -153,7 +153,8 @@ def path(sound):
     return os.path.join(SFX_DIR, sound + ".wav")
 
 
-PRESET_HELP = "default: preset.json next to the plan, if it exists, or presets/tiktok-vertical.json"
+PRESET_HELP = ("default: preset.json next to the plan, if it exists, or %s"
+               % os.path.relpath(workspace.BASE_PRESET, workspace.ROOT))
 
 
 def plan_fps(preset_path, plan_path):

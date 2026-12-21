@@ -641,7 +641,7 @@ def main(argv=None):
     ap.add_argument("--face", default=None, help="face.json from face.py (default: the one in the spec folder)")
     ap.add_argument("--sheet", default=None, help="list of times (e.g. 3,20,48,75) for a candidate sheet")
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
-                    "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json)")
+                    "(%s)" % workspace.PRESET_HELP)
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": facestrip.source, "spec": workspace.THUMB})
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
