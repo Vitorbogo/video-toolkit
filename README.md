@@ -309,8 +309,9 @@ Face (for `face.py`): `models/face_landmarker.task` (3.7 MB, Apache 2.0, not in 
 Needs `mediapipe` (in `.venv/`, from `requirements.txt`). Runs locally; the video never leaves the machine.
 OpenCV comes with `mediapipe` (not pinned here) and serves only `thumb.py`'s fallback for a cover with no `face_x`
 and no `face.json`. The `opencv-contrib-python` 5.0 wheel that `mediapipe` 1.2.2 installs ships no Haar cascade file
-(`cv2/data/` is empty), so `thumb.py` prints `WARNING: face detection unavailable` once and centres that cover. Nothing
-to repair in `.venv/`: the flow runs `face.py` and sets `"face_x": "auto"`, which never needs it.
+(`cv2/data/` is empty), so `thumb.py` refuses a cover that needs `face_x` and has none ("set face_x, or run face.py
+and use "auto""); a missing `face_y` alone is centred, with `WARNING: face detection unavailable` once. Nothing to
+repair in `.venv/`: the flow runs `face.py` and sets `"face_x": "auto"`, which never needs it.
 
 ## Licenses
 

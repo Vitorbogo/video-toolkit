@@ -101,7 +101,8 @@ The face comes from the video's own 16:9 frame, in the view at the cover's time 
 `face.py` and `thumb.py` alike): the whole frame on `camera-horizontal` and in a `"camera"` shot; the
 picture-in-picture box (480x270) in the pip, where a face layout that enlarges it past `layouts.max_zoom` is refused,
 and so is the default arrangement (2.67x): there propose `screen_banner`, or a candidate inside a `"camera"` shot.
-A time in a `"screen"` stretch has no camera and is refused.
+A `"screen"` stretch has no camera: a cover with a face there is refused, `screen_banner` is not. A `"camera"` stretch
+has no screen: `screen_banner` there is refused (its screen box would show the camera).
 
 ## 8. Publish
 

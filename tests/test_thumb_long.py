@@ -167,12 +167,51 @@ class PictureInPicture(unittest.TestCase):
                       views=self.views())
         self.assertIn("would be enlarged 2.67x", str(c.exception.code))
 
-    def test_a_time_on_the_screen_view_is_refused(self):
+    def test_a_cover_that_draws_a_face_is_refused_on_the_screen_view(self):
+        for extra in ({}, {"layout": "reaction"}, {"layout": "boxed"}):  # the default arrangement draws one too
+            with self.subTest(**extra), self.assertRaises(SystemExit) as c, quiet():
+                thumb.run(self.video, dict(time_s=1.8, face_x=0.5, title="A long one", **extra), P,
+                          os.path.join(self.d, "c"), region=self.region, layout=PIP, views=self.views())
+            self.assertIn('1.8s is in a "screen" stretch', str(c.exception.code))
+            self.assertFalse(os.path.exists(os.path.join(self.d, "c")))
+
+    def test_a_layout_without_a_face_takes_a_time_on_the_screen_view(self):
+        S = {"time_s": 1.8, "title": "A long one", "layout": "screen_banner"}
+        with quiet(), mock.patch.object(thumb, "frame", wraps=thumb.frame) as spy:
+            made = thumb.run(self.video, S, P, os.path.join(self.d, "c"), region=self.region, layout=PIP,
+                             views=self.views())
+        self.assertEqual(sorted(made), ["cover_16x9_1280x720.png"])
+        self.assertEqual([c.args[2]["w"] for c in spy.call_args_list], [1920])  # the slide panel only: no face strip
+
+    def test_the_slide_panel_on_the_camera_view_is_refused(self):
+        # the whole canvas is the camera there: screen_banner's screen box would show the camera, not the screen
         with self.assertRaises(SystemExit) as c, quiet():
-            thumb.run(self.video, {"time_s": 1.8, "title": "A long one", "layout": "screen_banner"}, P,
+            thumb.run(self.video, {"time_s": 1.2, "title": "A long one", "layout": "screen_banner"}, P,
                       os.path.join(self.d, "c"), region=self.region, layout=PIP, views=self.views())
-        self.assertIn('1.8s is in a "screen" stretch', str(c.exception.code))
+        msg = str(c.exception.code)
+        self.assertIn('1.2s is in a "camera" stretch', msg)
+        self.assertIn("screen box would show the camera", msg)
         self.assertFalse(os.path.exists(os.path.join(self.d, "c")))
+
+    def test_the_sheet_shows_each_times_view(self):
+        with quiet(), mock.patch.object(thumb, "frame", wraps=thumb.frame) as spy:
+            p = thumb.sheet(self.video, [0.4, 1.2, 1.8], P, self.d, self.region, self.views())
+        self.assertEqual([(c.args[1], c.args[2]["w"], c.args[2]["h"]) for c in spy.call_args_list],
+                         [(0.4, 480, 270), (1.2, 1920, 1080), (1.8, 1920, 1080)])  # pip box, camera, the screen
+        with Image.open(p) as im: self.assertEqual(im.size, (4 * 366, 202 + 6))
+
+    def test_name_sheet_reads_the_videos_views(self):
+        with mock.patch.object(video, "VIDEOS", self.d):
+            vdir = os.path.join(self.d, "pip"); os.makedirs(os.path.join(vdir, video.RENDER))
+            shutil.move(self.video, os.path.join(vdir, "clean.mp4"))
+            with open(os.path.join(vdir, "preset.json"), "w") as f:
+                json.dump({"base": "presets/youtube-horizontal.json"}, f)
+            with open(os.path.join(vdir, "thumb.json"), "w") as f: json.dump({"time_s": 1, "title": "t"}, f)
+            with open(os.path.join(vdir, video.RENDER, video.VIEWS), "w") as f:
+                json.dump([{"from": 0, "to": 0.8, "view": "pip"}, {"from": 0.8, "to": 2.0, "view": "camera"}], f)
+            with quiet(), mock.patch.object(thumb, "frame", wraps=thumb.frame) as spy:
+                thumb.main(["--name", "pip", "--sheet", "0.4,1.2"])
+        self.assertEqual([c.args[2]["w"] for c in spy.call_args_list], [480, 1920])
 
 
 class DefaultZoom(unittest.TestCase):
