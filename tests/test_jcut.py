@@ -491,7 +491,7 @@ class RealRender(unittest.TestCase):
         cam, sl = (90, 50), (90, 180)
         self.assertEqual((self.pixel(0.9, *cam), self.pixel(0.9, *sl)), ("blue", "red"))
         self.assertEqual((self.pixel(1.2, *cam), self.pixel(1.2, *sl)), ("blue", "blue"))
-        self.assertEqual(json.load(open(os.path.join(self.out, "c01.json")))["frames"], 12)
+        self.assertEqual(json.load(open(r.files[1][:-4] + ".json"))["frames"], 12)
 
     def test_camera_only_lcut(self):
         # A = 0.3-1.0 s (red), B = 2.0-2.7 s (blue); the camera leads 0.4 s: from 0.3 to 0.7 s of the final video the
@@ -508,7 +508,7 @@ class RealRender(unittest.TestCase):
         self.assertEqual((self.pixel(0.15, *cam), self.pixel(0.15, *sl)), ("red", "red"))
         self.assertEqual((self.pixel(0.5, *cam), self.pixel(0.5, *sl)), ("blue", "red"))
         self.assertEqual((self.pixel(0.85, *cam), self.pixel(0.85, *sl)), ("blue", "blue"))
-        self.assertEqual(json.load(open(os.path.join(self.out, "c01.json")))["frames"], 12)
+        self.assertEqual(json.load(open(r.files[1][:-4] + ".json"))["frames"], 12)
 
     def test_hard_cut_plan_renders_like_before(self):
         plan = [{"s": 0.3, "e": 1.0, "ev": [[0, 0.6, "Um."]]}, {"s": 2.0, "e": 2.7, "ev": [[0.1, 0.6, "Dois."]]}]
