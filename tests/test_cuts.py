@@ -576,6 +576,13 @@ class Cli(unittest.TestCase):
             self.assertIn(why, str(e.exception.code))
             self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
 
+    def test_a_bad_punch_is_refused_before_the_plan(self):
+        for bad in (True, [{"at": 1, "scale": 1.5}]):
+            with self.subTest(bad), tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as e:
+                self.plan_md(d, {"punch": bad})
+            self.assertIn("\"punch\"", str(e.exception.code))
+            self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+
     def test_without_shots_edit_plan_md_has_no_shots_section(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertNotIn("## Shots", self.plan_md(d, {}))

@@ -116,6 +116,15 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             overlapping shots, one past the recording, any on a preset without views (vertical, camera
                             only), "screen" while slide_crop holds the recording's camera window. edit-plan.md's
                             "Shots" lists where each one lands in the final video, or why it is not in it
+  "punch": [{"at": 41.2, "scale": 1.0}]  the punch-in (src/vtk/punch.py, drawn by render.py from level 2): where the
+                            camera fills the canvas (a camera-only preset, the "camera" view) its scale alternates
+                            between 1.0 and the preset's "punch" "scale" at each join, so a jump cut reads as an edit
+                            (craft rule); skipped on a join that already hides the jump (a J/L-cut, a whoosh, a view
+                            change, a piece with a plan zoom: the author's zoom wins). Left out: on. An item sets the
+                            scale after the join nearest "at" (within 2 s), 1.0 to 1.2, and the alternation goes on from
+                            it; one that would add a change of framing to a skipped join is refused, the reason in
+                            render.py's report. false: no punch-in in this video (the author finds it distracting).
+                            cuts.py only checks the form
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -161,6 +170,7 @@ from vtk import lang as lng
 from vtk import levels
 from vtk import pauses
 from vtk import preset
+from vtk import punch
 from vtk import shots as shots_mod
 from vtk import tails
 from vtk import timeline
@@ -189,6 +199,7 @@ EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validat
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 EDIT_KEYS += ("chapters",)  # a long video's (src/vtk/chapters.py): the review by chapter and the YouTube timestamps
 EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
+EDIT_KEYS += ("punch",)  # its form checked here, decided and drawn by render.py (src/vtk/punch.py)
 
 
 def inside(w, a, b):
@@ -654,6 +665,8 @@ def main():
         views = shots_mod.views(P)
         shots_mod.check(edit.get("shots"), math.inf, views, P)
     except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
+    try: punch.check(edit.get("punch"))  # its form before the slow part; render.py places it on the joins
+    except punch.PunchError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: total = ff.probe(a.video).duration
