@@ -137,10 +137,13 @@ python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--st
 python3 src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every 0.5 s: refuses it
 #    when blank or with anything but the ground under the camera (its preset's reserved area)
 # 3. preview and final: resumes where it stopped and redoes only the clips whose piece, preset or options changed
-#    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
-#    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
+#    output: render/clips/<hash>.mov (picture only, cut at the picture edit points, cached by content: a cut that
+#    moves clips does not redo them), render/sound.wav (the sound track, PCM, cut at the plan's pieces),
+#    render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
 python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
 python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
+python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter 2   # a long video's chapter 2
+#    alone (540p): render_prev/chapter02.mov, from the clips the whole preview reuses. --jobs N: clips encoded at once
 #    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
