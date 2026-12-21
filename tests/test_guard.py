@@ -93,6 +93,8 @@ BLOCKED = [
     f"./{T} x.mov",
     f"python3 {U} final.mp4",
     f"uv run python {U} x",
+    f"bin/py {T} x.mov",
+    f"./bin/py -u {T} x.mov --engine auto",
 ]
 
 ALLOWED = [
@@ -102,6 +104,8 @@ ALLOWED = [
     f"sed -n 1,40p {U}",
     f"python3 {T} GRAVACAO.mov --engine local --model small",
     f"python3 {T} GRAVACAO.mov --engine=local",
+    f"bin/py {T} GRAVACAO.mov --engine local",
+    "bin/py src/vtk/transcribe_words.py --video GRAVACAO.mov --name x",
     "python3 src/vtk/transcribe_words.py --audio audio.wav --segs segs.json --out work/",
     "rm notes.mov.txt",
     "rm -f list.txt && ffmpeg -i GRAVACAO.mov -vn audio.wav",

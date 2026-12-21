@@ -52,9 +52,9 @@ RULES = [
     (CMD + r"hyperframes(?:@\S+)?\s+skills\s+update\s+(?:reverse-any-video|style-sampling)\b", MSG_HF),
 ]
 
-# running a script (not reading it): start of the command, with common prefixes, optionally through python
+# running a script (not reading it): start of the command, with common prefixes, optionally through python or bin/py
 RUN = (r"^[\s(]*(?:(?:\w+=\S*|time|nohup|exec|env|sudo|uv\s+run|pipx\s+run|(?:ba|z)?sh\s+-c\s+[\"']?)\s*)*"
-       r"(?:\S*python[\d.]*\s+(?:-\S+\s+)*)?[\"']?\S*(?<![\w-])")
+       r"(?:\S*(?:python[\d.]*|bin/py)\s+(?:-\S+\s+)*)?[\"']?\S*(?<![\w-])")
 SCRIPTS = [
     (RUN + r"transcribe\.py\b", r"--engine[=\s]+[\"']?local\b",
      "the third-party skill's transcribe.py only with --engine local (the default 'auto' may send the audio to "
