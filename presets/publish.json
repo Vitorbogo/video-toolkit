@@ -14,7 +14,11 @@
       "_note_hashtags_above_title": "Applies to regular videos; not confirmed for Shorts. Only used in the publish.md text.",
       "tags_total_max": 500,
       "_note_tags_total_max": "Sum of the tags with the commas; a tag with a space gets quotes (+2), as Studio counts it.",
-      "short_max_duration_s": 180
+      "short_max_duration_s": 180,
+      "thumbnail": { "w": 1280, "h": 720, "max_bytes": 2097152 },
+      "_note_thumbnail": "Custom thumbnail (the 16:9 cover). 2 MB is the limit on every upload path (desktop takes more, the app does not): thumb.py and publish.py refuse a cover over it or of another size. support.google.com/youtube/answer/72431, checked 2026-12-21.",
+      "test_compare_max": 3,
+      "_note_test_compare_max": "Test & Compare: up to 3 thumbnails, long videos only (not Shorts, not made for kids). support.google.com/youtube/answer/13861714, checked 2026-12-21."
     },
     "tiktok": {
       "caption_max": 4000,
