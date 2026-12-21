@@ -204,6 +204,26 @@ python3 src/vtk/variants.py --name <name> --video RECORDING.mov --join 2   # out
 #   a variant with only a name renders the range as the plan has it
 ```
 
+## Long videos: render times
+
+`tests/bench_long.py` runs the whole flow on a synthetic recording (testsrc2 at 1920x1080, 30 fps, speech from macOS
+`say`, 5 chapters). On an Apple M4 (10 cores), a 14.6-minute recording cut to 12.2 minutes (87 pieces):
+
+| Step | Time |
+|---|---|
+| transcribe | 36 s |
+| cuts | 50 s |
+| 540p preview of one chapter (`--chapter N`) | 8.5-10.4 s each |
+| whole 540p preview, every chapter already previewed | 0.5 s |
+| final render (1080p, with `clean.mp4`) | 222 s |
+| final render again, nothing changed | 1.5 s |
+| postaudio | 52 s |
+
+**Ceiling:** on such a machine, a chapter's 540p preview stays under 30 s and the final render under half the final
+video's length. Above that, something in `render.py` got slower: run the benchmark again before merging.
+`--jobs` (clips encoded at once) defaults to 4 on it: the whole preview took 57 s with 1, 44 s with 4, 48 s with 8,
+the same bytes each time (x264 already threads each encode).
+
 ## Languages
 
 Supported spoken languages: Portuguese (`pt`) and English (`en`). The language picks the filler preset
