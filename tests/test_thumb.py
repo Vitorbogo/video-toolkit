@@ -314,6 +314,21 @@ class Cli(unittest.TestCase):
         self.assertIn("--video or --name is required", err.getvalue())
 
 
+def drawn_face(size, cx, cy, r):
+    """A flat cartoon face (skin oval, brows, eyes, nose, mouth) centred on (cx, cy): enough for OpenCV's frontal-face
+    Haar cascade to find, at any r from 80 px up."""
+    from PIL import Image, ImageDraw, ImageFilter
+    im = Image.new("RGB", size, (90, 110, 130)); d = ImageDraw.Draw(im)
+    d.ellipse((cx - r, cy - 1.3 * r, cx + r, cy + 1.3 * r), fill=(225, 190, 160))
+    for s in (-1, 1):
+        ex, ey = cx + s * 0.4 * r, cy - 0.3 * r
+        d.rectangle((ex - 0.28 * r, ey - 0.42 * r, ex + 0.28 * r, ey - 0.32 * r), fill=(60, 40, 30))
+        d.ellipse((ex - 0.2 * r, ey - 0.1 * r, ex + 0.2 * r, ey + 0.1 * r), fill=(40, 30, 30))
+    d.polygon([(cx, cy - 0.2 * r), (cx - 0.12 * r, cy + 0.25 * r), (cx + 0.12 * r, cy + 0.25 * r)], fill=(200, 160, 135))
+    d.ellipse((cx - 0.35 * r, cy + 0.5 * r, cx + 0.35 * r, cy + 0.65 * r), fill=(150, 70, 70))
+    return im.filter(ImageFilter.GaussianBlur(r * 0.03))
+
+
 class Haar(unittest.TestCase):
     """The fallback face finder (no face_x or face_y from the spec or face.json): an OpenCV without its cascade file
     is no detector. No face_x then is refused; a missing face_y is the centre, said once."""
@@ -322,14 +337,67 @@ class Haar(unittest.TestCase):
         thumb.no_detector.cache_clear(); self.addCleanup(thumb.no_detector.cache_clear)
 
     @contextlib.contextmanager
-    def no_cascade_file(self):
+    def no_cascade_file(self, version="5.0.0.93", empty=None):
+        """A cv2 whose cv2/data has no cascade file, as the opencv-contrib-python 5.0.0.93 wheel; with `empty`, the
+        file is there but CascadeClassifier loads it empty() or not."""
         import types
         self.made = []
+        def classifier(p):
+            self.made.append(p); return types.SimpleNamespace(empty=lambda: empty)
         with tempfile.TemporaryDirectory() as d:
-            cv2 = types.SimpleNamespace(__version__="5.0.0", data=types.SimpleNamespace(haarcascades=d + os.sep),
-                                        CascadeClassifier=lambda p: self.made.append(p))
+            if empty is not None: open(os.path.join(d, "haarcascade_frontalface_default.xml"), "w").close()
+            cv2 = types.SimpleNamespace(__version__=version, data=types.SimpleNamespace(haarcascades=d + os.sep),
+                                        CascadeClassifier=classifier)
             with mock.patch.dict(sys.modules, {"cv2": cv2}):
                 yield
+
+    def check_installed_detector(self):
+        """Fails (never skips) when cv2 imports but cascade() has no detector: the face fallback would be dead
+        while every other test passes. Skips only when cv2 is not installed at all."""
+        try:
+            import cv2
+        except ImportError:
+            self.skipTest("OpenCV (cv2) is not installed")
+        cas, why = thumb.cascade()
+        if cas is None: self.fail("no face detector: %s" % why)  # why names the OpenCV version and the fix
+        self.assertFalse(cas.empty())
+
+    def test_the_installed_opencv_loads_the_face_detector(self):
+        self.check_installed_detector()
+
+    def test_the_detector_check_fails_on_opencv_5_0_0_93(self):
+        with self.no_cascade_file("5.0.0.93"), self.assertRaises(self.failureException) as c:
+            self.check_installed_detector()
+        self.assertIn("OpenCV 5.0.0.93", str(c.exception))
+        self.assertIn("pip install -r requirements.txt", str(c.exception))
+
+    def test_the_detector_check_skips_without_cv2(self):
+        with mock.patch.dict(sys.modules, {"cv2": None}), self.assertRaises(unittest.SkipTest):
+            self.check_installed_detector()
+
+    def test_a_cascade_that_loads_empty_is_no_detector(self):
+        with self.no_cascade_file("9.9.9", empty=True):
+            cas, why = thumb.cascade()
+        self.assertIsNone(cas)
+        self.assertIn("OpenCV 9.9.9 could not load", why)
+        self.assertIn("pip install -r requirements.txt", why)
+        thumb.cascade.cache_clear()
+        with self.no_cascade_file(empty=False):
+            self.assertEqual(thumb.cascade()[1], None)
+
+    def test_no_face_x_centres_on_the_face_haar_finds(self):
+        if thumb.cascade()[0] is None:
+            self.skipTest("no face detector: test_the_installed_opencv_loads_the_face_detector says why")
+        for size, (cx, cy), r in (((1280, 720), (320, 360), 120), ((1280, 720), (900, 300), 100),
+                                  ((720, 1280), (360, 400), 150)):
+            im = drawn_face(size, cx, cy, r)
+            with quiet() as out:
+                fx, fy = thumb.face_center(im)
+            self.assertAlmostEqual(fx, cx, delta=0.1 * r); self.assertAlmostEqual(fy, cy, delta=0.2 * r)
+            self.assertEqual(out.getvalue(), "")
+        im = drawn_face((1280, 720), 320, 360, 120)
+        self.assertEqual(thumb.square(im, None).size, (720, 720))
+        self.assertEqual(thumb.face_center(im, None, 0.25)[1], 180)  # a given face_y still wins over Haar's
 
     def test_no_face_x_and_no_detector_is_refused(self):
         from PIL import Image
