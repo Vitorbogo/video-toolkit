@@ -410,6 +410,41 @@ class Main(unittest.TestCase):
         self.assertIn("language en", txt)
         self.assertIn("The 4 parts of a good prompt", txt)
 
+    SRT = "1\n00:00:00,100 --> 00:00:01,950\nOi, tudo bem?\n\n"
+
+    def long(self):
+        self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        self.write("edit.json", {"lang": "pt"})
+
+    def test_the_srt_is_listed_to_upload(self):
+        self.write("captions.pt.srt", self.SRT)
+        self.assertEqual(self.run_main()[0], 0)
+        txt = self.read().decode("utf-8")
+        self.assertIn("## Subtitles", txt)
+        self.assertIn("- `captions.pt.srt`: upload it as the video's subtitles", txt)
+
+    def test_no_srt_no_section_for_a_short(self):
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("## Subtitles", self.read().decode("utf-8"))
+
+    def test_a_long_video_needs_the_spoken_languages_srt(self):
+        self.long()
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: a long video's subtitles are missing: captions.pt.srt", out)
+        self.write("captions.en.srt", self.SRT)  # another language's is not it
+        self.assertEqual(self.run_main()[0], 1)
+        self.write("captions.pt.srt", self.SRT)
+        self.assertEqual(self.run_main()[0], 0)
+
+    def test_an_srt_older_than_the_plan_is_refused(self):
+        self.write("captions.pt.srt", self.SRT)
+        self.write("plan.json", [])
+        os.utime(os.path.join(self.vdir, "captions.pt.srt"), (1, 1))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: captions.pt.srt is older than plan.json", out)
+
     def run_name_only(self, name):
         buf = io.StringIO()
         with mock.patch.dict(os.environ, {"PATH": self.bin}), contextlib.redirect_stdout(buf):

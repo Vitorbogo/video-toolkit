@@ -20,6 +20,10 @@ Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
+Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
+the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
+so is an .srt older than plan.json (it may hold captions the plan no longer has).
+
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, sys, unicodedata
@@ -27,6 +31,7 @@ import argparse, json, os, re, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import ff
 from vtk import lang as lng
+from vtk import preset as preset_mod
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -47,6 +52,7 @@ OLD_KEYS = {"titulos": "titles", "descricao": "description", "legenda_tiktok": "
             "comentario_fixado": "pinned_comment", "notas": "notes"}
 PLATFORMS = ("tiktok", "youtube")
 
+RX_SRT = re.compile(r"^captions\.(\w+)\.srt$")  # src/vtk/srt.py's file name
 RX_HASHTAG = re.compile(r"^#\w+$")
 RX_HASH_IN_TEXT = re.compile(r"(?<![\w&/])#\w+")
 RX_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
@@ -263,9 +269,25 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
     return errors, warnings
 
 
-def render(name, M, P, dur, thumb, warnings, used=None):
+def subtitles(v, spoken, long):
+    """(the .srt files of v's folder, sorted; errors): a long video needs the spoken language's (any, when the
+    language is unknown), and none may be older than plan.json."""
+    names = sorted(f for f in os.listdir(v.dir) if RX_SRT.match(f)) if os.path.isdir(v.dir) else []
+    errors = []
+    if long and not any(spoken in (None, RX_SRT.match(f).group(1)) for f in names):
+        errors.append(f"a long video's subtitles are missing: captions.{spoken or '<lang>'}.srt (the final render.py "
+                      f"writes it; or run srt.py --name {v.arg})")
+    plan = v.path(workspace.PLAN)
+    for f in names:
+        if os.path.exists(plan) and os.path.getmtime(v.path(f)) < os.path.getmtime(plan):
+            errors.append(f"{f} is older than plan.json: run srt.py --name {v.arg} (or the final render.py) again")
+    return names, errors
+
+
+def render(name, M, P, dur, thumb, warnings, used=None, subs=()):
     """Builds publish.md. Depends only on the inputs (no date, no absolute path).
-    used: covers/covers.json from thumb.py (actual times, including the neutral-face "auto" ones)."""
+    used: covers/covers.json from thumb.py (actual times, including the neutral-face "auto" ones). subs: the .srt
+    file names (subtitles())."""
     yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     var = M["cover"]["variant"]
     files = cover_files(var)
@@ -298,6 +320,10 @@ def render(name, M, P, dur, thumb, warnings, used=None):
     o.append(f"Before \"more\" (~{yt['description_visible']} characters): {clip(M['description'], yt['description_visible'])}\n")
     if M.get("youtube_tags"): o.append("Tags (hidden Studio field):\n\n```text\n" + ", ".join(M["youtube_tags"]) + "\n```\n")
     if M.get("pinned_comment"): o.append("Pinned comment:\n\n```text\n" + M["pinned_comment"] + "\n```\n")
+    if subs:
+        o.append("## Subtitles\n\n" + "\n".join(
+            f"- `{f}`: upload it as the video's subtitles (YouTube Studio > Subtitles > the video's language > "
+            "Upload file > With timing)." for f in subs) + "\n")
     if M.get("series"): o.append("## Series\n\n" + series_section(M["series"]))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
     read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
@@ -353,6 +379,8 @@ def main(argv=None):
             "no transcript.json and no \"lang\" in edit.json"
     except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
         errors.append(str(e))
+    subs, e2 = subtitles(v, spoken, preset_mod.kind(v.preset()) == "long")
+    errors += e2
     if M is not None and P is not None:
         M = nfc(M)
         e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken)
@@ -372,7 +400,7 @@ def main(argv=None):
     try:
         with open(os.path.join(covers, "covers.json"), encoding="utf-8") as f: used = json.load(f)
     except (OSError, ValueError): pass
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(v.name, M, P, dur, thumb, warnings, used))
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(v.name, M, P, dur, thumb, warnings, used, subs))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")
