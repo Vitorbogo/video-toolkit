@@ -7,7 +7,7 @@
   feeds a check (FIXTURES).
 - The skills name a profile file in the video's author's folder, `profile/<author>/...`.
 - Every `--flag` the docs give a `src/vtk/<x>.py` is one of its options, read off its `--help`:
-  - in a command (a code span, which may wrap across the lines of its paragraph, or a code-block line with its `\`
+  - in a command (a code span, which may wrap across the lines of its paragraph, or a code-block line with its `\\`
     continuations): an option of that script and subcommand; a misspelled subcommand fails, and a flag that needs
     another one (COMPANIONS) has it in the same command;
   - in a trailing `#` comment, the indented `#` lines under a code-block command, or a `#` line naming a script: an
