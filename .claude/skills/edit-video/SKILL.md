@@ -12,7 +12,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 👀 **Opening questions.** On a new recording, after step 1 and before step 2, ask the author these in one message, each with your proposal and its reason, and wait for the answers:
 1. **Format:** `layout.py --name <name> --video RECORDING.mov` prints the proposed format (vertical or horizontal) and why, and writes nothing. A landscape recording within a Short's 3 min has none: ask whether it is a Short or a horizontal video.
 2. **Whose video:** propose the profile `authors.py which` prints; ask outright when there are several, or when the recording may be someone else's (a friend's video, a name you haven't seen). The level's proposal reads this author's profile.
-3. **Edit level:** run `.venv/bin/python src/vtk/levels.py` and show its four lines, one per level; propose the one `profile/<author>/brand.md` "Level" gives for that author (none there: 4, the whole flow).
+3. **Edit level:** run `bin/py src/vtk/levels.py` and show its four lines, one per level; propose the one `profile/<author>/brand.md` "Level" gives for that author (none there: 4, the whole flow).
 4. **publish.md**, only at a level where it is optional (level 1: `levels.py`'s `publish.md:` line): whether the author wants it (the cuts of a video someone else publishes may need none). An answer that changes the level settles this one again.
 
 Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.json` (the slug is the folder name `which` prints); the publish.md answer decides steps 4 (`meta.json`) and 8. Then go on to step 2 with the format. **A horizontal video is a long one (`"kind": "long"`): read `long-form.md`, in this folder, now**; it adds to steps 2 to 8. Resuming an edit: the answers are in `edit.json` and `preset.json` (horizontal: read `long-form.md` again; level 1: a `meta.json` means publish.md is wanted); ask only what is missing.
@@ -25,7 +25,7 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
 
 ## Steps
 
-1. **Environment.** Python packages live in `.venv/`: run every script with `.venv/bin/python`, never `python3` (README's commands included; each shell call starts without the environment activated). Check `ffmpeg -version`, `ffprobe -version` and `.venv/bin/python -c "import PIL, numpy, sherpa_onnx, mediapipe"`, and the models `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` and `models/face_landmarker.task` (how to download: README, "Transcription model"). Without `.venv/`: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (ffmpeg: `brew install ffmpeg` on a Mac, `sudo apt install ffmpeg python3-venv` on Debian/Ubuntu) and say what you installed. **Done when** the four commands run without error.
+1. **Environment.** Python packages live in `.venv/`: run every script with `bin/py` (it finds `.venv/` from any checkout, a worktree included), never `python3`. Check `ffmpeg -version`, `ffprobe -version` and `bin/py -c "import PIL, numpy, sherpa_onnx, mediapipe"`, and the models `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` and `models/face_landmarker.task` (how to download: README, "Transcription model"). Without `.venv/` (`bin/py` says so): `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (ffmpeg: `brew install ffmpeg` on a Mac, `sudo apt install ffmpeg python3-venv` on Debian/Ubuntu) and say what you installed. **Done when** the four commands run without error.
 
 2. **Video preset.** With the format the author confirmed (opening questions), run `layout.py --name <name> --video RECORDING.mov --format vertical|horizontal`, extract frames from the whole recording (e.g. 5 s, 30 s, middle, end) and look at each one, whatever it wrote.
    - **Portrait** (a phone: 9:16, 3:4...): it writes a camera-only `preset.json` (`presets/camera-vertical.json`, or `camera-horizontal.json`: no slide panel, the camera fills the canvas) with the largest centered crop of the canvas's shape. On the frames, move `camera_crop`'s `x`/`y` (same size) so the face stays inside it all video long.
@@ -225,4 +225,4 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
   device decides: a phone (from the recording's metadata) gets the near-neutral chain at its own level, from that
   same one-phone A/B; on a phone with a better mic, listen and say so to the author.
 - **Temporary files of yours:** `.mkv`/`.mp4`, never `.mov` (the guard blocks `rm` on any `.mov`).
-- **Changed a toolkit script?** Run `.venv/bin/python -m unittest discover tests` before going on.
+- **Changed a toolkit script?** Run `bin/test` before going on.

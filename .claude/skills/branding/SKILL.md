@@ -13,7 +13,7 @@ in `profile/<author>/brand.md` → "Illustrations".
 Not needed before the first video: without `profile/<author>/brand.json` the default applies. Run it when the author asks, or
 when they want to change their look.
 
-`profile/<author>/` is the folder of the author whose brand this is: `.venv/bin/python src/vtk/authors.py which
+`profile/<author>/` is the folder of the author whose brand this is: `bin/py src/vtk/authors.py which
 --author <slug>` prints it (with one profile, `which` alone). With several profiles, ask whose brand it is and pass
 `--author <slug>` to `illustration.py previews` too. A font path in `brand.json` names that folder.
 
@@ -56,7 +56,7 @@ when they want to change their look.
      "styles": {"whiteboard": {"board": "#0F3D2E"}}
    }
    ```
-6. **Previews.** `.venv/bin/python src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
+6. **Previews.** `bin/py src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
    That is the vertical panel (882×850); for the 16:9 look (1920×1080, the camera's corner left empty), add
    `--preset presets/youtube-horizontal.json` and a different `--out` (e.g. `work/previews-16x9`).
    It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds

@@ -51,7 +51,7 @@ is fine. A `rejected` style or variant is never proposed.
 ## Steps
 
 1. **Proposal** (together with the cuts review, step 4 of `edit-video`). Run
-   `.venv/bin/python src/vtk/sfx.py marks --name <name>` to get the times in the final video. Write:
+   `bin/py src/vtk/sfx.py marks --name <name>` to get the times in the final video. Write:
    - **Style + variant + a one-line reason** tied to what the video says (e.g. "`whiteboard` `white`: he explains a
      three-step process, drawn one box at a time").
    - The list: spoken sentence (with its time), what appears, how it comes in. Text, numbers and values on screen are
@@ -59,7 +59,7 @@ is fine. A `rejected` style or variant is never proposed.
      presented as real.
 
    👀 Wait for confirmation: approve, cut or change. **Done when** the style, the variant and the list are approved.
-2. **Project.** `.venv/bin/python src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
+2. **Project.** `bin/py src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
    where `D` is the final video's duration (the end of the last piece in `marks`). It creates
    `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
    `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
@@ -80,7 +80,7 @@ is fine. A `rejected` style or variant is never proposed.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video). Then
-   `.venv/bin/python src/vtk/illustration.py check --name <name>`: it reads `videos/<name>/illustration.mp4` every
+   `bin/py src/vtk/illustration.py check --name <name>`: it reads `videos/<name>/illustration.mp4` every
    0.5 s against the video's preset and refuses it when it is blank, the wrong size, or has anything but the ground
    in the camera's reserved area (16:9). A refusal names the instants: fix `index.html`, render again and re-run it
    until it prints `ok`, before step 6.
@@ -108,7 +108,7 @@ animation over.
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).
 - **The panel must not show as a box.** `render.py` paints the frame in the preset's `canvas.bg` and lays the
-  panel on top, so the panel's background has to be that same color. `.venv/bin/python src/vtk/illustration.py check`
+  panel on top, so the panel's background has to be that same color. `bin/py src/vtk/illustration.py check`
   renders every style x variant through `render.py --panel` and fails when the edge shows (or the content box
   is blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, with
   `--preset presets/youtube-horizontal.json` too, and with `--preset videos/<name>/preset.json` when a video's preset

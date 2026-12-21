@@ -57,10 +57,10 @@ matters is `--accent`, arrows are `--muted`.
 - Lucide (ISC; the Feather-derived icons also MIT; notices in `THIRD_PARTY_LICENSES.md`), the whole static set
   at a pinned version. Not in git: the first `icons` command downloads it once with `npm` (needs internet that
   once) into `.cache/`; offline after that.
-- Find an icon: `python3 src/vtk/illustration.py icons find <word>...`, which matches icon names and Lucide's own
+- Find an icon: `bin/py src/vtk/illustration.py icons find <word>...`, which matches icon names and Lucide's own
   tags (synonyms): `find time` gives `timer`, `clock`, `hourglass`… Exact name first, then names containing the
   word, then tags. Preview one by reading its `.svg` (a few lines of paths).
-- Add them to the video: `python3 src/vtk/illustration.py icons add --name <name> <icon>...` copies each `.svg`
+- Add them to the video: `bin/py src/vtk/illustration.py icons add --name <name> <icon>...` copies each `.svg`
   into `videos/<name>/illustration/assets/` (after `init`; an unknown name copies nothing and lists close ones).
   Then inline each one's markup in `index.html` so `color` reaches it. A plain `<img>` of the file can't take
   brand colors.

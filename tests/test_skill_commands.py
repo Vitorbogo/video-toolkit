@@ -1,15 +1,19 @@
-"""The skills run the toolkit with the project's environment: `.venv/bin/python src/vtk/...`, never the system
-`python3`, which lacks the packages (each agent shell starts without `.venv` activated). They name a profile file in
-the video's author's folder, `profile/<author>/...`.
+"""The skills and the docs an agent follows run the toolkit through `bin/py src/vtk/...` (the suite: `bin/test`), the
+one spelling: never the system `python3`, which lacks the packages, nor `.venv/bin/python`, which a git worktree does
+not have. The skills name a profile file in the video's author's folder, `profile/<author>/...`.
 
-    .venv/bin/python -m unittest discover tests
+    bin/test tests.test_skill_commands
 """
 import glob, os, re, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = sorted(glob.glob(os.path.join(ROOT, ".claude", "skills", "**", "*.md"), recursive=True))
-# python3 running a toolkit script or module; `python3 -m venv` (creating .venv) is allowed
-BARE = re.compile(r"(?<![\w/.-])python3?\s+(?:src/|-m\s+(?!venv\b))")
+# commands an agent copies: the skills, the README, CLAUDE.md, the profile template and the illustration styles
+DOCS = SKILLS + [os.path.join(ROOT, f) for f in ("README.md", "CLAUDE.md", "profile.example/README.md")] + sorted(
+    glob.glob(os.path.join(ROOT, "presets", "illustration", "styles", "*", "style.md")))
+# python3 running a toolkit script, a test or a module; `python3 -m venv` (creating .venv) is allowed
+BARE = re.compile(r"(?<![\w/.-])python3?\s+(?:src/|tests/|-[mc]\s+(?!venv\b))")
+VENV = re.compile(r"\.venv/bin/python")
 # a file or folder under profile/ that skips the author's folder (src/vtk/authors.py)
 OLD_PROFILE = re.compile(r"(?<![\w.-])profile/(?!<author>/)[\w.-]")
 
@@ -18,13 +22,22 @@ class SkillCommands(unittest.TestCase):
     def test_skills_found(self):
         self.assertTrue(SKILLS)
 
-    def test_no_system_python(self):
+    def test_python_runs_through_bin_py(self):
         bad = []
-        for path in SKILLS:
+        for path in DOCS:
             with open(path, encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
-                    if BARE.search(line): bad.append(f"{os.path.relpath(path, ROOT)}:{n}: {line.strip()[:100]}")
-        self.assertEqual(bad, [], "use .venv/bin/python, not python3:\n" + "\n".join(bad))
+                    if BARE.search(line) or VENV.search(line):
+                        bad.append(f"{os.path.relpath(path, ROOT)}:{n}: {line.strip()[:100]}")
+        self.assertEqual(bad, [], "use bin/py (the suite: bin/test), not python3 or .venv/bin/python:\n" + "\n".join(bad))
+
+    def test_the_python_check_catches_both_spellings(self):
+        for line in ("python3 src/vtk/cuts.py", "python3 -m unittest discover tests", "`.venv/bin/python -c 'x'`",
+                     "VTK_E2E=1 python -m unittest tests.test_e2e_long", ".venv/bin/python src/vtk/x.py"):
+            self.assertTrue(BARE.search(line) or VENV.search(line), line)
+        for line in ("python3 -m venv .venv && .venv/bin/pip install -r requirements.txt", "bin/py src/vtk/cuts.py",
+                     "sudo apt install ffmpeg python3-venv", "bin/test tests.test_render"):
+            self.assertFalse(BARE.search(line) or VENV.search(line), line)
 
     def test_authors_files_are_the_authors(self):
         """A skill names a profile file in the video's author's folder, profile/<author>/..., never profile/x."""

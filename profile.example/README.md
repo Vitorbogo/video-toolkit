@@ -18,12 +18,12 @@ The spoken language is not a preference: the toolkit supports Portuguese and Eng
 
 The video's `edit.json` `"author"` names it (the edit-video skill writes it on every video). Left out, the only
 profile is used; with several, `"author"` is required.
-`.venv/bin/python src/vtk/authors.py which --name <name>` prints the folder (and refuses an unknown or missing
+`bin/py src/vtk/authors.py which --name <name>` prints the folder (and refuses an unknown or missing
 author); `src/vtk/authors.py` is the only code that finds it.
 
 ## Creating it (a new author)
 
-1. `.venv/bin/python src/vtk/authors.py new --author <slug>`: copies this folder, without this README, to
+1. `bin/py src/vtk/authors.py new --author <slug>`: copies this folder, without this README, to
    `profile/<slug>/`. It refuses a folder that exists.
 2. Ask the author only what the first video needs: where the recording is and where the finished files go, and who
    the channel is for. Write the answers in `recording.md` and `channel.md`.
@@ -35,7 +35,7 @@ author); `src/vtk/authors.py` is the only code that finds it.
 
 A clone from before several authors keeps its files straight in `profile/`. It keeps working as the only profile;
 `which` says so. To move it into its author's folder, confirm the name with the author, then run
-`.venv/bin/python src/vtk/authors.py migrate --author <slug>`. It moves every file into `profile/<slug>/` and deletes
+`bin/py src/vtk/authors.py migrate --author <slug>`. It moves every file into `profile/<slug>/` and deletes
 none, refuses when that folder exists, points `brand.json`'s font paths at the new folder, and lists the lines that
 still name an old `profile/...` path (in the profile's notes and the videos' `preset.json` LUTs): update them with the
 author. A new author can only be added after the migration.
