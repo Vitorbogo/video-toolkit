@@ -10,14 +10,16 @@ marked "(a short)" don't apply.
   the camera is a picture-in-picture, `camera_crop` 16:9. Add the `"canvas": {"fps": N}` that `layout.py`'s message
   gives: a horizontal video keeps the recording's frame rate, and `render.py` refuses another. Camera only:
   `--camera-only` writes `camera-horizontal.json` with that rate.
-- **4K:** a horizontal video renders 1920x1080, a 4K recording too. Only when the author asks for a 4K upload (for
-  this video, or as a standing choice in `profile/<author>/recording.md` "Setup", such as "always 4K when I record in
-  4K"), write `"resolution": "4k"` in `edit.json`: the final render comes out 3840x2160, every size in the preset
-  doubled, several times slower; the preview stays light and the covers at YouTube's thumbnail size. A `"camera"` shot upscales the
-  camera window twice as much as at 1080p, a softness the 540p preview can't show: judge it on a frame of the 4K
-  render. `cuts.py` and `render.py` refuse it for a recording under 3840x2160 (the message gives its size), and
-  `render.py` refuses an illustration (`--panel`, drawn at 1920x1080) at 4K: tell the author (4K without the
-  illustration, or the illustration at 1080p), never upscale.
+- **4K:** a horizontal video renders at the preset's `canvas` size (1080p), a 4K recording too. Only when the author
+  asks for a 4K upload (for this video, or as a standing choice in `profile/<author>/recording.md` "Setup", such as
+  "always 4K when I record in 4K"), write `"resolution": "4k"` in `edit.json`: the final render comes out at
+  `preset.RESOLUTIONS`' size, several times slower; the preview stays light and the covers at YouTube's thumbnail size
+  (`presets/publish.json` `limits.youtube.thumbnail`). What it scales and what it refuses: `render.py`'s docstring,
+  "4K". A `"camera"` shot upscales the camera window twice as much as at 1080p, a softness the preview (a fraction of
+  the canvas, `render.py` `PREVIEW_RENDER`) can't show: judge it on a frame of the 4K render. `cuts.py` and
+  `render.py` refuse it for a recording smaller than that size (the message gives its size), and `render.py` refuses
+  an illustration (`--panel`, drawn at the 1080p canvas) at 4K: tell the author (4K without the illustration, or the
+  illustration at 1080p), never upscale.
 
 ## 4. Cuts and Review 1
 
@@ -38,37 +40,39 @@ marked "(a short)" don't apply.
   next: a resumed edit starts at the first chapter not `yes` in the table (`changed`: its cuts or possible retakes
   changed since, ask again). The rest of Review 1 (`SKILL.md`) holds for the whole video.
 - **A chapter's preview:** once a chapter is approved, offer to render it before reviewing the next one:
-  `render.py --name <name> --video RECORDING.mov --preview --chapter N` writes `render_prev/chapterNN.mov` (540p, its
-  slice of the sound, no voice chain). The whole preview (step 5) reuses those clips, and a later change re-renders
-  only the chapter it touches. Only chapters `edit-plan.md` groups by (not refused) can be rendered alone.
+  `render.py --name <name> --video RECORDING.mov --preview --chapter N` writes `render_prev/chapterNN.mov` (preview
+  size, its slice of the sound, no voice chain). The whole preview (step 5) reuses those clips, and a later change
+  re-renders only the chapter it touches. Only chapters `edit-plan.md` groups by (not refused) can be rendered alone.
 - **Views** (screen + camera, `youtube-horizontal`): every stretch is the pip (the screen, the camera in its corner
   box) unless `"shots"` says otherwise. At Review 1 propose a `"camera"` shot where the screen shows nothing worth
   seeing (an intro, a talking stretch), each with its recording times and why; write only the approved ones:
   `"shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]` (recording time). `"screen"` (no camera) only fits a
   recording whose `slide_crop` leaves the camera window out: when the window is inside it (the shipped geometry: the
   camera recorded in a corner of the screen) the screen view would show that window, so `cuts.py` and `render.py`
-  refuse it. A change moves onto a join within 0.5 s (else a hard cut), and no stretch between two changes is under
-  0.5 s: `edit-plan.md`'s "Shots" says where each shot lands, or why it is not in the video (cut away, under 0.5 s
-  once on the joins, too short); show it at Review 1.
-- **The `"camera"` view scales the camera window up to the whole canvas** (a 480x270 window is 4x on 1920x1080):
-  check it on the preview, and if it looks soft keep that stretch on the pip. The crop must keep the canvas's shape
-  (`render.py` refuses another: it would stretch). The punch-in (`SKILL.md`) runs on it as on a camera-only video.
+  refuse it. A change moves onto a join within `shots.SNAP_S` (else a hard cut), and no stretch between two changes
+  is shorter (craft rule, the `shots.py` docstring): `edit-plan.md`'s "Shots" says where each shot lands, or why it
+  is not in the video (cut away, too short once on the joins); show it at Review 1.
+- **The `"camera"` view scales the camera window up to the whole canvas** (by the canvas width over `camera_crop`'s
+  width, both in the video's `preset.json`): check it on the preview, and if it looks soft keep that stretch on the
+  pip. The crop must keep the canvas's shape (`render.py` refuses another: it would stretch). The punch-in
+  (`SKILL.md`) runs on it as on a camera-only video.
 - **The pip's frame** (border, radius, brand color slot: the preset's `views`) is none by default. If
   `profile/<author>/brand.md` ("Look") gives the author's frame, write it into `views` of the video's `preset.json`.
   A radius is refused while the recording's camera window sits under the pip box's corners (they would uncover its
   square corners): there, a border only.
 - **Captions are an `.srt`** (craft rules: the line length and count and a cue's time on screen are in the
   `src/vtk/srt.py` docstring): no cue across a join unless a piece is too short to hold its words long enough. A cue
-  that breaks one is listed under "Subtitles refused" in `edit-plan.md` (from level 2) with the limit it breaks: fix
-  it at Review 1 in `edit.json` (a `keep` that lengthens a tiny piece, a `replace` for a word longer than a line),
-  never the `.srt` by hand. Left unfixed, the
-  final render writes no `.srt` (it says why) and `publish.py` refuses the video.
+  that breaks one is listed under "Subtitles refused" in `edit-plan.md` (from the captions' level) with the limit it
+  breaks: fix it at Review 1 in `edit.json` (a `keep` that lengthens a tiny piece, a `replace` for a word longer than
+  a line), never the `.srt` by hand. Left unfixed, the final render writes no `.srt` (it says why) and `publish.py`
+  refuses the video.
 - **Burned-in captions** (`"burn_captions": true` in `edit.json`), only if `profile/<author>/brand.md` ("Look") wants
   them or the author asks. The horizontal presets then draw one discreet line (`"style": "line"`) left of the camera
   box in the pip view, and centered across the canvas in the `camera` and `screen` views (craft rule: centered on
   what the viewer sees, never under the camera; `captions.for_view`): look at it on the preview.
-- **The opening:** the same `Opening:` line and reading as a short (`SKILL.md`, Gotchas), without the 0.5 s warning:
-  its intro matters for retention too, but no feed autoplays it.
+- **The opening:** the same `Opening:` line and reading as a short (`SKILL.md`, Gotchas), without the warning on a
+  late first word (a Shorts-only craft rule, the `cuts.py` docstring): its intro matters for retention too, but no
+  feed autoplays it.
 - **Length and hook:** `"max_duration"` only when the author asks for one for this video (left out, `cuts.py` sets
   no target); a `"hook"` only when the author asks.
 
@@ -86,22 +90,23 @@ would land at another level than its neighbours. `postaudio.py` refuses an `--in
 
 ## 6. Final
 
-From level 2 (the captions' level) the final render writes `captions.<lang>.srt` first. `publish.py` lists it in
-`publish.md` and refuses a long video without one, or with one older than `plan.json`.
+From the captions' level (`levels.py --name <name>` prints it) the final render writes `captions.<lang>.srt` first.
+`publish.py` lists it in `publish.md` and refuses a long video without one, or with one older than `plan.json`.
 
 ## 7. Cover
 
 The 16:9 is the primary cover (YouTube shows it in the feed, search and suggestions; it decides the click), and
 `thumb.py` makes only it; add `"formats": ["youtube", "vertical"]` to `thumb.json` only when the author asks for a
-9:16. Propose 3 variants (`v1`, `v2`, `v3`), each with another layout, expression, frame or text, for YouTube's Test &
-Compare: `thumb.py` refuses two variants that draw the same 16:9 (Test & Compare learns nothing from twins) and any
-16:9 over YouTube's thumbnail size or file-size limit (`presets/publish.json` `limits.youtube.thumbnail`; a busy frame
-compresses worse: pick another).
+9:16. Propose as many variants as YouTube's Test & Compare takes (`presets/publish.json`
+`limits.youtube.test_compare_max`; `v1`, `v2`, ...), each with another layout, expression, frame or text: `thumb.py`
+refuses two variants that draw the same 16:9 (Test & Compare learns nothing from twins) and any 16:9 over YouTube's
+thumbnail size or file-size limit (`limits.youtube.thumbnail`; a busy frame compresses worse: pick another).
 
 The face comes from the video's own 16:9 frame, in the view at the cover's time (`render/views.json`, read by
 `face.py` and `thumb.py` alike): the whole frame on `camera-horizontal` and in a `"camera"` shot; the
-picture-in-picture box (480x270) in the pip, where a face layout that enlarges it past `layouts.max_zoom` is refused,
-and so is the default arrangement (2.67x): there propose `screen_banner`, or a candidate inside a `"camera"` shot.
+picture-in-picture box (the preset's `layout.camera`) in the pip, where a face layout that enlarges it past
+`layouts.max_zoom` (`presets/thumbnail.json`) is refused, and so is the default arrangement on the shipped geometry
+(the `thumb.py` docstring gives the factor): there propose `screen_banner`, or a candidate inside a `"camera"` shot.
 A `"screen"` stretch has no camera: a cover with a face there is refused, `screen_banner` is not. A `"camera"` stretch
 has no screen: `screen_banner` there is refused (its screen box would show the camera).
 
