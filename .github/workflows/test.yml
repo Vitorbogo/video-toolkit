@@ -14,6 +14,9 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # the ffmpeg release the toolkit is tested with on macOS; Ubuntu's apt has 6.1, whose AAC timing differs
+      FFMPEG: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -22,8 +25,15 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
       - name: ffmpeg
-        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
+        run: |
+          mkdir -p "$RUNNER_TEMP/ffmpeg"
+          curl -fsSL "$FFMPEG" | tar -xJ --strip-components=1 -C "$RUNNER_TEMP/ffmpeg"
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - name: .venv
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+      - name: versions
+        run: |
+          ffmpeg -version | head -n 1
+          bin/py -c "from PIL import Image, features as f; print('Pillow', Image.__version__, 'freetype', f.version('freetype2'), 'raqm', f.check('raqm'))"
       - name: suite
         run: bin/test
