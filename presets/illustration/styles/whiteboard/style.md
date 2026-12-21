@@ -18,9 +18,13 @@ stroke, with a slight hand-drawn wobble. The board color and its ink come from `
 
 ## Structure
 
-- Board: `#board`, inset 40 px from the panel on `var(--ground)`, `var(--board)` background, 26 px corners, a
-  10 px frame mixed from `--board` and `--board-ink` (`color-mix`). Everything else is one `<svg>` inside it,
-  in board coordinates (`viewBox="0 0 802 770"`).
+- Board: `#board`, inset 40 px in the content box (`--content-*`: the whole panel on the vertical, the strip
+  clear of the camera on 16:9) on `var(--ground)`, `var(--board)` background, 26 px corners, a 10 px frame mixed
+  from `--board` and `--board-ink` (`color-mix`). Everything else is one `<svg>` covering it, frame included; its
+  `viewBox` is the drawing's coordinates, fitted into the board and centred. The example draws in `0 0 802 770`
+  (the vertical board's size: drawn 1:1); on 16:9 the board is 1312×1000 and that drawing is scaled up 1.3×. A
+  drawing made for 16:9 uses `viewBox="0 0 1312 1000"` (and the `#wobble` filter region to match), to use the
+  board's width.
 - Strokes: `<path>` with `.ink` (`--board-ink`, 6 px) for the drawing itself, `.acc` (`--accent`, 8 px) for
   underlines, arrows and circles. Round caps and joins. Shapes are paths with slightly uneven corners and an
   overshoot at the end, not `<rect>`/`<circle>`.

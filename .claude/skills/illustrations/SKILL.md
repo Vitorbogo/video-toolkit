@@ -5,8 +5,15 @@ description: Creates animated illustrations (HTML + GSAP, rendered with HyperFra
 
 # Animated illustrations
 
-The illustration is a video the size of the slide panel (882×850, the preset's `layout.slide`) that `render.py --panel`
+The illustration is a video the size of the slide panel (the preset's `layout.slide`) that `render.py --panel`
 puts in place of the cropped slide. It follows the speech: each thing appears on the word that names it.
+
+Two sizes, both from the video's preset (`init` reads it):
+- **Vertical** (`tiktok-vertical`): 882×850, the panel between the camera and the captions.
+- **16:9** (`youtube-horizontal`): 1920×1080, the whole canvas, in the screen's place. The camera picture-in-picture
+  covers its corner: that is the **reserved area**, and no content goes there. Each style lays its content out in the
+  **content box**, the largest strip of the panel clear of it (1392×1080 on the left, for the bottom-right camera);
+  its `style.md` says how. On the vertical panel the content box is the whole panel.
 
 ## When to use
 
@@ -56,12 +63,15 @@ is fine. A `rejected` style or variant is never proposed.
    where `D` is the final video's duration (the end of the last piece in `marks`). It creates
    `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
    `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
-   unknown style or variant stops it with the list of valid ones. A contrast warning (whiteboard): say it to the author and follow
+   unknown style or variant stops it with the list of valid ones, and so does a camera-only preset (no panel). A contrast warning (whiteboard): say it to the author and follow
    the style's gotcha. Redoing the project from scratch: `--force` (it replaces the old one, only once the new one
    is fully built: a failed check or HyperFrames error leaves the old one untouched).
 3. **Write the animation.** Replace the example's content in `index.html` with the approved list, keeping the
    style's structure and motion (its `style.md`). HyperFrames rules: `#root` with `data-composition-id`,
-   `data-start`, `data-duration` (= duration of the final video) and `data-width="882" data-height="850"`. Every
+   `data-start`, `data-duration` (= duration of the final video) and the `data-width`/`data-height` `init` wrote (the
+   panel's size: keep them). Sizes and positions come from the variables `init` wrote in `assets/brand.css`:
+   `--panel-w`/`--panel-h` for `html`, `body` and `#root`, `--content-x/y/w/h` for where the content goes
+   (`--reserve-*` is the camera's area, 0 without one); never a literal panel size. Every
    timed element has `class="clip"`, `data-start` and `data-duration`. One paused GSAP timeline in
    `window.__timelines["main"]`. No `Math.random()`, `Date.now()` or fetch. Absolute times, taken from `marks` (the
    word, not the sentence). Colors and fonts only through the brand variables and the `brand-title` / `brand-text`
@@ -71,8 +81,9 @@ is fine. A `rejected` style or variant is never proposed.
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video).
 6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
-   video preset stays on `presets/tiktok-vertical.json` and measures `camera_crop` around the face (a
-   `camera-vertical` preset has no slide panel, so `render.py` refuses `--panel` there). `slide_crop` is not used
+   video preset stays on `presets/tiktok-vertical.json` (16:9: `presets/youtube-horizontal.json`) and measures
+   `camera_crop` around the face (a `camera-vertical` or `camera-horizontal` preset has no slide panel, so `init` and
+   `render.py` refuse it). `slide_crop` is not used
    with `--panel`, but must fit in the frame. 👀 The preview goes to review as always.
 
 **Resuming.** Read `videos/<name>/illustration/style.json` (`style`, `variant`) and that style's `style.md` before
@@ -92,7 +103,11 @@ touching `index.html`. No `style.json` (made before the catalog): it is `cards` 
 - **The panel must not show as a box.** `render.py` paints the frame in the preset's `canvas.bg` and lays the
   panel on top, so the panel's background has to be that same color. `.venv/bin/python src/vtk/illustration.py check`
   renders every style x variant through `render.py --panel` and fails when the edge shows (or the panel is
-  blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, and with
-  `--preset videos/<name>/preset.json` when a video's preset changes `canvas.bg` or `layout.slide`.
+  blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, with
+  `--preset presets/youtube-horizontal.json` too, and with `--preset videos/<name>/preset.json` when a video's preset
+  changes `canvas.bg`, `layout.slide` or `layout.camera`.
+- **Nothing under the camera (16:9).** The camera picture-in-picture covers the reserved area in the final video, so
+  anything drawn there is lost. `check` fails when the rendered illustration has anything but the ground there; a
+  new layout stays inside `--content-*`. Look at the 16:9 snapshot with the camera's corner in mind.
 - **A lesson about one style** goes in that style's `style.md` → "Gotchas"; one that holds for every style goes
   here.
