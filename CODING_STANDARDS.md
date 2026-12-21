@@ -57,6 +57,52 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 
 **Look for:** that each new key has a real line in both files, saying *when* to use it, not only a mention. That
 the key is named in both is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key
-missing from `cuts.EDIT_KEYS`, or when a key there is not named (in quotes or backticks) in either file. It sees
-`spec.get("k"`, `spec["k"]` and `"k" in spec` (or `edit.`); a key read another way (through another variable, a
-name built at run time) escapes it: add it to `EDIT_KEYS` by hand.
+missing from `cuts.EDIT_KEYS`, when a key there is not named (in quotes or backticks) in either file, or when step
+4's key list and `EDIT_KEYS` differ. It sees `spec.get("k"`, `spec["k"]` and `"k" in spec` (or `edit.`); a key read
+another way (through another variable, a name built at run time) escapes it: add it to `EDIT_KEYS` by hand.
+
+## 4. A test checks against reality, not against itself
+
+A green test is worth what its fixture and its expected value are worth.
+
+- The fixture has the shape of real input: what a real recording, transcript or plan can be, taken from what the
+  toolkit ships (a preset, a language preset) and scaled down when the test needs it small. Never a shape no real
+  input has. (Crop geometry: #138 turns this into a test; until it lands, check it here.)
+- The expected value comes from somewhere the code under test didn't compute: a number worked out by hand, a
+  property of the output (pixels, durations, samples, a file read back), or an independent source. A test that
+  re-runs the code's own arithmetic passes whatever that arithmetic does.
+
+**Look for:**
+- a fixture built for the code's convenience. Ask: "could a real recording give this?";
+- an expected value produced by calling the function under test, or a function it calls: `assertEqual(f(x), f(x))`
+  in disguise;
+- a new or changed test that pins a behaviour the PR's review calls a bug. The fix changes the test too, and the
+  test says why the old value was wrong.
+
+*Examples:* #123's `Views` fixture used a `slide_crop` that left the camera window out, which no screen + camera
+recording does: the suite was green while the shipped `youtube-horizontal` geometry rendered the camera inside the
+"screen" view. In #127, `tests/test_punch.py` asserted that the joins next to the author's zoom kept the scale even
+when the framing didn't change: the test enshrined the blocker. In #129, `test_e2e_long.py` compared `publish.md`'s
+chapter lines with `chapters.stamps()`, the function `publish.py` calls, so they could not fail; the fix reads each
+time back against the `.srt` cue of the chapter's first words and `render/views.json`.
+
+## 5. A skill points to the table the code owns; it does not copy it
+
+The code owns what it reads: a table, a list, a limit, a preset value. A skill or the README says *when* to use it
+and *why*, and for *what* names the command that prints it (`levels.py --name <name>`) or the file that holds it
+(`presets/publish.json`, the `cuts.py` docstring). A copy is right the day it is written and silently wrong the
+first time the code changes. The same holds for what a value means: one place explains it, the others point there.
+
+**Look for:** a skill or README paragraph that restates a table, a list or a threshold the code owns (the edit
+levels, platform limits, `EDIT_KEYS`, a preset's sizes or targets), or explains a value in its own words beside the
+code's explanation. Ask: "if the code changes this, what fails?"
+- Nothing: replace the copy with the pointer and keep the skill to *when* and *why*.
+- A test, failing when the two differ in either direction (the copy names something the code lacks, or the code has
+  something the copy leaves out): the copy may stay. Step 4's key list and `cuts.EDIT_KEYS`
+  (`tests/test_edit_keys.py`), and the sound-effects table and `sfx.CATALOG` (`tests/test_sfx.py`), are kept that
+  way. A test that checks one direction only does not count.
+
+*Examples:* in #118, `edit-video/SKILL.md` copied the step-to-level table of `src/vtk/levels.py` by hand, though #102
+said the two must never disagree, and the next ticket (the punch-in at level 2) would have made them disagree. The
+skill now runs `levels.py` and shows its lines. In #127, what a punch item's `"scale"` means was described three
+ways (the skill, the `cuts.py` docstring, a `punch.py` message), and all three were wrong.

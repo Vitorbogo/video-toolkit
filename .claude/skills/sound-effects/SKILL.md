@@ -26,7 +26,8 @@ Which sounds the author approved or rejected, and how much they like effects at 
 
 1. `.venv/bin/python src/vtk/sfx.py marks --name <name>` lists the start of each piece and of each
    caption, already in final video time.
-2. Pick few moments. Think one effect every 8 to 15 s, never less than 3.5 s between two (`check` rejects it).
+2. Pick few moments. Think one effect every 8 to 15 s, never closer together than `check` allows (`MIN_GAP_S` in
+   `src/vtk/sfx.py`: closer reads as clutter).
    Don't put a whoosh on every cut: only where the topic changes. Never an effect over the hook in the first 2 s
    if it covers the speech.
 3. Write `videos/<name>/sfx.json`: `[{"t": 11.05, "sound": "whoosh-short"}, ...]`. `t` is the moment the sound

@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, json, os, sys, tempfile, unittest
+import contextlib, io, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,6 +64,18 @@ class Mix(unittest.TestCase):
     def test_catalog_has_a_file_for_each_sound(self):
         for sound in sfx.CATALOG:
             self.assertTrue(os.path.exists(sfx.path(sound)), sound)
+
+    def test_the_skill_says_when_to_use_each_sound_in_the_catalog(self):
+        # the code owns the sound names, the skill when to use each (CODING_STANDARDS rule 5): one row per sound
+        with open(os.path.join(ROOT, ".claude", "skills", "sound-effects", "SKILL.md"), encoding="utf-8") as f:
+            self.assertEqual(sorted(table_sounds(f.read())), sorted(sfx.CATALOG))
+        self.assertEqual(table_sounds("| `whoosh-short` | change of topic |\n| `pop-new` | x |\n`click` in prose"),
+                         ["whoosh-short", "pop-new"])
+
+
+def table_sounds(text):
+    """The sounds named in the first column of a markdown table (the skill's "Sounds")."""
+    return re.findall(r"^\| `([\w-]+)` \|", text, re.M)
 
 
 class Name(unittest.TestCase):

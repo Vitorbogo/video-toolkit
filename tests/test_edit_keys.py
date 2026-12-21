@@ -1,5 +1,6 @@
 """edit.json's keys are documented (CODING_STANDARDS rule 3): every key in cuts.EDIT_KEYS has a line in the cuts.py
-docstring and in the edit-video skill, and cuts.py and the engine read no edit.json key missing from that list.
+docstring and in the edit-video skill, and cuts.py and the engine read no edit.json key missing from that list. Step 4's
+key list in the skill is a copy of EDIT_KEYS that this test keeps in step both ways (rule 5).
 
     python3 -m unittest discover tests
 """
@@ -15,6 +16,8 @@ SKILL = [os.path.join(ROOT, ".claude", "skills", "edit-video", f) for f in ("SKI
 # language preset, and zoom_plan gets its own {"style", "punch_in"} (from --zoom)
 NOT_EDIT = {"short_words", "punch_in"}
 PAUSES_KEYS = ("max",)  # the keys inside "pauses" (engine.plan_spans reads only "max")
+# EDIT_KEYS keys step 4 doesn't list because another step writes them: "author" (with "level", step 1's answers)
+NOT_IN_STEP4 = {"author"}
 
 
 def source(name):
@@ -38,6 +41,13 @@ def undocumented(keys, *texts):
     return sorted(k for k in keys if not all(documented(k, t) for t in texts))
 
 
+def step4_keys(skill_md):
+    """The keys step 4 ("**Cuts.**") of SKILL.md lists: the backticked names between "manual decisions:" and "(keys and
+    format"; None when that sentence isn't found."""
+    m = re.search(r'^4\. \*\*Cuts\.\*\*.*?manual decisions:(.*?)\(keys and format', skill_md, re.M | re.S)
+    return re.findall(r'`(\w+)`', m.group(1)) if m else None
+
+
 class EditKeys(unittest.TestCase):
     def setUp(self):
         self.skill = ""
@@ -56,11 +66,22 @@ class EditKeys(unittest.TestCase):
         self.assertEqual(undocumented(cuts.EDIT_KEYS + PAUSES_KEYS, cuts.__doc__, self.skill), [],
                          "edit.json key missing from the cuts.py docstring or the edit-video skill (SKILL.md, long-form.md)")
 
+    def test_step4_lists_exactly_the_edit_keys(self):
+        with open(SKILL[0], encoding="utf-8") as f: listed = step4_keys(f.read())
+        self.assertIsNotNone(listed, "step 4's key list not found in SKILL.md: update step4_keys()")
+        self.assertEqual(sorted(set(listed) - set(cuts.EDIT_KEYS)), [],
+                         "step 4 of the edit-video skill names a key cuts.EDIT_KEYS lacks: remove it from the list")
+        self.assertEqual(sorted(set(cuts.EDIT_KEYS) - set(listed) - NOT_IN_STEP4), [],
+                         "key in cuts.EDIT_KEYS missing from step 4's list in the edit-video skill: add it there")
+
     def test_the_checks_catch_a_new_key(self):
         self.assertEqual(read_keys('x = spec.get("tempo", 1)\nif "beat" in spec: y = edit["swing"]\n'
                                    "if 'bar' not in edit: spec.setdefault('meter', 4)"),
                          {"tempo", "beat", "swing", "bar", "meter"})
         self.assertEqual(undocumented(["cut", "tempo"], '"cut": [[a, b]]', "`cut` and tempo"), ["tempo"])
+        self.assertEqual(step4_keys("4. **Cuts.** Put them in edit.json, the single source of manual decisions: "
+                                    "`replace` (caption fixes), `cut`, and the engine's `style` (keys and format)."),
+                         ["replace", "cut", "style"])
 
 
 if __name__ == "__main__":
