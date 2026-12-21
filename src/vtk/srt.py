@@ -6,7 +6,8 @@ a short included, run this on request.
 
     python3 src/vtk/srt.py --name <name> [--plan P] [--preset P]
 
-In code: cues(plan, fps, lang_preset) -> [Cue]; problems(cues, joins) -> [str]; text(cues) -> the file's text;
+In code: cues(plan, fps, lang_preset) -> [Cue]; problems(cues, joins) -> [str]; check(plan, fps, lang_preset) -> (the
+cues, their problems), what cuts.py reports in edit-plan.md; text(cues) -> the file's text;
 write(v, plan, P) -> its path, raising SrtError (nothing written) when a cue breaks a rule below.
 
 Craft rules (a caption file's; checked by problems(), and a cue that breaks one is refused, never written):
@@ -163,6 +164,13 @@ def problems(cs, joins):
     return out
 
 
+def check(plan, fps, lang_preset=None):
+    """(cues(plan, ...), problems() of them at plan's joins). Raises timeline.TimelineError on a plan it can't time."""
+    tl = timeline.Timeline(plan, fps)
+    cs = cues(plan, fps, lang_preset)
+    return cs, problems(cs, [round(tl.start(i) * 1000) for i in range(1, len(plan))])
+
+
 def text(cs):
     """The cues as a SubRip file."""
     return "".join(f"{k}\n{stamp(c.start)} --> {stamp(c.end)}\n" + "\n".join(c.lines) + "\n\n"
@@ -183,14 +191,11 @@ def write(v, plan=None, P=None):
         code, _ = v.lang()
     except ValueError as e:
         raise SrtError(f"srt: the spoken language ({e}): set \"lang\" in edit.json")
-    fps = preset.fps(P)
     try:
-        cs = cues(plan, fps, lng.load(code))
-        tl = timeline.Timeline(plan, fps)
+        cs, bad = check(plan, preset.fps(P), lng.load(code))
     except timeline.TimelineError as e:
         raise SrtError(f"srt: {e}")
     dest = path(v, code)
-    bad = problems(cs, [round(tl.start(i) * 1000) for i in range(1, len(plan))])
     if bad:
         if os.path.exists(dest): os.replace(dest, dest + ".stale")
         raise SrtError(f"srt: {os.path.basename(dest)} not written, {len(bad)} cue(s) break a caption-file rule:\n  "

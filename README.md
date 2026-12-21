@@ -133,8 +133,8 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # rend
 python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
 #    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    a long video: no captions on the picture unless edit.json "burn_captions": true (then one discreet line); its
-#    final render (level 2 up) writes videos/<name>/captions.<lang>.srt first, and stops on a cue that breaks a
-#    caption-file rule
+#    final render (level 2 up) writes videos/<name>/captions.<lang>.srt first; a cue that breaks a caption-file rule
+#    skips it (cuts.py lists that cue in edit-plan.md's "Subtitles refused") and the render goes on
 python3 src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short's, on request)
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run

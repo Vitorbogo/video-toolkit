@@ -68,7 +68,8 @@ line break follows the spoken language (lang.break_cost): main() resolves it as 
 Burned in or not: captions.burned (edit.json "burn_captions"; by default a short's are and a long video's are not);
 the preset's subtitles "style" draws them ("line" on the horizontal presets). The final render of a long video
 (kind "long") also writes videos/<name>/captions.<lang>.srt (src/vtk/srt.py), before any clip, when its edit level
-has captions: a cue that breaks a caption-file rule stops it there.
+has captions. A cue that breaks a caption-file rule skips it (an older one is renamed .stale) and prints why; the
+render goes on: cuts.py listed the cue in edit-plan.md, and publish.py refuses a long video without its .srt.
 
 Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
 level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
@@ -571,7 +572,7 @@ def main(argv=None):
         raise SystemExit(f"render: {e}")
     if final and preset.kind(P) == "long" and levels.runs("captions", level):
         try: print("subtitles:", srt.write(v, plan, P))
-        except srt.SrtError as e: raise SystemExit(str(e))
+        except srt.SrtError as e: print(f"{e}\nrender: going on without it (publish.py refuses the video until it is fixed)")
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),

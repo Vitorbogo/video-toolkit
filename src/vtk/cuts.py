@@ -117,6 +117,9 @@ OPENING_WORDS s of captions, for every video. Shorts-only craft rules (the prese
   docs/research/2026-12-06-short-video-performance.md: a short past ~60 s loses viewers in the middle and its
   "% viewed" falls with the bigger denominator). Only a warning, since what to cut is the author's call; edit.json's
   "max_duration" replaces the target, and is a long video's only one.
+A long video from the captions' level (src/vtk/levels.py) gets its captions as an .srt, whose cues have craft rules
+(src/vtk/srt.py): edit-plan.md's "Subtitles refused" lists every cue that breaks one (srt.check), with the fix, so it
+is fixed at Review 1 and not met at the final render (which then writes no .srt).
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -143,6 +146,7 @@ from vtk import lang as lng
 from vtk import levels
 from vtk import pauses
 from vtk import preset
+from vtk import srt
 from vtk import tails
 from vtk import timeline
 from vtk.timeline import snap
@@ -451,13 +455,22 @@ def opening(plan, fps):
     return first, " ".join(texts)
 
 
+def srt_problems(plan, P, lang, level):
+    """A long video's caption-file problems (srt.check) when its level has captions, else []: edit-plan.md lists
+    them, so the .srt the final render would refuse is fixed at Review 1."""
+    if preset.kind(P) != "long" or not levels.runs("captions", level):
+        return []
+    return srt.check(plan, preset.fps(P), lng.load(lang))[1]
+
+
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
-           max_duration=None, kind="short"):
+           max_duration=None, kind="short", subtitles=()):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
     max_duration = edit.json's "max_duration" (None: DEFAULT_MAX_DURATION for a short, no target for a long video).
-    kind = the preset's (preset.kind): the opening warning and the default target are a "short"'s only."""
+    kind = the preset's (preset.kind): the opening warning and the default target are a "short"'s only.
+    subtitles = srt_problems(): the cues the .srt would be refused for."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -482,6 +495,11 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     if wpm > 190: av.append(f"pace of {wpm:.0f} words per minute: above 190 feels rushed")
     if (total - dur) / total > 0.45: av.append(f"{(total - dur) / total * 100:.0f}% removed: above 45% is usually a wrong cut")
     if av: o += ["## Warnings\n"] + [f"- {a}" for a in av] + [""]
+    if subtitles:
+        o.append("## Subtitles refused (the final render writes no captions.<lang>.srt while these stand: fix them in "
+                 "edit.json, a \"keep\" that lengthens a piece, a \"cut\" of the words or a \"replace\" that shortens "
+                 "them, and run again with --force)\n")
+        o += [f"- {x}" for x in subtitles] + [""]
     zoomed = [(i, c) for i, c in enumerate(plan) if c.get("z", 1) > 1]
     if zoomed:
         o.append("## Camera zoom (optional: to remove it, \"zoom\": [[t, 1]] in edit.json, which survives --force)\n")
@@ -560,7 +578,7 @@ def main():
         sys.exit(f"ERROR: \"max_duration\" in edit.json must be a number of seconds above 0, not {max_duration!r}")
     try: hook.check(edit.get("hook"), math.inf)  # its text, style and keys before the slow part; "until" below
     except hook.HookError as e: sys.exit(f"ERROR: {e}")
-    try: levels.of(edit)
+    try: level = levels.of(edit)
     except levels.LevelError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
@@ -587,14 +605,16 @@ def main():
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
+    subtitles = srt_problems(plan, P, lang, level)
     md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
-                max_duration=max_duration, kind=preset.kind(P))
+                max_duration=max_duration, kind=preset.kind(P), subtitles=subtitles)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")
           + (f", with {os.path.relpath(ep, ROOT)}" if edit else ", without edit.json") + ".")
     print("Review cuts and captions with the author before rendering; then write meta.json (publish-video skill).")
     for w in warnings: print("  warning:", w)
+    if subtitles: print(f"  subtitles refused ({len(subtitles)} cue(s)): see \"Subtitles refused\" in edit-plan.md")
 
 
 if __name__ == "__main__":

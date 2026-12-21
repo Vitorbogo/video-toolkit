@@ -737,12 +737,17 @@ class NameCaptions(unittest.TestCase):
         self.main(["--name", "clip", "--video", "rec.mov"])
         self.assertFalse(any(f.endswith(".srt") for f in os.listdir(self.dir)))
 
-    def test_a_broken_cue_stops_the_render_before_any_clip(self):
-        self.long([{"s": 0, "e": 2, "ev": [[0.1, 1.9, "x" * 50]], "wt": [[0.1]]}])
-        with self.assertRaises(SystemExit) as e, mock.patch.object(render, "render_plan") as rp:
-            render.main(["--name", "clip", "--video", "rec.mov"])
-        self.assertIn("captions.pt.srt not written", str(e.exception.code))
-        rp.assert_not_called()
+    def test_a_broken_cue_skips_the_srt_and_the_render_goes_on(self):
+        # cuts.py already listed it in edit-plan.md; publish.py refuses a long video without its .srt
+        self.long()
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        srt_path = os.path.join(self.dir, "captions.pt.srt")
+        dump([{"s": 0, "e": 2, "ev": [[0.1, 1.9, "x" * 50]], "wt": [[0.1]]}], os.path.join(self.dir, "plan.json"))
+        r = self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertIsNotNone(r)  # rendered
+        self.assertIn("captions.pt.srt not written", self.log)
+        self.assertFalse(os.path.exists(srt_path))
+        self.assertTrue(os.path.exists(srt_path + ".stale"))
 
 
 def rgb(rec, size, t=0.3):

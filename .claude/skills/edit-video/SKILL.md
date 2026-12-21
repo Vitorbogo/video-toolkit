@@ -48,7 +48,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      `rejected`: at Review 1 propose one from the author's own first sentence (a few of its words, in the spoken
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
-   - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
+   - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes, a long video's "Subtitles refused") and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
    - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/<author>/brand.md` ("Cuts")
      wants them: in the same review, propose a few pauses to hold, each with its sentence and why: after a question
      put to the audience, after a strong statement, before a reveal. Judge from the transcript and from frames of
@@ -204,9 +204,10 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   device decides: a phone (from the recording's metadata) gets the near-neutral chain at its own level, from that
   same one-phone A/B; on a phone with a better mic, listen and say so to the author.
 - **A long video's captions are an `.srt`** (`src/vtk/srt.py`, craft rules): at most 2 lines of 42 characters, each
-  cue 1-7 s on screen, none across a join unless a piece is too short to hold 1 s of its words. The final render
-  refuses a cue that breaks one before rendering anything, naming it: fix the piece or the words in `edit.json`
-  (a `keep` that lengthens a tiny piece, a `replace` for a word over 42 characters), never the `.srt` by hand.
+  cue 1-7 s on screen, none across a join unless a piece is too short to hold 1 s of its words. A cue that breaks
+  one is listed under "Subtitles refused" in `edit-plan.md` (from level 2): fix it at Review 1 in `edit.json` (a
+  `keep` that lengthens a tiny piece, a `replace` for a word over 42 characters), never the `.srt` by hand. Left
+  unfixed, the final render writes no `.srt` (it says why) and `publish.py` refuses the video.
   `publish.py` lists it in `publish.md` and refuses a long video without one (from level 2), or with one older
   than `plan.json`.
   Burned in (`"burn_captions": true`), the horizontal presets draw one discreet line (`"style": "line"`) left of
