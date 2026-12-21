@@ -28,8 +28,9 @@ Linux x86_64 and ARM64. Illustrations also need Node 22+ (HyperFrames runs throu
 The Python packages live in a project environment, `.venv/` (outside git):
 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. The commands below run it through `bin/py`,
 which finds that environment from any checkout (the checkout's own `.venv/` first, else the main checkout's, so a git
-worktree without one uses the main's) and never falls back to the system `python3`; `bin/test` runs the tests with it
-(extra arguments go to `unittest`: `-k`, `-v`, `tests.<module>`).
+worktree without one uses the main's) and never falls back to the system `python3`; `bin/test` runs the tests with it,
+their modules in parallel on half the cores (`-j N` sets how many at once, `-j 1` runs one process; `-k`, `-v` and
+the other `unittest` options go to every module, `tests.<module>` runs just those: its header says which combine).
 Optional: run the `branding` skill to set your colors, fonts and illustration styles (without it, the default
 brand in `presets/illustration/brand.json` applies).
 
