@@ -2,7 +2,11 @@ import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from unittest import mock
-from vtk import brand, illustration, video
+from vtk import brand, illustration, preset, video
+
+VERTICAL = os.path.join(illustration.ROOT, "presets", "tiktok-vertical.json")
+HORIZONTAL = os.path.join(illustration.ROOT, "presets", "youtube-horizontal.json")
+PANEL = illustration.panel_of(preset.load(VERTICAL))
 
 
 def read(p):
@@ -31,7 +35,7 @@ class Init(unittest.TestCase):
 
     def scaffold(self, **kw):
         a = dict(project=self.project(), style="cards", variant="default", duration=12.5,
-                 brand=self.brand, ground="#141B2D")
+                 brand=self.brand, ground="#141B2D", panel=PANEL)
         a.update(kw)
         illustration.scaffold(**a)
 
@@ -54,7 +58,8 @@ class Init(unittest.TestCase):
         with open(os.path.join(sd, "style.md"), "w") as f:
             f.write("## Variants\n- `default`: x\n")
         with open(os.path.join(sd, "example.html"), "w") as f:
-            f.write('<div id="root" data-variant="default" data-start="0" data-duration="19.2">'
+            f.write('<div id="root" data-variant="default" data-start="0" data-duration="19.2" '
+                    'data-width="{{panel-w}}" data-height="{{panel-h}}">'
                     '<div class="clip" data-start="0" data-duration="19.2"></div>'
                     '<div class="clip" data-start="2" data-duration="3"></div>'
                     '<div class="clip" data-duration="19.2" data-start="4"></div></div>')
@@ -67,6 +72,57 @@ class Init(unittest.TestCase):
         self.assertEqual(html.count('data-duration="3"'), 1)
         # a clip that starts later is not full-length, even with the root's duration: it keeps its own
         self.assertIn('data-duration="19.2" data-start="4"', html)
+
+    def test_scaffold_sized_from_the_panel(self):
+        """16:9: the root, the viewport and HyperFrames init take the panel's size; brand.css carries the panel, the
+        camera's reserved area and the content box clear of it."""
+        panel = illustration.panel_of(preset.load(HORIZONTAL))
+        self.scaffold(panel=panel)
+        html = read(os.path.join(self.project(), "index.html"))
+        self.assertRegex(html, r'id="root"[^>]*data-width="1920"')
+        self.assertRegex(html, r'id="root"[^>]*data-height="1080"')
+        self.assertIn('content="width=1920, height=1080"', html)
+        self.assertNotIn("{{panel", html)
+        css = read(os.path.join(self.project(), "assets", "brand.css"))
+        for var in ("--panel-w: 1920px", "--panel-h: 1080px", "--reserve-x: 1392px", "--reserve-y: 762px",
+                    "--reserve-w: 480px", "--reserve-h: 270px", "--content-x: 0px", "--content-y: 0px",
+                    "--content-w: 1392px", "--content-h: 1080px"):
+            self.assertIn(var, css)
+        self.assertEqual(self.calls[-1][-2:], ["--resolution", "landscape"])
+
+    def test_vertical_panel_is_unchanged(self):
+        """The vertical slide panel: 882x850, no reserved area, the content box the whole panel, HyperFrames square."""
+        self.assertEqual((PANEL.w, PANEL.h, PANEL.reserve, PANEL.content), (882, 850, None, (0, 0, 882, 850)))
+        self.scaffold()
+        html = read(os.path.join(self.project(), "index.html"))
+        self.assertRegex(html, r'id="root"[^>]*data-width="882" data-height="850"')
+        self.assertIn('content="width=882, height=850"', html)
+        css = read(os.path.join(self.project(), "assets", "brand.css"))
+        for var in ("--panel-w: 882px", "--panel-h: 850px", "--content-w: 882px", "--content-h: 850px",
+                    "--reserve-w: 0px", "--reserve-h: 0px"):
+            self.assertIn(var, css)
+
+    def test_example_without_the_panel_size_refused(self):
+        with self.assertRaises(SystemExit) as c:
+            illustration._rewrite('<div id="root" data-duration="5" data-width="882" data-height="850"></div>',
+                                  "default", 5, PANEL)
+        self.assertIn("{{panel-w}}", str(c.exception))
+
+    def test_init_sizes_from_the_video_preset(self):
+        os.makedirs(os.path.join(self.tmp.name, "wide"))
+        with open(os.path.join(self.tmp.name, "wide", "preset.json"), "w") as f:
+            json.dump({"base": "presets/youtube-horizontal.json"}, f)
+        p = self.init("wide")
+        self.assertRegex(read(os.path.join(p, "index.html")), r'id="root"[^>]*data-width="1920"')
+
+    def test_init_camera_only_refused(self):
+        os.makedirs(os.path.join(self.tmp.name, "cam"))
+        with open(os.path.join(self.tmp.name, "cam", "preset.json"), "w") as f:
+            json.dump({"base": "presets/camera-horizontal.json"}, f)
+        with self.assertRaises(SystemExit) as c:
+            self.init("cam")
+        self.assertIn("camera only", str(c.exception))
+        self.assertEqual(self.calls, [])
 
     def test_unknown_variant(self):
         with self.assertRaises(SystemExit) as c:
@@ -214,7 +270,7 @@ class Init(unittest.TestCase):
     def test_previews_calls(self):
         out = os.path.join(self.tmp.name, "pv")
         with contextlib.redirect_stderr(io.StringIO()):
-            paths = illustration.previews(out, self.brand, "#141B2D")
+            paths = illustration.previews(out, self.brand, "#141B2D", PANEL)
         names = sorted(os.listdir(out))
         self.assertEqual(names, ["cards-default", "flat-icons-outline", "flat-icons-tile", "kinetic-stack",
                                  "kinetic-word", "whiteboard-black", "whiteboard-white"])
@@ -229,7 +285,7 @@ class Init(unittest.TestCase):
     def test_previews_progress_on_stderr(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            illustration.previews(os.path.join(self.tmp.name, "pv"), self.brand, "#141B2D")
+            illustration.previews(os.path.join(self.tmp.name, "pv"), self.brand, "#141B2D", PANEL)
         heads = re.findall(r"(?m)^== (\S+)$", err.getvalue())
         self.assertEqual(heads[:2], ["cards-default", "flat-icons-outline"])
         self.assertEqual(len(heads), 7)
@@ -243,7 +299,7 @@ class Init(unittest.TestCase):
             illustration.run_hf = hf
             with self.subTest(kind=kind), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as c:
-                    illustration.previews(os.path.join(self.tmp.name, kind), self.brand, "#141B2D")
+                    illustration.previews(os.path.join(self.tmp.name, kind), self.brand, "#141B2D", PANEL)
                 self.assertIn("cards-default", str(c.exception))
                 self.assertIn(kind, str(c.exception))
                 # fail-fast: nothing after the failing project
@@ -252,7 +308,7 @@ class Init(unittest.TestCase):
     def test_previews_default_out_under_root(self):
         got = []
         orig_pv, orig_load = illustration.previews, brand.load
-        illustration.previews = lambda out, b, ground: got.append(out) or []
+        illustration.previews = lambda out, b, ground, panel: got.append(out) or []
         brand.load = lambda *a: self.brand
         self.addCleanup(lambda: (setattr(illustration, "previews", orig_pv), setattr(brand, "load", orig_load)))
         cwd = os.getcwd()
@@ -296,7 +352,7 @@ class Board(unittest.TestCase):
         self.assertEqual(illustration.available_variants("whiteboard", b), ["white", "black"])
         self.assertEqual(illustration.available_variants("cards", b), ["default"])
         with tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as c:
-            illustration.scaffold(os.path.join(d, "illustration"), "whiteboard", "brand", 10, b, "#141B2D")
+            illustration.scaffold(os.path.join(d, "illustration"), "whiteboard", "brand", 10, b, "#141B2D", PANEL)
         self.assertIn("white, black", str(c.exception))
         b = brand.merge(b, {"styles": {"whiteboard": {"board": "#FDF6E3"}}})
         self.assertEqual(illustration.available_variants("whiteboard", b), ["white", "black", "brand"])
@@ -318,12 +374,49 @@ class Board(unittest.TestCase):
         self.addCleanup(lambda: setattr(illustration, "run_hf", orig))
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
             p = os.path.join(d, "illustration")
-            illustration.scaffold(p, "whiteboard", "black", 10, brand.load(None), "#141B2D")
+            illustration.scaffold(p, "whiteboard", "black", 10, brand.load(None), "#141B2D", PANEL)
             css = read(os.path.join(p, "assets", "brand.css"))
             html = read(os.path.join(p, "index.html"))
         self.assertIn("--board: #161616", css)
         self.assertIn("--board-ink: #F5F5F5", css)
         self.assertIn('data-variant="black"', html)
+
+
+class Panel(unittest.TestCase):
+    def test_horizontal_reserves_the_camera(self):
+        P = preset.load(HORIZONTAL)
+        p = illustration.panel_of(P)
+        self.assertEqual((p.w, p.h), (1920, 1080))
+        self.assertEqual(p.reserve, (1392, 762, 480, 270))
+        self.assertEqual(p.content, (0, 0, 1392, 1080))
+
+    def test_content_box_clear_of_the_camera(self):
+        """The content box, on the canvas, never overlaps the camera box: wherever the picture-in-picture sits."""
+        for x, y in ((1392, 762), (48, 48), (48, 762), (1392, 48), (720, 405)):
+            with self.subTest(x=x, y=y):
+                P = preset.merge(preset.load(HORIZONTAL), {"layout": {"camera": {"x": x, "y": y}}})
+                p = illustration.panel_of(P)
+                sl = P["layout"]["slide"]
+                cx, cy, cw, ch = p.content
+                bx, by, bw, bh = preset.camera_box(P)
+                cx, cy = cx + sl["x"], cy + sl["y"]
+                self.assertTrue(cx + cw <= bx or bx + bw <= cx or cy + ch <= by or by + bh <= cy, p.content)
+                self.assertGreater(cw * ch, 0)
+
+    def test_largest_strip_wins(self):
+        # camera top-left: the strip right of it is the largest
+        P = preset.merge(preset.load(HORIZONTAL), {"layout": {"camera": {"x": 48, "y": 48}}})
+        self.assertEqual(illustration.panel_of(P).content, (528, 0, 1392, 1080))
+
+    def test_camera_only_has_no_panel(self):
+        with self.assertRaises(SystemExit) as c:
+            illustration.panel_of(preset.load(os.path.join(illustration.ROOT, "presets", "camera-vertical.json")))
+        self.assertIn("camera only", str(c.exception))
+
+    def test_hyperframes_resolution_is_the_closest_shape(self):
+        for (w, h), want in [((882, 850), "square"), ((1920, 1080), "landscape"), ((1080, 1920), "portrait"),
+                             ((1000, 1300), "square"), ((1400, 1000), "landscape")]:
+            self.assertEqual(illustration.Panel(w, h).hf_resolution(), want, (w, h))
 
 
 class Seam(unittest.TestCase):
@@ -350,6 +443,21 @@ class Seam(unittest.TestCase):
         f = self.frame((17, 25, 44), (17, 25, 44))
         f[500:, :] = 255  # captions under the panel
         self.assertEqual(illustration.seam(f, self.BOX), 0.0)
+
+    def test_panel_at_the_canvas_edge(self):
+        """A panel that touches the canvas edge has no frame around it there: only the sides with an outside count."""
+        f = self.frame((17, 25, 44), (17, 25, 44))
+        f[:, 400:] = (20, 25, 44)  # the panel's right side, against a differing outside
+        self.assertEqual(illustration.seam(f, {"x": 0, "y": 0, "w": 500, "h": 600}), 0.0)
+        self.assertAlmostEqual(illustration.seam(f, {"x": 0, "y": 0, "w": 300, "h": 600}), 0.0)
+        f[:, 300:] = (20, 25, 44)
+        self.assertAlmostEqual(illustration.seam(f, {"x": 0, "y": 0, "w": 300, "h": 600}), 3.0)
+
+    def test_reserved_area_free(self):
+        f = self.frame((17, 25, 44), (17, 25, 44))
+        self.assertEqual(illustration.panel_spread(f, {"x": 300, "y": 400, "w": 200, "h": 200}), 0.0)
+        f[450:470, 350:450] = 255  # text in the camera's corner
+        self.assertGreater(illustration.panel_spread(f, {"x": 300, "y": 400, "w": 200, "h": 200}), 1)
 
     def test_flat_panel_has_no_spread(self):
         self.assertEqual(illustration.panel_spread(self.frame(0, (17, 25, 44)), self.BOX), 0.0)
