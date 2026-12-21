@@ -14,7 +14,7 @@ Goal: the author reaches the end of the edit and only copies and pastes. No rese
   The cover doesn't exist yet at that point (`thumb.json` depends on the final video): write `"cover": {"variant": "A", "reason": "PROVISIONAL: ..."}`.
 - **After `thumb.py`**, look at the covers in `videos/<name>/covers/`, pick the `thumb.json` variant and rewrite `cover` (without "PROVISIONAL").
 - **Run `publish.py` after `postaudio.py` and `thumb.py`**, with the final mp4. Covers are read from `videos/<name>/covers/` (or `--covers`).
-- **A video at an edit level where `publish.md` is optional** (`levels.py --name <name>` says so): ask the author first; if they decline, write no `meta.json` and run nothing here.
+- **A video at an edit level where `publish.md` is optional** (`levels.py --name <name>` says so): the author answered whether they want it at edit-video's opening questions (not asked yet: ask before writing `meta.json`); if they declined, write no `meta.json` and run nothing here.
 - **A video whose edit level makes no cover** (`levels.py --name <name>` shows the cover as skipped): leave `"cover"` out of `meta.json` and run `publish.py` after `postaudio.py`. It says `publish: cover: skipped: ...`, checks no `thumb.json` or covers, and `publish.md` has no cover section (a `"cover"` left in `meta.json` is ignored with a warning: remove it).
 
 ```bash
