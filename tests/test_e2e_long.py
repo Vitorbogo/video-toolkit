@@ -18,7 +18,7 @@ Slow (about 30 s on an Apple M4): it runs only with VTK_E2E=1 (VTK_E2E_NO_SPEECH
 and the model are). Level 4 (an illustration through HyperFrames) also needs
 VTK_E2E_HYPERFRAMES=1 and Node (npx): about 30 s more.
 
-    VTK_E2E=1 .venv/bin/python -m unittest tests.test_e2e_long
+    VTK_E2E=1 bin/test tests.test_e2e_long
 """
 import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, wave
 from unittest import mock

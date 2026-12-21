@@ -1,6 +1,6 @@
 """One transition per join (src/vtk/transitions.py): the one check cuts.py (via jcut.py) and sfx.py check share.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_transitions
 """
 import os, sys, unittest
 

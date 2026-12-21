@@ -1,6 +1,6 @@
 """Optional zoom: only the camera zooms in, and only when asked (--zoom or "z" in plan.json).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_zoom
 """
 import os, sys, unittest
 

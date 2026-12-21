@@ -1,6 +1,6 @@
 """Hook .claude/hooks/guard.py: blocks the obvious and lets legitimate commands through.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_guard
 """
 import importlib.util, json, os, subprocess, sys, unittest
 

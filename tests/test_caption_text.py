@@ -1,6 +1,6 @@
 """caption_text: what a caption says (fix) and where a sentence breaks into captions (events).
 
-    python3 -m unittest tests.test_caption_text
+    bin/test tests.test_caption_text
 """
 import os, re, sys, unittest
 

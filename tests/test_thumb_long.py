@@ -1,7 +1,7 @@
 """thumb: the long video's cover (16:9 primary, 3 distinct variants, face from its 16:9 frame, YouTube's thumbnail
 limits) and the short's cover flow unchanged.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_thumb_long
 """
 import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock

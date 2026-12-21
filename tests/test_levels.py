@@ -1,7 +1,7 @@
 """Edit levels (src/vtk/levels.py): the table, the refusal of an invalid level, what each script skips per level and
 a real render at each level (lavfi recording), with plan.json untouched when the level goes up.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_levels
 """
 import contextlib, io, json, os, re, shutil, sys, tempfile, unittest
 from unittest import mock

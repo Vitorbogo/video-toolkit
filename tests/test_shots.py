@@ -1,6 +1,6 @@
 """shots.py: edit.json "shots" checked and placed on the final frames, snapped to the joins.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_shots
 """
 import os, sys, unittest
 

@@ -1,7 +1,7 @@
 """Retakes: a spoken cue to start over ("vamos de novo", "let me start over") and the take it throws away.
 The cues live in the language presets (presets/fillers-<lang>.json); src/vtk/engine.py decides how far back to cut.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_retakes
 """
 import json, os, sys, unittest
 

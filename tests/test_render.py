@@ -1,7 +1,7 @@
 """render.py: frame grid, resume by hash (and that clip_hash sees every input clip_cmd draws), captions, crops, blur
 and a real render (if ffmpeg is available).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_render
 """
 import array, ast, builtins, contextlib, functools, inspect, io, os, shutil, sys, tempfile, textwrap, unittest
 from unittest import mock

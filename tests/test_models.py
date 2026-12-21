@@ -1,7 +1,7 @@
 """src/vtk/models.py: where models/ is. A git worktree of the repo (an agent's, under .claude/worktrees/) has no
 models/ of its own (ignored by git, 644 MB) and uses the main checkout's.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_models
 """
 import os, sys, tempfile, unittest
 
