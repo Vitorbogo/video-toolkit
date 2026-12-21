@@ -11,9 +11,10 @@ written out ([160, 90, 480, 270]). It sees one given to a "camera_crop"/"slide_c
 keyword (dict(S, camera_crop=[...]), f(slide_crop=(...))), as the argument after the key (S.setdefault("camera_crop",
 [...])) or by a subscript assignment (S["camera_crop"] = [...]), and a name or attribute there (CAM, self.CAM) that
 the same file binds to one, plain or annotated (CAM: list = [...]), directly or through other names (C2 = CAM). In a
-string it sees the JSON text of a key, a colon and a list that starts with a number (either quote). It does not see a crop with a computed element
-([w // 2, ...]: arithmetic, a comprehension, a function's result), a constant bound in another module or by
-unpacking, a key built at run time, or JSON text whose key and list are split across string pieces.
+string it sees the JSON text of a key, a colon and a list that starts with a number (either quote). It does not see
+a crop with a computed element ([w // 2, ...]: arithmetic, a comprehension, a function's result), a constant bound
+in another module or by unpacking, a key built at run time, or JSON text whose key and list are split across string
+pieces.
 
     bin/test tests.test_fixture_crops
 """
