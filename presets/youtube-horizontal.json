@@ -1,0 +1,59 @@
+{
+  "base": "presets/tiktok-vertical.json",
+  "name": "youtube-horizontal",
+  "kind": "long",
+  "description": "Screen recording with the camera window -> 16:9 with the screen filling the canvas and the camera as a picture-in-picture in the bottom-right corner.",
+  "canvas": {
+    "_note": "fps follows the recording (30 or 60): src/vtk/layout.py writes the recording's rate into the video's preset.json, and render.py refuses a long video whose canvas fps differs from it. 1920x1080 also for a 4K recording, unless the author asks for 4K.",
+    "w": 1920,
+    "h": 1080
+  },
+  "source": {
+    "_note": "crop = width:height:x:y in the original recording; w/h = its resolution (render.py checks it). The sample here: a 1920x1080 screen recording with the camera window in its bottom-right corner. MEASURE per video. slide_crop is scaled to the whole canvas: keep it 16:9. camera_crop is scaled into the camera box (16:9). No screen to show (camera only): presets/camera-horizontal.json.",
+    "w": 1920,
+    "h": 1080,
+    "camera_crop": [
+      480,
+      270,
+      1392,
+      762
+    ],
+    "slide_crop": [
+      1920,
+      1080,
+      0,
+      0
+    ]
+  },
+  "layout": {
+    "_note": "camera = a picture-in-picture box (x, y, w, h) drawn over the screen; slide = the whole canvas.",
+    "camera": {
+      "x": 1392,
+      "y": 762,
+      "w": 480,
+      "h": 270
+    },
+    "slide": {
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080
+    }
+  },
+  "subtitles": {
+    "_note": "placeholder sized for a 1080 px tall canvas (the captions of long videos are tuned in their own ticket): one short line at the bottom, left of the camera box.",
+    "size": 44,
+    "outline": 4,
+    "margin_v": 60,
+    "max_chars_per_line": 34,
+    "max_chars_per_event": 68
+  },
+  "hook": {
+    "_note": "placeholder sized for a 1080 px tall canvas: the block near the top, over the screen.",
+    "top": 120,
+    "margin_x": 240,
+    "size": 64,
+    "size_min": 40,
+    "max_lines": 2
+  }
+}

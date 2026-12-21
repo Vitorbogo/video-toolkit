@@ -62,8 +62,8 @@ def off_captions(y0, y1, band):
 def strip(P, VP=None, captions=True, region=None, where="thumb.json"):
     """The face strip. region (the video's thumb.json "face_region", from `where`) wins, then P's "face_region";
     either is checked against the canvas, refused on the burned captions (captions True), and used as-is. Otherwise
-    the camera box of VP's layout (layout.camera: the canvas width, as render.py draws it, since preset.load refuses
-    an x or w; y to y + h), minus the caption strip when it overlaps (subtitles: margin_v, rounded as render.py
+    the camera box of VP's layout (preset.camera_box: x, y, w, h, as render.py draws it; x and w default to the canvas
+    width), minus the caption strip when it overlaps (subtitles: margin_v, rounded as render.py
     places it, and captions.strip_height). captions False: the video has none (clean.mp4), the whole camera box.
     VP None: the base preset."""
     VP = VP or preset.load(workspace.BASE_PRESET)
@@ -80,9 +80,9 @@ def strip(P, VP=None, captions=True, region=None, where="thumb.json"):
                              "writes clean.mp4, without them) or move the region off them"
                              % (where, R["y"], R["y"] + R["h"], c0, c1))
         return {**R, "canvas": canvas}
-    cam = VP["layout"]["camera"]
-    y0, y1 = off_captions(cam["y"], cam["y"] + cam["h"], (c0, c1) if sub else None)
-    return {"x": 0, "y": y0, "w": cv["w"], "h": y1 - y0, "canvas": canvas}
+    x, y, w, h = preset.camera_box(VP)
+    y0, y1 = off_captions(y, y + h, (c0, c1) if sub else None)
+    return {"x": x, "y": y0, "w": w, "h": y1 - y0, "canvas": canvas}
 
 
 def slide(VP=None, captions=True):
@@ -116,8 +116,9 @@ def for_cli(P, layout=None, v=None, video=None, thumb=None):
 
 def crop_vf(strip, lanczos=True):
     """ffmpeg filter: the strip out of a frame scaled to the canvas (a smaller preview, --scale 0.5, is upscaled
-    first: the strip is in canvas pixels). The frame must be the final video's shape (9:16): a landscape recording
-    would be stretched. lanczos: the sharper scaler, for the covers; face.py's analysis takes ffmpeg's default."""
-    W, H = strip.get("canvas", (1080, 1920))
+    first: the strip is in canvas pixels). The frame must be the final video's shape (strip["canvas"], which strip()
+    always sets): a frame of another shape would be stretched. lanczos: the sharper scaler, for the covers; face.py's
+    analysis takes ffmpeg's default."""
+    W, H = strip["canvas"]
     return "scale=%d:%d%s,crop=%d:%d:%d:%d" % (W, H, ":flags=lanczos" if lanczos else "",
                                                strip["w"], strip["h"], strip["x"], strip["y"])

@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from vtk import ff, preset, render, video
+from vtk import ff, layout, preset, render, video
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
 def read(path):
@@ -677,3 +677,77 @@ class Name(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             render.main(["--video", "rec.mov", "--plan", "p.json", "--out", "o"])
         self.assertIn("--preset or --name is required", err.getvalue())
+
+
+def rgb(rec, size, t=0.3):
+    """The RGB pixel at (x, y) of rec's frame at t: a function of (x, y)."""
+    b = ff.grab(rec, t, None, size)
+    return lambda x, y: tuple(b[(y * size[0] + x) * 3:(y * size[0] + x) * 3 + 3])
+
+
+RED = lambda px: px[0] > 180 and px[1] < 70 and px[2] < 70
+BLUE = lambda px: px[2] > 180 and px[0] < 70 and px[1] < 70
+
+
+@media.skip_without_ffmpeg
+class Horizontal(unittest.TestCase):
+    """A 16:9 recording (640x360: a blue screen with a red camera window in its bottom-right corner) rendered with
+    youtube-horizontal and camera-horizontal: a 1920x1080 video at the recording's frame rate, the camera inside its
+    picture-in-picture box over the screen."""
+    PLAN = [{"s": 0.2, "e": 0.8, "ev": [[0, 0.5, "Um dois"]]}]
+    CAM = [160, 90, 480, 270]  # the red window in the recording
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d)
+
+    def recording(self, fps):
+        return media.recording(os.path.join(self.d, f"wide{fps}.mov"), d=1,
+                               video=f"color=c=blue:s=640x360:r={fps}:d=1,"
+                                     "drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+
+    def render(self, P, rec, name):
+        out = os.path.join(self.d, name)
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = render.render_plan(self.PLAN, P, rec, out)
+        return r.final
+
+    def test_screen_and_camera_puts_the_camera_in_its_box_at_30_fps(self):
+        p = os.path.join(self.d, "yt.json")
+        dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
+              "source": {"w": 640, "h": 360, "camera_crop": self.CAM, "slide_crop": [320, 180, 0, 0]}}, p)
+        P = preset.load(p)
+        final = self.render(P, self.recording(30), "yt")
+        pr = ff.probe(final)
+        self.assertEqual((pr.w, pr.h, pr.fps), (1920, 1080, 30.0))
+        self.assertEqual(len(ff.frames(final)), 18)
+        x, y, w, h = preset.camera_box(P)
+        px = rgb(final, (1920, 1080))
+        for cx, cy in ((x + 4, y + 4), (x + w // 2, y + h // 2), (x + w - 5, y + 20)):  # inside the box: the camera
+            self.assertTrue(RED(px(cx, cy)), (cx, cy, px(cx, cy)))
+        for sx, sy in ((200, 200), (x - 6, y + 4), (x + 4, y - 6), (1900, 400)):  # around it: the screen
+            self.assertTrue(BLUE(px(sx, sy)), (sx, sy, px(sx, sy)))
+
+    def test_camera_only_from_layout_keeps_the_recordings_60_fps(self):
+        rec = self.recording(60)
+        with mock.patch.object(video, "VIDEOS", self.d), contextlib.redirect_stdout(io.StringIO()):
+            layout.main(["--name", "cam60", "--video", rec, "--format", "horizontal", "--camera-only"])
+        P = preset.load(os.path.join(self.d, "cam60", "preset.json"))
+        self.assertEqual((preset.kind(P), P["canvas"]["fps"]), ("long", 60))
+        final = self.render(P, rec, "cam60-out")
+        pr = ff.probe(final)
+        self.assertEqual((pr.w, pr.h, pr.fps), (1920, 1080, 60.0))
+        self.assertEqual(len(ff.frames(final)), 36)
+        self.assertTrue(BLUE(rgb(final, (1920, 1080))(200, 200)))  # the whole recording fills the canvas
+        self.assertTrue(RED(rgb(final, (1920, 1080))(1700, 900)))
+
+    def test_a_long_video_at_another_rate_than_the_recording_is_refused(self):
+        P = preset.merge(preset.load("presets/camera-horizontal.json"),
+                         {"canvas": {"fps": 30}, "source": {"w": 640, "h": 360, "camera_crop": [640, 360, 0, 0]}})
+        with self.assertRaises(render.RenderError) as e:
+            self.render(P, self.recording(60), "refused")
+        self.assertIn('"canvas": {"fps": 60}', str(e.exception))
