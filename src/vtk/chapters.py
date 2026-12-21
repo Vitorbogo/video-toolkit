@@ -5,10 +5,11 @@ proposes them from the transcript (topic shifts) and the author confirms them; "
 long video (preset kind "long") reads them: a short keeps its single review.
 
 Craft rules (YouTube's: with one broken it shows no chapters at all), checked in final time on the plan; refusal()
-refuses the whole list, as YouTube does:
+refuses the whole list, as YouTube does. The numbers are platform limits: presets/publish.json
+limits.youtube.chapters, read by rules():
   - the first chapter starts at 0:00: its "at" at or before the first piece's start;
-  - there are at least MIN_CHAPTERS (3);
-  - each lasts at least MIN_SECONDS (10 s) of final video.
+  - there are at least min_count (3);
+  - each lasts at least min_seconds (10 s) of final video.
 
 Obvious and doubtful cuts: a removal whose every reason is in OBVIOUS is accepted without review and listed collapsed
 (a silence the style cut, a filler from presets/fillers-<lang>.json, a stutter, a retake a spoken cue confirmed); any
@@ -26,17 +27,18 @@ again.
     final_time(tl, t)                  # recording time -> final time (removed footage: where the next piece starts)
     spans(chs, tl)                     # [Span(n, title, rec, final)]: what each chapter covers, both times
     refusal(chs, tl)                   # why the list breaks a craft rule above, or None
+    stamps(chs, tl)                    # ["0:00 Title", ...]: the YouTube description's chapter lines
     group(rows, chs)                   # cuts.removals() rows -> one list per chapter
     obvious(why, guessed), signature(rows, retakes)
-Pure: no ffmpeg, no files.
+Pure but for rules(), which reads presets/publish.json: no ffmpeg.
 """
-import hashlib, json
+import functools, hashlib, json, math, os
 from typing import NamedTuple, Optional
 
 from vtk.timeline import snap
 
-MIN_CHAPTERS = 3
-MIN_SECONDS = 10.0
+PUBLISH = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                       "presets", "publish.json")
 OBVIOUS = ("silence", "filler", "stutter", "retake")  # cuts.removals() reasons accepted without review
 KEYS = ("at", "title", "approved")
 
@@ -103,22 +105,47 @@ def spans(chs, tl):
             for n, (c, a, b) in enumerate(zip(chs, bounds, bounds[1:]))]
 
 
-def refusal(chs, tl):
-    """Why the chapters break the craft rules (module docstring), every broken one, for edit-plan.md, or None when
-    they keep them all."""
-    out = []
-    if len(chs) < MIN_CHAPTERS:
-        out.append(f"{len(chs)} chapter(s): YouTube needs at least {MIN_CHAPTERS}")
+@functools.lru_cache(maxsize=None)
+def _rules(path):
+    with open(path, encoding="utf-8") as f: return json.load(f)["limits"]["youtube"]["chapters"]
+
+
+def rules(path=PUBLISH):
+    """YouTube's chapter limits {"min_count", "min_seconds"}: presets/publish.json limits.youtube.chapters."""
+    return _rules(path)
+
+
+def refusal(chs, tl, limits=None):
+    """Why the chapters break the craft rules (module docstring), every broken one, for edit-plan.md and publish.md, or
+    None when they keep them all. limits: rules() when None."""
+    limits, out = limits or rules(), []
+    least, shortest = limits["min_count"], limits["min_seconds"]
+    if len(chs) < least:
+        out.append(f"{len(chs)} chapter(s): YouTube needs at least {least}")
     first = final_time(tl, chs[0].at) if chs else 0.0
     if first > 0:
         out.append(f"the first chapter (\"{chs[0].title}\") starts at {first:.1f} s of final video: YouTube needs it "
                    f"at 0:00 (its \"at\" at or before {tl.plan[0]['s']:.2f} s, where the first piece starts)")
     short = [f"chapter {s.n + 1} (\"{s.title}\") lasts {s.final[1] - s.final[0]:.1f} s" for s in spans(chs, tl)
-             if s.final[1] - s.final[0] < MIN_SECONDS - 1e-6]
+             if s.final[1] - s.final[0] < shortest - 1e-6]
     if short:
-        out.append("; ".join(short) + f": YouTube needs at least {MIN_SECONDS:g} s each (merge it into a neighbour or "
+        out.append("; ".join(short) + f": YouTube needs at least {shortest:g} s each (merge it into a neighbour or "
                    "move its start)")
     return "; ".join(out) or None
+
+
+def clock(t):
+    """Final time t as a YouTube timestamp: m:ss, h:mm:ss from an hour, whole seconds rounded down (a chapter at
+    95.6 s is 1:35: never past its start, and two starts rounded down stay min_seconds apart when refusal() passed)."""
+    t = math.floor(t + 1e-6)
+    h, m, s = t // 3600, t // 60 % 60, t % 60
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def stamps(chs, tl):
+    """The chapters as YouTube description lines, "0:00 Title", at each one's final start (spans()). Only for chapters
+    refusal() passed: YouTube would show none of a refused list."""
+    return [f"{clock(s.final[0])} {s.title}" for s in spans(chs, tl)]
 
 
 def group(rows, chs):
