@@ -337,15 +337,16 @@ class Haar(unittest.TestCase):
         thumb.no_detector.cache_clear(); self.addCleanup(thumb.no_detector.cache_clear)
 
     @contextlib.contextmanager
-    def no_cascade_file(self, version="5.0.0.93", empty=None):
-        """A cv2 whose cv2/data has no cascade file, as the opencv-contrib-python 5.0.0.93 wheel; with `empty`, the
-        file is there but CascadeClassifier loads it empty() or not."""
+    def no_cascade_file(self, version="5.0.0", empty=None):
+        """A cv2 whose cv2/data has no cascade file, as the opencv-contrib-python 5.0.0.93 wheel (its __version__ is
+        "5.0.0"); with `empty`, the file is there but CascadeClassifier loads it empty() or not."""
         import types
         self.made = []
         def classifier(p):
             self.made.append(p); return types.SimpleNamespace(empty=lambda: empty)
         with tempfile.TemporaryDirectory() as d:
-            if empty is not None: open(os.path.join(d, "haarcascade_frontalface_default.xml"), "w").close()
+            self.cascade_path = os.path.join(d, "haarcascade_frontalface_default.xml")
+            if empty is not None: open(self.cascade_path, "w").close()
             cv2 = types.SimpleNamespace(__version__=version, data=types.SimpleNamespace(haarcascades=d + os.sep),
                                         CascadeClassifier=classifier)
             with mock.patch.dict(sys.modules, {"cv2": cv2}):
@@ -366,10 +367,10 @@ class Haar(unittest.TestCase):
         self.check_installed_detector()
 
     def test_the_detector_check_fails_on_opencv_5_0_0_93(self):
-        with self.no_cascade_file("5.0.0.93"), self.assertRaises(self.failureException) as c:
+        with self.no_cascade_file(), self.assertRaises(self.failureException) as c:
             self.check_installed_detector()
-        self.assertIn("OpenCV 5.0.0.93", str(c.exception))
-        self.assertIn("pip install -r requirements.txt", str(c.exception))
+        self.assertEqual(str(c.exception), "no face detector: OpenCV 5.0.0 has no Haar cascade file (%s); install the "
+                         "pinned OpenCV: pip install -r requirements.txt, in the project's .venv" % self.cascade_path)
 
     def test_the_detector_check_skips_without_cv2(self):
         with mock.patch.dict(sys.modules, {"cv2": None}), self.assertRaises(unittest.SkipTest):
