@@ -17,7 +17,7 @@ danger for error or anger.
 
 ## Structure
 
-- `#stage`: one clip over the content box (`--content-*`: the whole panel on the vertical, the strip clear of the
+- `#content`: one clip over the content box (`--content-*`: the whole panel on the vertical, the strip clear of the
   camera on 16:9). Everything is inside it: the sheet centred (20 px above the middle), the character in its
   top-right corner, the result line at its bottom.
 - Cards: `surface` background, `line` 2 px border, 22 px corners (`#sheet`, `.bar`, `.fx`, `table`).
