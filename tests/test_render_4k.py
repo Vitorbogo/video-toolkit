@@ -89,11 +89,11 @@ class Render4K(unittest.TestCase):
               "source": {"w": 3840, "h": 2160, "camera_crop": cls.CAM, "slide_crop": [1920, 1080, 0, 0]}},
              os.path.join(v, "preset.json"))
         dump(cls.PLAN, os.path.join(v, "plan.json"))
-        dump({"resolution": "4k"}, os.path.join(v, "edit.json"))
+        dump({"resolution": "4k", "burn_captions": True}, os.path.join(v, "edit.json"))
         cls.P = preset.load(os.path.join(v, "preset.json"))
         with mock.patch.object(video, "VIDEOS", cls.d), contextlib.redirect_stdout(io.StringIO()):
             cls.final = render.main(["--name", "clip", "--video", rec]).final
-            cls.hd = render.render_plan(cls.PLAN, cls.P, rec, os.path.join(cls.d, "hd")).final
+            cls.hd = render.render_plan(cls.PLAN, cls.P, rec, os.path.join(cls.d, "hd"), burn=True).final
         cls.clean = os.path.join(v, "clean.mp4")
 
     @classmethod
