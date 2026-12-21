@@ -148,12 +148,24 @@ class VideoRegion(unittest.TestCase):
         self.assertIn("layout.camera", out.getvalue())
 
 
-class NarrowCamera(unittest.TestCase):
-    def test_a_layout_with_a_camera_narrower_than_the_canvas_is_refused(self):
+class PictureInPicture(unittest.TestCase):
+    """A camera box narrower than the canvas (youtube-horizontal's picture-in-picture): the strip is that box."""
+    YT = preset.load("presets/youtube-horizontal.json")
+
+    def test_the_strip_is_the_camera_box(self):
+        self.assertEqual(facestrip.strip(THUMB, self.YT, captions=False),
+                         {"x": 1392, "y": 762, "w": 480, "h": 270, "canvas": [1920, 1080]})
+
+    def test_burned_captions_level_with_it_keep_the_box_above_them(self):
+        R = facestrip.strip(THUMB, self.YT)
+        c0, _ = facestrip.caption_band(self.YT["subtitles"], 1080)
+        self.assertEqual((R["x"], R["y"], R["w"], R["y"] + R["h"]), (1392, 762, 480, c0))
+
+    def test_a_box_outside_the_canvas_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "preset.json")
             with open(p, "w", encoding="utf-8") as f:
-                json.dump({"base": "presets/tiktok-vertical.json", "layout": {"camera": {"x": 0, "w": 540}}}, f)
+                json.dump({"base": "presets/youtube-horizontal.json", "layout": {"camera": {"x": 1600}}}, f)
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
                 facestrip.for_cli(THUMB, p)
-            self.assertIn("layout.camera.x", str(e.exception.code))
+            self.assertIn("layout.camera", str(e.exception.code))

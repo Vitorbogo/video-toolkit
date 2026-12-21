@@ -8,13 +8,22 @@ A per-video preset (videos/<name>/preset.json) keeps only what changes, for exam
 The rest comes from the base preset. Dicts are merged key by key; lists and plain values are replaced whole.
 "base" is relative to the repository root (or absolute). Old presets, with everything copied, still work.
 
-Two layouts. Screen + camera (presets/tiktok-vertical.json): the camera window on top, the slide (screen) panel in
-the middle. Camera only (presets/camera-vertical.json): "layout": {"slide": null}, no slide panel, and the camera
-fills its box (the whole canvas); source.slide_crop is then not read. has_slide(P) tells them apart. The starting
-preset of a video, picked from the recording's format: src/vtk/layout.py.
-Craft rule (a limit of render.py): the camera spans the whole canvas width, so layout.camera has only y and h. load()
-refuses a preset with layout.camera.x or w: render.py would ignore them, and the face strip (facestrip.py) would then
-hold whatever sits beside a narrower camera.
+Four base presets, two canvases (vertical 9:16, horizontal 16:9) by two layouts:
+  - screen + camera: presets/tiktok-vertical.json (the camera window on top, the slide (screen) panel in the
+    middle) and presets/youtube-horizontal.json (the screen fills the canvas, the camera a picture-in-picture in
+    the bottom-right corner);
+  - camera only: presets/camera-vertical.json and presets/camera-horizontal.json, "layout": {"slide": null}, no
+    slide panel, the camera fills its box (the whole canvas); source.slide_crop is then not read.
+has_slide(P) tells the layouts apart. The starting preset of a video, picked from the recording's orientation and
+duration: src/vtk/layout.py.
+
+"kind": "short" (a Short/TikTok: the vertical presets) or "long" (a horizontal YouTube video); kind(P) reads it,
+"short" when absent (an old preset copied whole). Tools that apply a Shorts-only rule ask kind(P).
+
+layout.camera is the camera's box on the canvas: x, y, w, h. x and w are optional, 0 and the canvas width when
+absent (the vertical presets: the camera spans the canvas width); camera_box(P) reads it. render.py scales the camera
+crop into that box, and facestrip.py reads the face there. load() refuses a box that is not inside the canvas (whole
+numbers, w and h > 0): render.py would cut it at the edge and the face strip would read pixels that are not there.
 """
 import json, os
 
@@ -45,17 +54,38 @@ def has_slide(P):
     return P.get("layout", {}).get("slide") is not None
 
 
-CAMERA_WIDTH_KEYS = ("x", "w")  # render.py draws the camera from x 0 across the canvas width: never read
+KINDS = ("short", "long")
+
+
+def kind(P):
+    """The preset's video kind: "short" (vertical, a Short) or "long" (horizontal); "short" when it has none."""
+    return P.get("kind", "short")
+
+
+def camera_box(P):
+    """(x, y, w, h) of the camera on the canvas: layout.camera, x 0 and the canvas width when it leaves them out."""
+    cam = P["layout"]["camera"]
+    return cam.get("x", 0), cam["y"], cam.get("w", P["canvas"]["w"]), cam["h"]
 
 
 def check(P, path):
-    """SystemExit when the merged preset P (from path) sets what render.py can't draw: layout.camera.x or w."""
-    cam = (P.get("layout") or {}).get("camera") or {}
-    keys = [k for k in CAMERA_WIDTH_KEYS if k in cam]
-    if keys:
-        raise SystemExit("preset %s: %s: render.py draws the camera across the whole canvas width (layout.camera has "
-                         "only y and h), so a camera narrower than the canvas is not supported: remove %s"
-                         % (path, ", ".join("layout.camera.%s" % k for k in keys), " and ".join(keys)))
+    """SystemExit when the merged preset P (from path) sets what render.py can't draw: a "kind" other than short or
+    long, or a layout.camera box that is not whole pixels inside the canvas."""
+    if kind(P) not in KINDS:
+        raise SystemExit("preset %s: \"kind\": %r, expected %s" % (path, kind(P), " or ".join(map(repr, KINDS))))
+    if "camera" not in (P.get("layout") or {}) or "canvas" not in P:
+        return P
+    missing = [k for k in ("y", "h") if k not in P["layout"]["camera"]]
+    if missing:
+        raise SystemExit("preset %s: layout.camera has no %s (x and w are optional, y and h are not)"
+                         % (path, " or ".join(missing)))
+    box = camera_box(P); W, H = P["canvas"]["w"], P["canvas"]["h"]
+    x, y, w, h = box
+    whole = all(isinstance(v, int) and not isinstance(v, bool) for v in box)
+    if not (whole and x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= W and y + h <= H):
+        raise SystemExit("preset %s: layout.camera x %r y %r w %r h %r must be whole pixels inside the %sx%s canvas "
+                         "(x + w <= %s, y + h <= %s; x and w default to 0 and the canvas width)"
+                         % (path, x, y, w, h, W, H, W, H))
     return P
 
 

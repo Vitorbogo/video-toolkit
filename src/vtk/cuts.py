@@ -5,7 +5,8 @@ Usage:
   python3 src/vtk/cuts.py --video RECORDING.mov --name <name>
       [--transcript T] [--edit E] [--preset P] [--zoom [1.1]] [--no-scenes] [--force]
 Defaults: --transcript videos/<name>/transcript.json; --edit videos/<name>/edit.json (if it exists);
---preset videos/<name>/preset.json (if it exists) or presets/tiktok-vertical.json (canvas fps, default 30).
+--preset videos/<name>/preset.json (if it exists) or the default base preset video.BASE_PRESET (canvas fps,
+default 30).
 Writes videos/<name>/plan.json (draft: captions with Parakeet's text, REVIEW with the author) and
 videos/<name>/edit-plan.md (every removal, rebuilt from the final pieces, with its reasons). Does not overwrite
 an existing plan.json without --force; with --force the previous one is kept in plan.json.bak.
@@ -511,7 +512,7 @@ def main():
     ap.add_argument("--video", required=True); ap.add_argument("--name", required=True)
     ap.add_argument("--transcript", help="default: videos/<name>/transcript.json")
     ap.add_argument("--edit", help="default: videos/<name>/edit.json, if it exists")
-    ap.add_argument("--preset", help="default: videos/<name>/preset.json, if it exists, or presets/tiktok-vertical.json")
+    ap.add_argument("--preset", help=workspace.PRESET_HELP)
     ap.add_argument("--zoom", type=float, nargs="?", const=1.1, default=0,
                     help="suggest camera zoom at the cuts (off by default; no value = 1.1, max 1.2)")
     ap.add_argument("--no-scenes", action="store_true", help="ignore slide changes when placing cuts")

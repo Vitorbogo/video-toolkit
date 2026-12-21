@@ -336,7 +336,7 @@ def main(argv=None):
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--candidates", type=int, default=None, help="how many candidates (default: the preset's)")
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
-                    "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json); the same one thumb.py uses")
+                    "(%s)" % workspace.PRESET_HELP + "; the same one thumb.py uses")
     ap.add_argument("--expression", choices=EXPRESSIONS, default="neutral",
                     help="which face to look for: neutral (face.json) or reaction (face_reaction.json): the one a "
                     "thumb.json layout asks for")

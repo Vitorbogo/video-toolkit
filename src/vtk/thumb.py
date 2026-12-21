@@ -642,7 +642,7 @@ def main(argv=None):
     ap.add_argument("--face", default=None, help="face.json from face.py (default: the one in the spec folder)")
     ap.add_argument("--sheet", default=None, help="list of times (e.g. 3,20,48,75) for a candidate sheet")
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
-                    "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json)")
+                    "(%s)" % workspace.PRESET_HELP)
     ap.add_argument("--author", default=None, help="whose brand, without --name (a profile/<author>/ slug; with "
                     "--name: the video's edit.json \"author\"); default: the only profile")
     a = ap.parse_args(argv)

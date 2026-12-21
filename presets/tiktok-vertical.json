@@ -1,5 +1,6 @@
 {
   "name": "tiktok-vertical",
+  "kind": "short",
   "description": "Screen recording with the camera window on the right and the slide on the left -> 9:16 with the face on top, slide in the middle, captions at the bottom.",
   "canvas": {
     "w": 1080,
@@ -25,7 +26,7 @@
     ]
   },
   "layout": {
-    "_note": "camera takes only y and h: render.py draws it across the whole canvas width (preset.py refuses an x or w).",
+    "_note": "camera = the camera's box on the canvas: x and w left out = 0 and the canvas width (full width, as here). preset.py refuses a box outside the canvas.",
     "camera": {
       "y": 120,
       "h": 607
