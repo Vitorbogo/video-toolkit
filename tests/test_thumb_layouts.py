@@ -190,7 +190,14 @@ class Expression(unittest.TestCase):
             p = os.path.join(d, "face_reaction.json")
             with open(p, "w") as f: json.dump({"video": "final.mp4", "expression": "neutral", "candidates": []}, f)
             with self.assertRaises(SystemExit) as c: thumb.read_face(p, "final.mp4", expression="reaction")
-            self.assertIn("--expression reaction", str(c.exception.code))
+            self.assertIn("\n  bin/py src/vtk/face.py --video final.mp4 --out %s --expression reaction" % d,
+                          str(c.exception.code))
+
+    def test_a_missing_face_json_names_the_command_that_makes_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(SystemExit) as c: thumb.read_face(os.path.join(d, "face.json"), "final.mp4")
+            self.assertTrue(str(c.exception.code).endswith("run first\n  bin/py src/vtk/face.py --video final.mp4 --out "
+                                                           + d), c.exception.code)
 
 
 FF = shutil.which("ffmpeg")

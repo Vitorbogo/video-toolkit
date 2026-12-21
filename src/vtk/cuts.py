@@ -2,7 +2,7 @@
 """Decide the cuts with the engine (src/vtk/engine.py, derived from the dev-video-editing skill, MIT) and write render.py's plan.json.
 
 Usage:
-  python3 src/vtk/cuts.py --video RECORDING.mov --name <name>
+  bin/py src/vtk/cuts.py --video RECORDING.mov --name <name>
       [--transcript T] [--edit E] [--preset P] [--zoom [1.1]] [--no-scenes] [--force]
 Defaults: --transcript videos/<name>/transcript.json; --edit videos/<name>/edit.json (if it exists);
 --preset videos/<name>/preset.json (if it exists) or the default base preset video.BASE_PRESET (canvas fps,

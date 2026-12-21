@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Transcription with PER-WORD TIMES, free and local (sherpa-onnx + NVIDIA Parakeet TDT v3, multilingual: Portuguese, English...).
 
-  python3 src/vtk/transcribe_words.py --video RECORDING.mov --name <name>     # -> videos/<name>/transcript.json and .txt
-  python3 src/vtk/transcribe_words.py --audio audio.wav --out work/ [--model-dir DIR]
+  bin/py src/vtk/transcribe_words.py --video RECORDING.mov --name <name>     # -> videos/<name>/transcript.json and .txt
+  bin/py src/vtk/transcribe_words.py --audio audio.wav --out work/ [--model-dir DIR]
 
 Writes the format src/vtk/engine.py reads: transcript.json with "words" ({w, start, end}, absolute times in seconds),
 "sentences" and "lang" (spoken language detected from the words, src/vtk/lang.py; null when it can't tell), plus
@@ -197,7 +197,7 @@ def old_clock(out_dir):
     except (OSError, ValueError):
         return None
     return (f"{tp} is from before the picture's clock and {ep} was written against it. First bring both onto the clock "
-            "(python3 src/vtk/clock.py --name <name> --video RECORDING.mov), then transcribe again.")
+            "(bin/py src/vtk/clock.py --name <name> --video RECORDING.mov), then transcribe again.")
 
 
 # ---------- model ----------

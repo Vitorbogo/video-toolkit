@@ -17,8 +17,8 @@ with cwd = that folder (render.py's clips do), so no path needs escaping inside 
 hash of the blended content, so a changed LUT or mix changes the clips' hash and render.py redoes them.
 
 Sheet:
-  python3 src/vtk/look.py --name <name>                          # frames at 20/50/80% of the recording
-  python3 src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube --lut profile/<author>/luts/b.cube
+  bin/py src/vtk/look.py --name <name>                          # frames at 20/50/80% of the recording
+  bin/py src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube --lut profile/<author>/luts/b.cube
 One row per time, one column per camera_filter look of the preset (each --lut adds a column, the LUT alone), on the
 camera crop of the preset. Output: videos/<name>/looks.jpg (or --out). The recording comes from transcript.json
 (or --video, e.g. the SDR copy of an HDR recording).

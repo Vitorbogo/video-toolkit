@@ -71,9 +71,9 @@ Compare (up to 3 thumbnails, long videos only) learns nothing from twins. Vary t
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
-  python3 src/vtk/thumb.py --name <name>          # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
-  python3 src/vtk/thumb.py --name <name> --only youtube
-  python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
+  bin/py src/vtk/thumb.py --name <name>          # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
+  bin/py src/vtk/thumb.py --name <name> --only youtube
+  bin/py src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
   The face strip comes from thumb.json's "face_region", else the video's layout (src/vtk/facestrip.py):
   videos/<name>/preset.json, or --layout. A horizontal screen + camera video (render/views.json) takes the strip of
@@ -243,7 +243,7 @@ def read_face(path, video, region=None, expression="neutral"):
     another video (stale analysis). Refuses one made on another face strip than region (final.mp4's above the
     captions, now clean.mp4's whole camera box): its face_x/face_y are fractions of that strip and would point
     elsewhere; and one made for another expression (a file without "expression" is neutral)."""
-    run_it = "python3 src/vtk/face.py --video %s --out %s%s" % (
+    run_it = "bin/py src/vtk/face.py --video %s --out %s%s" % (
         video, os.path.dirname(path) or ".", "" if expression == "neutral" else " --expression " + expression)
     try:
         with open(path, encoding="utf-8") as f: R = json.load(f)
@@ -261,7 +261,7 @@ def read_face(path, video, region=None, expression="neutral"):
     if region and R.get("strip") and [R["strip"].get(k) for k in keys] != [region[k] for k in keys]:
         sys.exit("%s was made on another face strip (%s) than this one (%s): the strip changed (face_region or layout), "
                  "so its face positions point elsewhere: run face.py again with the same face_region and --layout as "
-                 "this run (python3 src/vtk/face.py --video %s --out %s)"
+                 "this run (bin/py src/vtk/face.py --video %s --out %s)"
                  % (path, {k: R["strip"].get(k) for k in keys}, {k: region[k] for k in keys}, video,
                     os.path.dirname(path) or "."))
     return R

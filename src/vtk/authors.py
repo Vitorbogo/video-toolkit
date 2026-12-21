@@ -12,9 +12,9 @@ still works as the only profile until it is migrated. With "author" set, or for 
 it first. Files at the top of profile/ next to author folders are refused everywhere, naming them. Hidden entries
 (.DS_Store) count for nothing. `new` of a second profile lists the videos with no "author" in edit.json: fill them in.
 
-  .venv/bin/python src/vtk/authors.py which --name <name>      # the video's profile folder (or --author <slug>)
-  .venv/bin/python src/vtk/authors.py new --author <slug>      # profile/<slug>/ from profile.example/, no README
-  .venv/bin/python src/vtk/authors.py migrate --author <slug>  # a flat profile/ into profile/<slug>/
+  bin/py src/vtk/authors.py which --name <name>      # the video's profile folder (or --author <slug>)
+  bin/py src/vtk/authors.py new --author <slug>      # profile/<slug>/ from profile.example/, no README
+  bin/py src/vtk/authors.py migrate --author <slug>  # a flat profile/ into profile/<slug>/
 
 migrate moves every entry of the flat profile/ into profile/<slug>/ and deletes nothing; refused when profile/<slug>/
 exists or profile/ is not flat. It points brand.json's font files under profile/ at the new folder, and lists the

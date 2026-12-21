@@ -56,7 +56,7 @@ timestamps, the reason a WARNING. ERRORs: chapters without plan.json, a final vi
 (they come from edit.json), a preset without limits.youtube.chapters. A long video without chapters is a WARNING. A
 short never reads them.
 
-  python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
+  bin/py src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, struct, sys, unicodedata
 

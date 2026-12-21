@@ -3,7 +3,7 @@
 videos/<name>/preset.json when the default chain would bring up the noise.
 
 Usage (after transcribe_words.py: the pauses come from transcript.json's word times):
-  python3 src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
+  bin/py src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
 
 Measures, on the original recording (before any filter, the cuts not applied yet; decoded with clock.ALIGN, so its
 samples sit on the transcript's picture clock, and a transcript from before that clock is refused like cuts.py does):

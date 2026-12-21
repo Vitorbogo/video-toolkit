@@ -4,7 +4,7 @@ watch them side by side BEFORE a new cut technique gets code (issue #10). This s
 caught two design bugs before any code.
 
 Usage:
-  python3 src/vtk/variants.py --name <name> --video REC.mov --join 2 --variants variants.json
+  bin/py src/vtk/variants.py --name <name> --video REC.mov --join 2 --variants variants.json
   # --name fills --preset (videos/<name>/preset.json, or the default base preset, video.BASE_PRESET, when it has none),
   # --plan (videos/<name>/plan.json) and --out (videos/<name>/variants); each flag given wins
   # --join N: the join plan[N] | plan[N+1], --ctx seconds of each piece around it (default 3)

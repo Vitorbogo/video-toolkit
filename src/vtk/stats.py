@@ -32,12 +32,12 @@ click-through rate and average view duration are the long video's (a thumbnail c
 short has none. `set` refuses a metric of the other kind and writes only its kind's; `compare` lists long videos in
 their own table with their own columns (a short's numbers and a long video's don't compare).
 
-    python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 \\
+    bin/py src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 \\
         --avg-viewed 88 --drops 2.5,11 --title-pattern comparison
-    python3 src/vtk/stats.py set --name <long> --age 7d --date 2026-12-13 --views 900 --impressions 15000 \\
+    bin/py src/vtk/stats.py set --name <long> --age 7d --date 2026-12-13 --views 900 --impressions 15000 \\
         --ctr 4.8 --avg-duration 3:24 --avg-viewed 41 --drops 30,95
-    python3 src/vtk/stats.py compare            # every video: all 48 h snapshots side by side, then all 7 d ones
-    python3 src/vtk/stats.py compare --age 7d   # one age only
+    bin/py src/vtk/stats.py compare            # every video: all 48 h snapshots side by side, then all 7 d ones
+    bin/py src/vtk/stats.py compare --age 7d   # one age only
 """
 import argparse, json, os, re, sys
 

@@ -13,7 +13,7 @@ transcript.json written since carries "clock": "pts". One without it was measure
 the edit.json written against it with it. cuts.py and engine.py refuse it (refusal()) when the recording's audio
 does start late: converting it only in memory would put edit-plan.md on the picture's clock while edit.json stays on
 the audio's, and a time copied from one to the other would move twice. The one conversion, once:
-  python3 src/vtk/clock.py --name <name> --video RECORDING.mov
+  bin/py src/vtk/clock.py --name <name> --video RECORDING.mov
 rewrites videos/<name>/transcript.json, transcript.txt and edit.json (the previous ones go to .bak) and marks the
 transcript, so a second run does nothing. In edit.json it moves the times read off the transcript or the audio (SPANS,
 POINTS, SCALARS), not those in PICTURE. Notes inside edit.json items keep their text (a time
@@ -88,7 +88,7 @@ def refusal(transcript, video, where, offset=None):
     dt = (offset or audio_offset)(video)
     if not dt: return None
     return (f"{where} is from before the picture's clock: its times (and edit.json's) are {dt:.3f} s early, the "
-            f"recording's audio starting {dt:.3f} s after its picture. Convert the video once: python3 src/vtk/clock.py "
+            f"recording's audio starting {dt:.3f} s after its picture. Convert the video once: bin/py src/vtk/clock.py "
             f"--name <name> --video {video}")
 
 

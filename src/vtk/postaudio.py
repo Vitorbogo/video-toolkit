@@ -57,9 +57,9 @@ whatever the preset says (the recording's sound, peak-limited), and below the "s
 mixed; each says so (levels.skipped()'s line). Without --name: levels.DEFAULT, everything as above.
 
 Usage:
-  python3 src/vtk/postaudio.py --name <name>   # videos/<name>/render/final.mov -> videos/<name>/final.mp4
-  python3 src/vtk/postaudio.py --preset presets/tiktok-vertical.json --in final.mov --out final.mp4 [--sfx sfx.json]
-                               [--plan plan.json | --no-plan]
+  bin/py src/vtk/postaudio.py --name <name>   # videos/<name>/render/final.mov -> videos/<name>/final.mp4
+  bin/py src/vtk/postaudio.py --preset presets/tiktok-vertical.json --in final.mov --out final.mp4 [--sfx sfx.json]
+                              [--plan plan.json | --no-plan]
 --name fills --preset (videos/<name>/preset.json, or the default base preset, video.BASE_PRESET, when it has none),
 --in, --out and --sfx (videos/<name>/sfx.json when it exists: no file, or [], mixes nothing; --no-sfx skips it). Each
 flag given wins; without --name, --preset, --in and --out are required.

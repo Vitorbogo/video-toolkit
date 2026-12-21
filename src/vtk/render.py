@@ -22,9 +22,9 @@ final time ([{"from", "to", "view"}], seconds; frame for frame with final.mov an
 where each view draws it (src/vtk/facestrip.py).
 
 Usage:
-  python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
-  python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # = --out videos/<name>/render_prev --scale 0.5 --crf 30
-  python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter 2   # one chapter: chapter02.mov
+  bin/py src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
+  bin/py src/vtk/render.py --name <name> --video RECORDING.mov --preview   # = --out videos/<name>/render_prev --scale 0.5 --crf 30
+  bin/py src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter 2   # one chapter: chapter02.mov
   --name fills --preset (videos/<name>/preset.json, or the default base preset, video.BASE_PRESET, when it has none),
   --plan (videos/<name>/plan.json) and --out; each flag given wins, and without --name they are required.
 Outputs in --out: clips/<key>.mov (picture only, one clip per stretch of the PICTURE timeline, named by its hash),
