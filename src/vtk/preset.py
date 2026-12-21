@@ -27,6 +27,10 @@ numbers, w and h > 0): render.py would cut it at the edge and the face strip wou
 
 subtitles.style is "karaoke" (default) or "line" (src/vtk/captions.py), and the line style's caption area
 subtitles.x/w (optional) lies inside the canvas width: load() refuses another style or an area off the canvas.
+
+Every preset is written at its 1080p canvas. edit.json "resolution": "4k" asks the final render for 3840x2160:
+output_scale(P, resolution, size) gives the factor (2 on a 1920x1080 canvas) and refuses it on a recording under
+3840x2160 or a canvas that is not 16:9.
 """
 import json, os
 
@@ -69,6 +73,31 @@ def camera_box(P):
     """(x, y, w, h) of the camera on the canvas: layout.camera, x 0 and the canvas width when it leaves them out."""
     cam = P["layout"]["camera"]
     return cam.get("x", 0), cam["y"], cam.get("w", P["canvas"]["w"]), cam["h"]
+
+
+RESOLUTIONS = {"4k": (3840, 2160)}  # edit.json "resolution" -> the output size it asks for
+
+
+def output_scale(P, resolution, size):
+    """edit.json "resolution" (None: left out) and the recording's upright (w, h) -> the factor the final render
+    scales the preset's pixel geometry by (render.py's --scale: canvas, layout, captions, hook, the pip's frame); 1.0
+    for None, which needs no size. The presets stay written at 1080p. ValueError, the message for the author: a value
+    not in RESOLUTIONS, a canvas that does not scale to that size (4K is 16:9: the horizontal presets), and a recording
+    smaller than it (craft rule: upscaling adds pixels, not detail, and renders several times slower)."""
+    if resolution is None:
+        return 1.0
+    if not isinstance(resolution, str) or resolution not in RESOLUTIONS:
+        raise ValueError("\"resolution\" in edit.json: %r, expected %s or left out (the preset's canvas)"
+                         % (resolution, " or ".join('"%s"' % k for k in RESOLUTIONS)))
+    (tw, th), (cw, ch) = RESOLUTIONS[resolution], (P["canvas"]["w"], P["canvas"]["h"])
+    if cw * th != ch * tw:
+        raise ValueError("\"resolution\": \"%s\" is a %dx%d output, and this preset's canvas is %dx%d: it is for a "
+                         "16:9 (horizontal) video" % (resolution, tw, th, cw, ch))
+    w, h = size
+    if w < tw or h < th:
+        raise ValueError("\"resolution\": \"%s\" needs a recording of at least %dx%d, and this one is %dx%d: leave it "
+                         "out (the preset's %dx%d)" % (resolution, tw, th, w, h, cw, ch))
+    return tw / cw
 
 
 def check(P, path):

@@ -534,7 +534,7 @@ class Cli(unittest.TestCase):
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
 
-    def plan_md(self, d, edit, preset_json=None, argv=()):
+    def plan_md(self, d, edit, preset_json=None, argv=(), probe=PROBE):
         """cuts.main on a 5 s recording whose words say "Primeiro isso." at 0 s and "Depois aquilo." at 3.5 s (the
         silence between cut): edit-plan.md, or SystemExit."""
         v = os.path.join(d, "videos", "x"); os.makedirs(v, exist_ok=True)
@@ -545,7 +545,7 @@ class Cli(unittest.TestCase):
             with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
         stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
         with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
+                mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", probe), \
                 mock.patch("sys.stdout", new=io.StringIO()), \
                 mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "x", "--force", *argv]):
             cuts.main()
@@ -575,6 +575,19 @@ class Cli(unittest.TestCase):
                 self.plan_md(d, {"shots": shots}, preset_json)
             self.assertIn(why, str(e.exception.code))
             self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+
+    def test_resolution_is_refused_before_the_plan(self):
+        horizontal = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30}}
+        uhd = lambda p: cuts.ff.Probe(3840, 2160, 5.0, 60.0)
+        for preset_json, probe, why in (
+                (horizontal, PROBE, "this one is 100x100"),  # a recording under 4K
+                (None, uhd, "16:9 (horizontal) video")):  # the default vertical preset
+            with self.subTest(why), tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as e:
+                self.plan_md(d, {"resolution": "4k"}, preset_json, probe=probe)
+            self.assertIn(why, str(e.exception.code))
+            self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+        with tempfile.TemporaryDirectory() as d:  # a 4K recording on a horizontal preset goes on
+            self.assertIn("Language:", self.plan_md(d, {"resolution": "4k"}, horizontal, probe=uhd))
 
     def test_without_shots_edit_plan_md_has_no_shots_section(self):
         with tempfile.TemporaryDirectory() as d:

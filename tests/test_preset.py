@@ -88,5 +88,37 @@ class Load(unittest.TestCase):
                 preset.load(a)
 
 
+class OutputScale(unittest.TestCase):
+    """edit.json "resolution" -> the final render's scale over the preset's canvas."""
+    YT = preset.load("presets/youtube-horizontal.json")
+
+    def test_none_is_the_presets_canvas(self):
+        self.assertEqual(preset.output_scale(self.YT, None, (1920, 1080)), 1.0)
+        self.assertEqual(preset.output_scale(self.YT, None, None), 1.0)  # no recording needed
+
+    def test_4k_doubles_a_1080p_canvas_from_a_4k_recording(self):
+        for size in ((3840, 2160), (4096, 2160)):
+            self.assertEqual(preset.output_scale(self.YT, "4k", size), 2.0, size)
+        self.assertEqual(preset.output_scale(preset.load("presets/camera-horizontal.json"), "4k", (3840, 2160)), 2.0)
+
+    def test_4k_from_a_smaller_recording_is_refused_with_its_size(self):
+        for size in ((1920, 1080), (2560, 1440), (3840, 2000)):
+            with self.assertRaises(ValueError, msg=size) as e:
+                preset.output_scale(self.YT, "4k", size)
+            self.assertIn("%dx%d" % size, str(e.exception))
+            self.assertIn("3840x2160", str(e.exception))
+
+    def test_4k_on_a_canvas_that_does_not_scale_to_it_is_refused(self):
+        with self.assertRaises(ValueError) as e:
+            preset.output_scale(preset.load("presets/tiktok-vertical.json"), "4k", (3840, 2160))
+        self.assertIn("1080x1920", str(e.exception))
+
+    def test_an_unknown_value_is_refused(self):
+        for bad in ("8k", "4K", "1080p", 2, True):
+            with self.assertRaises(ValueError, msg=bad) as e:
+                preset.output_scale(self.YT, bad, (3840, 2160))
+            self.assertIn('"resolution"', str(e.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
