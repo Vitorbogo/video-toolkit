@@ -327,11 +327,12 @@ LONG_USED = used_of(["v1", "v2", "v3"], ("youtube",))  # a long video: thumb.py 
 class LongCover(unittest.TestCase):
     """A long video: the 16:9 is the primary cover, no 9:16 needed, and cover.compare for YouTube's Test & Compare."""
     def check(self, cover, kind="long", covers=None):
-        return check(meta(cover=cover), thumb=LONG_THUMB, used=LONG_USED, covers=covers or covers_of(LONG_USED),
+        return check(dict(long_meta() if kind == "long" else meta(), cover=cover), thumb=LONG_THUMB, used=LONG_USED, covers=covers or covers_of(LONG_USED),
                      kind=kind)
 
     def md(self, cover):
-        return publish.render("x", publish.nfc(meta(cover=cover)), P, 600.0, LONG_THUMB, [], LONG_USED, kind="long")
+        return publish.render("x", publish.nfc(dict(long_meta(), cover=cover)), P, 600.0, LONG_THUMB, [], LONG_USED,
+                              kind="long")
 
     def test_one_16x9_needs_no_9x16_and_is_the_upload(self):
         cover = {"variant": "v2", "reason": "Open face."}
@@ -469,6 +470,7 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("does not treat it as a Short", out)
         self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        self.write("meta.json", dict(long_meta(), cover=META["cover"]))  # no TikTok fields: they would warn
         self.write("captions.pt.srt", self.SRT)  # a long video's subtitles (test_a_long_video_needs_the_spoken_languages_srt)
         rc, out = self.run_main()
         self.assertEqual(rc, 0)
@@ -628,6 +630,23 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("WARNING: \"cover\" in meta.json ignored", out)
         self.assert_no_cover()
+
+    def test_the_burned_captions_check_follows_burn_captions(self):
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(BURNED_CHECK, self.read().decode("utf-8"))  # a short's captions are burned by default
+        self.write("edit.json", {"burn_captions": False})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(BURNED_CHECK, self.read().decode("utf-8"))
+        self.write("edit.json", {"level": 1})  # no captions at all
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(BURNED_CHECK, self.read().decode("utf-8"))
+        self.write("edit.json", {"burn_captions": "yes"})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn('ERROR: "burn_captions" in edit.json must be true or false', out)
 
     def test_below_the_cover_level_a_leftover_covers_json_is_not_read(self):
         self.write("edit.json", {"level": 2})
@@ -868,7 +887,7 @@ class ChapterStamps(unittest.TestCase):
 
     def test_validated_with_the_description(self):
         kw = dict(cover=False, kind="long")
-        M = meta(); del M["cover"]
+        M = long_meta()
         self.assertEqual(check(M, stamps=STAMPS, **kw), ([], []))
         long_text = "x" * (YT["description_max"] - 80)
         self.assertEqual(check(dict(M, description=long_text), **kw)[0], [])  # fits without the chapters
@@ -887,6 +906,53 @@ class ChapterStamps(unittest.TestCase):
         self.assertEqual(check(meta(description="Hook.\n\n0:00 Intro"))[0], [])  # a short: as before
 
 
+BURNED_CHECK = "Burned-in captions checked on a phone"  # presets/publish.json's checklist item
+
+
+def long_meta(**over):
+    """A long video's meta.json: no TikTok caption, no TikTok hashtags, no cover (below the cover's level)."""
+    M = meta(**over)
+    for k in ("tiktok_caption", "cover"): M.pop(k, None)
+    M["hashtags"] = {"youtube": M["hashtags"]["youtube"]}
+    return M
+
+
+class NoTikTokOnALongVideo(unittest.TestCase):
+    """A long video is not posted to TikTok: no caption or TikTok hashtags needed, no TikTok section or check."""
+    def test_a_long_video_needs_no_tiktok_fields(self):
+        self.assertEqual(check(long_meta(), cover=False, kind="long"), ([], []))
+        errors, _ = check(long_meta(), cover=False)  # a short still needs them
+        self.assertTrue(any("missing or empty: tiktok_caption" in e for e in errors), errors)
+        self.assertTrue(any("hashtags.tiktok missing" in e for e in errors), errors)
+
+    def test_tiktok_fields_left_on_a_long_video_are_ignored_and_said(self):
+        M = meta(tiktok_caption="#bad caption <x>"); del M["cover"]
+        errors, warnings = check(M, cover=False, kind="long")
+        self.assertEqual(errors, [])
+        self.assertIn("tiktok_caption, hashtags.tiktok in meta.json ignored: a long video is not posted to TikTok",
+                      warnings[0])
+        M["hashtags"]["tiktok"] = []
+        _, warnings = check(dict(M, tiktok_caption=""), cover=False, kind="long")
+        self.assertEqual(warnings, [])
+
+    def test_a_long_videos_publish_md_has_no_tiktok(self):
+        md = publish.render("x", publish.nfc(long_meta()), P, 600.0, None, [], level=2, kind="long", burned=False)
+        self.assertNotIn("TikTok", md)
+        self.assertIn("## YouTube", md)
+        self.assertIn("- YouTube: `#inteligenciaartificial`", md)
+        md = publish.render("x", publish.nfc(meta()), P, 600.0, None, [], level=2, kind="long", burned=True)
+        self.assertNotIn("TikTok", md)  # fields left in meta.json, captions burned on request: still none
+
+    def test_the_burned_captions_check_is_a_shorts_with_burned_captions(self):
+        for kind, level, burned, listed in (("short", 4, True, True), ("short", 4, False, False),
+                                            ("short", 1, True, False), ("long", 4, True, False),
+                                            ("long", 4, False, False)):
+            with self.subTest(kind=kind, level=level, burned=burned):
+                items = publish.checklist(P, level, kind, burned)
+                self.assertEqual(any(BURNED_CHECK in c for c in items), listed, items)
+                self.assertIn("Keep the original recording until the video is published", items)
+
+
 class LongMain(unittest.TestCase):
     """End to end: a long video at level 1 (no cover) with chapters, plan.json and a fake ffprobe."""
     def setUp(self):
@@ -896,8 +962,7 @@ class LongMain(unittest.TestCase):
         fake_ffprobe(self.bin, "71.0")
         self.vdir = os.path.join(d, "long-video"); os.mkdir(self.vdir)
         self.video = os.path.join(self.vdir, "final.mp4"); open(self.video, "w").close()
-        M = meta(lang="pt"); del M["cover"]
-        self.write("meta.json", M)
+        self.write("meta.json", long_meta(lang="pt"))
         self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
         self.write("edit.json", {"level": 1, "chapters": LONG_CHAPTERS})
         self.write("plan.json", LONG_PLAN)
@@ -920,10 +985,10 @@ class LongMain(unittest.TestCase):
         self.assertIn("its 4 timestamps make the video's chapters", txt)
         self.assertNotIn("Shorts", txt)
         self.assertNotIn("## Cover", txt)
+        self.assertNotIn("TikTok", txt)
 
     def test_a_long_series_part_has_no_shorts_step(self):
-        M = meta(lang="pt", series=SERIES); del M["cover"]
-        self.write("meta.json", M)
+        self.write("meta.json", long_meta(lang="pt", series=SERIES))
         rc, out = self.run_main()
         self.assertEqual(rc, 0, out)
         txt = self.read()
@@ -949,6 +1014,11 @@ class LongMain(unittest.TestCase):
         txt = self.read()
         self.assertIn("\n".join(STAMPS), txt)
         self.assertIn("- `captions.pt.srt`: upload it as the video's subtitles", txt)
+        self.assertNotIn(BURNED_CHECK, txt)
+        self.write("edit.json", {"level": 2, "lang": "pt", "chapters": LONG_CHAPTERS, "burn_captions": True})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("TikTok", self.read())
 
     def custom_preset(self, edit):
         Q = copy.deepcopy(P)
@@ -980,6 +1050,8 @@ class LongMain(unittest.TestCase):
 
     def test_a_short_never_reads_its_chapters(self):
         os.remove(os.path.join(self.vdir, "preset.json")); os.remove(os.path.join(self.vdir, "plan.json"))
+        M = meta(lang="pt"); del M["cover"]
+        self.write("meta.json", M)  # a short's, with its TikTok fields
         rc, out = self.run_main()
         self.assertEqual(rc, 0, out)
         txt = self.read()

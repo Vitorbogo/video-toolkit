@@ -106,4 +106,5 @@ A time in a `"screen"` stretch has no camera and is refused.
 ## 8. Publish
 
 `publish.py` puts the chapters into the YouTube description as `0:00 Title` lines (final time) and lists the `.srt`;
-skill `publish-video` has a long video's title, description, cover and numbers.
+`publish.md` has no TikTok section (`meta.json` needs no TikTok caption or hashtags). Skill `publish-video` has a long
+video's title, description, cover and numbers.
