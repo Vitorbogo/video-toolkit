@@ -1,7 +1,7 @@
-"""bin/ci (the local CI: the suite, then --merged the suite on HEAD merged with origin/main, then --e2e) and the
-pre-push hook that runs it (.githooks/pre-push). Each case builds a temp repo with a bare "origin", the real bin/ci
-and hook, and a stub bin/test that fails when the checkout holds a file named "red", or both "a" and "b" (two
-changes green apart, red together), and logs where it ran and with what.
+"""bin/ci (the local CI: the suite on the checkout, or --merged once on HEAD merged with origin/main, then --e2e)
+and the pre-push hook that runs it (.githooks/pre-push). Each case builds a temp repo with a bare "origin", the real
+bin/ci and hook, and a stub bin/test that fails when the checkout holds a file named "red", or both "a" and "b" (two
+changes green apart, red together), and logs where it ran, with what and at which niceness.
 
     bin/test tests.test_ci
 """
@@ -10,7 +10,7 @@ import os, shutil, signal, subprocess, tempfile, time, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STUB = r"""#!/bin/sh
 cd "$(dirname "$0")/.." || exit 1
-echo "$PWD|$VTK_E2E|$*|$(ls | tr '\n' ' ')" >> "$CI_CALLS"
+echo "$PWD|$VTK_E2E|$*|$(ls | tr '\n' ' ')|$(ps -o nice= -p $$ | tr -d ' ')" >> "$CI_CALLS"
 if [ -f a ] && [ -f b ] && [ -n "$CI_HANG" ]; then touch "$CI_HANG"; sleep 60; fi
 if [ -f red ] || { [ -f a ] && [ -f b ]; }; then
   printf 'FAIL: test_x (tests.test_x.X)\n----\nRan 3 tests in 0.001s\n\nFAILED (failures=1)\n' >&2; exit 1
@@ -75,7 +75,7 @@ class Ci(unittest.TestCase):
                               timeout=60)
 
     def runs(self):
-        """Each bin/test run: (the checkout it ran in, VTK_E2E, its arguments, its top-level files)."""
+        """Each bin/test run: (the checkout it ran in, VTK_E2E, its arguments, its top-level files, its niceness)."""
         if not os.path.exists(self.calls): return []
         with open(self.calls) as f:
             return [tuple(line.rstrip("\n").split("|")) for line in f]
@@ -96,25 +96,35 @@ class Ci(unittest.TestCase):
         self.assertEqual([run[0] for run in self.runs()], [self.repo])
 
     def test_a_failing_test_fails_naming_the_stage_the_test_and_the_log(self):
-        self.write("red")   # uncommitted: the suite stage tests the checkout as it is
-        r = self.ci("--merged")
+        self.write("red")   # uncommitted: without --merged the suite tests the checkout as it is
+        r = self.ci("--e2e")
         self.assertEqual(r.returncode, 1)
         lines = r.stdout.splitlines()
         self.assertEqual(lines[:2], ["suite: 3 FAILED (failures=1)", "  FAIL: test_x (tests.test_x.X)"])
         self.assertTrue(lines[2].startswith("  log: ") and os.path.isfile(lines[2][7:]), r.stdout)
-        self.assertNotIn("merged", r.stdout)   # stops at the first stage that fails
+        self.assertNotIn("e2e", r.stdout)   # stops at the first stage that fails
         self.assertEqual(len(self.runs()), 1)
 
-    def test_merged_runs_the_suite_on_head_merged_with_the_fetched_main(self):
+    def test_the_suites_run_under_nice(self):
+        own = os.getpriority(os.PRIO_PROCESS, 0)
+        if own >= 19: self.skipTest("already at the lowest priority")
+        self.write("a"); self.commit("feature: a", "a")
+        self.advance_main("c")
+        for args in ((), ("--merged",), ("--e2e",)):
+            self.ci(*args)
+        self.assertEqual(len(self.runs()), 4)
+        for run in self.runs():
+            self.assertGreater(int(run[4]), own, run)
+
+    def test_merged_runs_the_suite_once_on_head_merged_with_the_fetched_main(self):
         self.write("a"); self.commit("feature: a", "a")
         self.advance_main("c")
         r = self.ci("--merged")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(r.stdout, "suite: 3 OK (skipped=1)\nmerged with origin/main: 3 OK (skipped=1)\n")
-        here, merged = self.runs()
+        self.assertEqual(r.stdout, "merged with origin/main: 3 OK (skipped=1)\n")
+        [merged] = self.runs()
         self.assertNotEqual(merged[0], self.repo)
         self.assertIn("a", merged[3].split()); self.assertIn("c", merged[3].split())   # both sides
-        self.assertNotIn("c", here[3].split())
         self.assertNothingLeft()
 
     def test_green_alone_red_once_merged_fails_the_merged_stage(self):
@@ -122,9 +132,9 @@ class Ci(unittest.TestCase):
         self.advance_main("b")
         r = self.ci("--merged")
         self.assertEqual(r.returncode, 1)
-        self.assertEqual(r.stdout.splitlines()[:3], ["suite: 3 OK (skipped=1)",
-                                                     "merged with origin/main: 3 FAILED (failures=1)",
+        self.assertEqual(r.stdout.splitlines()[:2], ["merged with origin/main: 3 FAILED (failures=1)",
                                                      "  FAIL: test_x (tests.test_x.X)"])
+        self.assertEqual(len(self.runs()), 1)
         self.assertNothingLeft()
 
     def test_a_conflict_with_main_fails_the_merged_stage_and_names_the_file(self):
@@ -132,26 +142,41 @@ class Ci(unittest.TestCase):
         self.advance_main("f", "main\n")
         r = self.ci("--merged")
         self.assertEqual(r.returncode, 1)
-        self.assertEqual(r.stdout.splitlines()[1:3], ["merged with origin/main: FAILED (git merge failed)",
-                                                      "  conflict: f"])
-        self.assertEqual(len(self.runs()), 1)
+        self.assertEqual(r.stdout.splitlines()[:2], ["merged with origin/main: FAILED (git merge failed)",
+                                                     "  conflict: f"])
+        self.assertEqual(self.runs(), [])
         self.assertNothingLeft()
 
-    def test_head_already_on_main_and_nothing_uncommitted_runs_the_suite_once(self):
+    def test_head_already_on_main_and_nothing_uncommitted_runs_the_suite_once_in_the_checkout(self):
+        main = self.git("rev-parse", "--short", "origin/main").strip()
         r = self.ci("--merged")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(r.stdout.splitlines()[1][:42], "merged with origin/main: OK (HEAD contains")
-        self.assertEqual(len(self.runs()), 1)
+        self.assertEqual(r.stdout, "suite (HEAD contains origin/main %s): 3 OK (skipped=1)\n" % main)
+        self.assertEqual([run[0] for run in self.runs()], [self.repo])
+        self.assertNothingLeft()
 
-    def test_uncommitted_changes_still_get_the_merge_tested_as_committed(self):
-        """HEAD holds a failing file the checkout has deleted: the suite here is green, the committed tree is not."""
+    def test_uncommitted_changes_are_not_tested_and_the_stage_says_so(self):
+        """HEAD holds a failing file the checkout has deleted, and the checkout holds one HEAD lacks: the suite runs
+        once, on the committed tree merged with main, and fails on the committed file only."""
         self.write("red"); self.commit("feature: red", "red")
         os.remove(os.path.join(self.repo, "red"))
+        self.write("a"); self.write("b")   # red together, but never committed
         r = self.ci("--merged")
         self.assertEqual(r.returncode, 1)
-        self.assertEqual(r.stdout.splitlines()[:2], ["suite: 3 OK (skipped=1)",
-                                                     "merged with origin/main: 3 FAILED (failures=1)"])
+        self.assertEqual(r.stdout.splitlines()[0],
+                         "merged with origin/main (uncommitted changes not tested): 3 FAILED (failures=1)")
+        [merged] = self.runs()
+        self.assertEqual((merged[0] != self.repo, sorted(merged[3].split())), (True, ["bin", "red"]))
         self.assertFalse(os.path.exists(os.path.join(self.repo, "red")))   # the checkout untouched
+        self.assertNothingLeft()
+
+    def test_uncommitted_changes_on_head_that_contains_main_still_go_to_a_clean_tree(self):
+        self.write("red")   # uncommitted
+        r = self.ci("--merged")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, "merged with origin/main (uncommitted changes not tested): 3 OK (skipped=1)\n")
+        [merged] = self.runs()
+        self.assertNotEqual(merged[0], self.repo)
         self.assertNothingLeft()
 
     def test_ctrl_c_during_the_merged_suite_leaves_nothing_behind(self):
@@ -238,7 +263,8 @@ class Ci(unittest.TestCase):
         self.write("red"); self.commit("feature: red", "red")
         r = self.push("-u", "origin", "feature")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("suite: 3 FAILED (failures=1)", r.stdout + r.stderr)
+        self.assertIn("suite (HEAD contains origin/main", r.stdout + r.stderr)
+        self.assertIn("): 3 FAILED (failures=1)", r.stdout + r.stderr)
         self.assertEqual(self.remote_sha("feature"), "")
 
     def test_the_hook_refuses_a_branch_red_once_merged(self):
@@ -263,7 +289,8 @@ class Ci(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("merged with origin/main: 3 FAILED", r.stdout + r.stderr)
         self.assertEqual(self.remote_sha("side"), "")
-        merged = self.runs()[1][3].split()
+        [run] = self.runs()
+        merged = run[3].split()
         self.assertIn("a", merged); self.assertIn("b", merged)   # the merged tree had both sides
         self.git("worktree", "remove", wt)
         self.assertNothingLeft(branches=("feature", "main", "side"))
@@ -274,7 +301,7 @@ class Ci(unittest.TestCase):
         r = self.push("-u", "origin", "feature")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.remote_sha("feature"), self.git("rev-parse", "HEAD").strip())
-        self.assertEqual(len(self.runs()), 2)   # the suite here, then on the merge
+        self.assertEqual(len(self.runs()), 1)   # once, on the merge
         self.assertNothingLeft()
 
     def test_the_hook_refuses_a_branch_that_is_not_head(self):
