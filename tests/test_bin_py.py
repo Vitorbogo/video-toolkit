@@ -61,6 +61,16 @@ class BinPy(unittest.TestCase):
         write(os.path.join(tree, ".venv", "bin", "python"), STUB.format(tag="own"))
         self.assertEqual(self.run_in(tree, "bin/py", "-V").stdout, "own -V\n")
 
+    def test_an_exported_cdpath_does_not_move_the_checkout(self):
+        """With CDPATH set, `cd bin/..` may land in a CDPATH folder that has a bin/ and print its path."""
+        write(os.path.join(self.main, ".venv", "bin", "python"), STUB.format(tag="main"))
+        tree = self.repo_with_worktree()
+        decoy = os.path.join(self.tmp, "decoy")
+        os.makedirs(os.path.join(decoy, "bin"))
+        self.env["CDPATH"] = decoy
+        self.assertEqual(self.run_in(tree, "bin/py", "-V").stdout, "main -V\n")
+        self.assertEqual(self.run_in(tree, "bin/test").stdout, "main -m unittest discover tests\n")
+
     def test_outside_git_its_own_venv(self):
         write(os.path.join(self.main, ".venv", "bin", "python"), STUB.format(tag="own"))
         self.assertEqual(self.run_in(self.main, "bin/py", "-V").stdout, "own -V\n")
