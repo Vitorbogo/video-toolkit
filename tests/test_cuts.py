@@ -7,6 +7,8 @@ import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import media
 from vtk import cuts, timeline
 
 
@@ -562,8 +564,8 @@ class Cli(unittest.TestCase):
         with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh: return fh.read()
 
     def test_shots_are_placed_in_edit_plan_md(self):
-        apart = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-                 "source": {"slide_crop": [1376, 774, 0, 0]}}  # the screen crop leaves the camera window out
+        apart = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},  # the screen leaves the camera out
+                 "source": media.shipped_source("youtube-horizontal", 1920, 1080, apart=True)}
         shots = [{"from": 0.2, "to": 1.0, "view": "camera"}, {"from": 3.6, "to": 3.8, "view": "screen"},
                  {"from": 1.7, "to": 2.9, "view": "screen"}]
         with tempfile.TemporaryDirectory() as d:

@@ -995,7 +995,6 @@ class Horizontal(unittest.TestCase):
     youtube-horizontal and camera-horizontal: a 1920x1080 video at the recording's frame rate, the camera inside its
     picture-in-picture box over the screen."""
     PLAN = [{"s": 0.2, "e": 0.8, "ev": [[0, 0.5, "Um dois"]]}]
-    CAM = [160, 90, 480, 270]  # the red window in the recording
 
     @classmethod
     def setUpClass(cls):
@@ -1008,7 +1007,7 @@ class Horizontal(unittest.TestCase):
     def recording(self, fps):
         return media.recording(os.path.join(self.d, f"wide{fps}.mov"), d=1,
                                video=f"color=c=blue:s=640x360:r={fps}:d=1,"
-                                     "drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+                                     "drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")  # the camera window
 
     def render(self, P, rec, name):
         out = os.path.join(self.d, name)
@@ -1018,8 +1017,9 @@ class Horizontal(unittest.TestCase):
 
     def test_screen_and_camera_puts_the_camera_in_its_box_at_30_fps(self):
         p = os.path.join(self.d, "yt.json")
+        # the screen crop leaves the camera window out: the red in the box can only be the camera layer
         dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": {"w": 640, "h": 360, "camera_crop": self.CAM, "slide_crop": [320, 180, 0, 0]}}, p)
+              "source": media.shipped_source("youtube-horizontal", 640, 360, apart=True)}, p)
         P = preset.load(p)
         final = self.render(P, self.recording(30), "yt")
         pr = ff.probe(final)
@@ -1047,7 +1047,7 @@ class Horizontal(unittest.TestCase):
 
     def test_a_long_video_at_another_rate_than_the_recording_is_refused(self):
         P = preset.merge(preset.load("presets/camera-horizontal.json"),
-                         {"canvas": {"fps": 30}, "source": {"w": 640, "h": 360, "camera_crop": [640, 360, 0, 0]}})
+                         {"canvas": {"fps": 30}, "source": media.shipped_source("camera-horizontal", 640, 360)})
         with self.assertRaises(render.RenderError) as e:
             self.render(P, self.recording(60), "refused")
         self.assertIn('"canvas": {"fps": 60}', str(e.exception))
@@ -1078,7 +1078,7 @@ class Frame(unittest.TestCase):
 
     def test_the_frame_scales_with_the_preview(self):
         P = preset.merge(preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json")),
-                         {"source": {"slide_crop": [1376, 774, 0, 0]}})
+                         {"source": media.shipped_source("youtube-horizontal", 1920, 1080, apart=True)})
         def graph(fr, scale):
             args = render.clip_cmd(dict(SEG, view="pip", frame=fr), 30, 1.0, P, (1920, 1080), "", scale, "30", "v.mov",
                                    None, "o.mov")
@@ -1099,7 +1099,7 @@ GREY = lambda px: all(abs(px[i] - (44, 55, 87)[i]) < 30 for i in range(3))  # th
 # sixth): the camera window is inside slide_crop, and layout.camera sits right over it
 SHIPPED = preset.merge(preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json")), {
     "canvas": {"w": 320, "h": 180, "fps": 30},
-    "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 464, 254], "slide_crop": [640, 360, 0, 0]},
+    "source": media.shipped_source("youtube-horizontal", 640, 360),
     "layout": {"camera": {"x": 232, "y": 127, "w": 80, "h": 45}, "slide": {"x": 0, "y": 0, "w": 320, "h": 180}}})
 
 
@@ -1117,11 +1117,12 @@ class Views(unittest.TestCase):
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         cls.rec = media.recording(os.path.join(cls.d, "wide.mov"), d=3,
-                                  video="color=c=blue:s=640x360:r=30:d=3,drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+                                  video="color=c=blue:s=640x360:r=30:d=3,drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
         x, y, w, h = cls.BOX
         cls.P = preset.merge(preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json")), {
             "canvas": {"w": 320, "h": 180, "fps": 30},
-            "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 480, 270], "slide_crop": [320, 180, 0, 0]},
+            # the screen crop leaves the camera window out: the screen view is allowed and shows no camera
+            "source": media.shipped_source("youtube-horizontal", 640, 360, apart=True),
             "layout": {"camera": {"x": x, "y": y, "w": w, "h": h}, "slide": {"x": 0, "y": 0, "w": 320, "h": 180}},
             "views": {"border": 2, "radius": 6}})
         with contextlib.redirect_stdout(io.StringIO()):

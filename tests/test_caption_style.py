@@ -137,10 +137,10 @@ class Rendered(unittest.TestCase):
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         rec = media.recording(os.path.join(cls.d, "wide.mov"), d=1,
-                              video="color=c=blue:s=640x360:r=30:d=1,drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+                              video="color=c=blue:s=640x360:r=30:d=1,drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
         p = os.path.join(cls.d, "yt.json")
         dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 480, 270], "slide_crop": [320, 180, 0, 0]}}, p)
+              "source": media.shipped_source("youtube-horizontal", 640, 360)}, p)
         cls.P = preset.load(p)
         cls.res = {}
         for burn in (None, True):
@@ -187,10 +187,10 @@ class RenderedViews(unittest.TestCase):
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         rec = media.recording(os.path.join(cls.d, "wide.mov"), d=2,
-                              video="color=c=blue:s=640x360:r=30:d=2,drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+                              video="color=c=blue:s=640x360:r=30:d=2,drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
         p = os.path.join(cls.d, "yt.json")
         dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 480, 270], "slide_crop": [320, 180, 0, 0]}}, p)
+              "source": media.shipped_source("youtube-horizontal", 640, 360)}, p)
         cls.P = preset.load(p)
         with contextlib.redirect_stdout(io.StringIO()):
             cls.res = render.render_plan(cls.PLAN, cls.P, rec, os.path.join(cls.d, "out"), burn=True,
@@ -225,9 +225,9 @@ class ShownOrBare(unittest.TestCase):
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         cls.long_rec = media.recording(os.path.join(cls.d, "wide.mov"), d=2, video="color=c=blue:s=640x360:r=30:d=2,"
-                                       "drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+                                       "drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
         dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 480, 270], "slide_crop": [320, 180, 0, 0]}},
+              "source": media.shipped_source("youtube-horizontal", 640, 360)},
              os.path.join(cls.d, "yt.json"))
         cls.short_rec = media.recording(os.path.join(cls.d, "rec.mov"), d=2)
         cls.P = {"long": preset.load(os.path.join(cls.d, "yt.json")),

@@ -265,7 +265,7 @@ class Cli(unittest.TestCase):
         self.assertIsNone(P)
 
     def test_keeps_the_layout_preset(self):
-        layout = {"base": "presets/camera-vertical.json", "source": {"w": 720, "h": 1280, "camera_crop": [720, 1280, 0, 0]}}
+        layout = {"base": "presets/camera-vertical.json", "source": media.shipped_source("camera-vertical", 720, 1280)}
         _, P = self.run_cli(10 ** (-45 / 20), preset=layout)
         self.assertEqual(P["source"], layout["source"])
         self.assertEqual(P["base"], layout["base"])

@@ -91,16 +91,15 @@ class Render4K(unittest.TestCase):
     "resolution": "4k" and, for reference, at the preset's 1080p: the 4K video is 3840x2160 with the camera box and
     the caption at twice the 1080p positions."""
     PLAN = [{"s": 0.2, "e": 0.6, "ev": [[0, 0.4, "Um dois"]]}]
-    CAM = [960, 540, 2880, 1620]  # the red window in the recording
 
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         rec = media.recording(os.path.join(cls.d, "uhd.mov"), d=1,
-                              video="color=c=blue:s=3840x2160:r=30:d=1,drawbox=x=2880:y=1620:w=960:h=540:color=red:t=fill")
+                              video="color=c=blue:s=3840x2160:r=30:d=1,drawbox=x=2784:y=1524:w=960:h=540:color=red:t=fill")
         v = os.path.join(cls.d, "clip"); os.mkdir(v)
         dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": {"w": 3840, "h": 2160, "camera_crop": cls.CAM, "slide_crop": [1920, 1080, 0, 0]}},
+              "source": media.shipped_source("youtube-horizontal", 3840, 2160, apart=True)},
              os.path.join(v, "preset.json"))
         dump(cls.PLAN, os.path.join(v, "plan.json"))
         dump({"resolution": "4k", "burn_captions": True}, os.path.join(v, "edit.json"))

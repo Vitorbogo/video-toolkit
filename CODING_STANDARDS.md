@@ -67,7 +67,7 @@ A green test is worth what its fixture and its expected value are worth.
 
 - The fixture has the shape of real input: what a real recording, transcript or plan can be, taken from what the
   toolkit ships (a preset, a language preset) and scaled down when the test needs it small. Never a shape no real
-  input has. (Crop geometry: #138 turns this into a test; until it lands, check it here.)
+  input has.
 - The expected value comes from somewhere the code under test didn't compute: a number worked out by hand, a
   property of the output (pixels, durations, samples, a file read back), or an independent source. A test that
   re-runs the code's own arithmetic passes whatever that arithmetic does.

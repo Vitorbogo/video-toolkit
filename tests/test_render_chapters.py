@@ -27,7 +27,7 @@ def long_preset():
     """youtube-horizontal (kind "long") shrunk to a 320x180 canvas over the 320x180 recording."""
     return preset.merge(preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json")), {
         "canvas": {"w": 320, "h": 180, "fps": FPS},
-        "source": {"w": 320, "h": 180, "camera_crop": [80, 45, 240, 135], "slide_crop": [320, 180, 0, 0]},
+        "source": media.shipped_source("youtube-horizontal", 320, 180),
         "layout": {"camera": {"x": 224, "y": 124, "w": 80, "h": 45}, "slide": {"x": 0, "y": 0, "w": 320, "h": 180}},
         "subtitles": {"size": 14, "outline": 2, "margin_v": 10, "x": 10, "w": 210,  # 1/6 of the preset, like the canvas
                       "max_chars_per_line": 30, "max_chars_per_event": 60}})
