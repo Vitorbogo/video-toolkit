@@ -10,7 +10,7 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 
 <!-- The style pool (one `decided` entry listing the approved styles) and one `rejected` entry per style or
      style + variant turned down; format in profile.example/README.md. Colors and fonts that differ from the
-     default go in the optional profile/brand.json (partial, over presets/illustration/brand.json). The `branding`
+     default go in the optional profile/<author>/brand.json (partial, over presets/illustration/brand.json). The `branding`
      skill fills both. -->
 
 ## Cuts
@@ -27,7 +27,7 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 
 <!-- The on-screen text over the opening (edit.json "hook"): whether the author uses it and which style ("boxed"
      or "quote"), with its status: testing (which videos, which variable), decided or rejected. Left out = no hook
-     (the default). Colors and font come from the brand (profile/brand.json). -->
+     (the default). Colors and font come from the brand (profile/<author>/brand.json). -->
 
 ## Sound effects
 

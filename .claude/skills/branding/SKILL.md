@@ -1,21 +1,25 @@
 ---
 name: branding
-description: Sets the author's brand for video-toolkit illustrations with them (profile/brand.json colors and fonts) and records which illustration styles they approve or reject. Use when the author wants to set or change their brand, colors or fonts, see the illustration styles in their colors, or approve or reject a style (PT: marca, branding, cores, fontes, estilo das ilustrações).
+description: Sets the author's brand for video-toolkit illustrations with them (profile/<author>/brand.json colors and fonts) and records which illustration styles they approve or reject. Use when the author wants to set or change their brand, colors or fonts, see the illustration styles in their colors, or approve or reject a style (PT: marca, branding, cores, fontes, estilo das ilustrações).
 ---
 
 # Branding
 
 Every illustration style draws with the same **brand slots**: seven colors and two fonts. The toolkit's default is
-`presets/illustration/brand.json` (in git); the author's own is `profile/brand.json` (outside git, optional,
+`presets/illustration/brand.json` (in git); the author's own is `profile/<author>/brand.json` (outside git, optional,
 **partial**): only the slots that differ, merged over the default slot by slot. Which styles the author likes lives
-in `profile/brand.md` → "Illustrations".
+in `profile/<author>/brand.md` → "Illustrations".
 
-Not needed before the first video: without `profile/brand.json` the default applies. Run it when the author asks, or
+Not needed before the first video: without `profile/<author>/brand.json` the default applies. Run it when the author asks, or
 when they want to change their look.
+
+`profile/<author>/` is the folder of the author whose brand this is: `.venv/bin/python src/vtk/authors.py which
+--author <slug>` prints it (with one profile, `which` alone). With several profiles, ask whose brand it is and pass
+`--author <slug>` to `illustration.py previews` too. A font path in `brand.json` names that folder.
 
 ## Steps
 
-1. **Read.** `presets/illustration/brand.json`, `profile/brand.json` (if it exists), `profile/brand.md` →
+1. **Read.** `presets/illustration/brand.json`, `profile/<author>/brand.json` (if it exists), `profile/<author>/brand.md` →
    "Illustrations", and the **Variants** of each `presets/illustration/styles/*/style.md`. **Done when** you can
    tell the author each slot's current value and where it comes from (default or theirs).
 2. **Colors.** Show the seven slots with their current value and ask which to change (`#RRGGBB`):
@@ -33,26 +37,26 @@ when they want to change their look.
    `brand.json`.
 3. **Fonts.** Two slots: `title` (titles, keywords, numbers) and `text` (labels and smaller text), each
    `{"family", "file", "weight"}`. Only a font whose license allows use in published videos (SIL OFL or similar;
-   check its license file). The font file goes in `profile/fonts/` (outside git), and `file` points there
-   (`"profile/fonts/Inter-Bold.ttf"`); `weight` is the weight of that file, recorded only (`brand.css` draws the file
+   check its license file). The font file goes in `profile/<author>/fonts/` (outside git), and `file` points there
+   (`"profile/<author>/fonts/Inter-Bold.ttf"`); `weight` is the weight of that file, recorded only (`brand.css` draws the file
    as is at any weight the styles ask for, never faux-bolded). Formats: `.ttf`, `.otf`, `.woff`,
    `.woff2`. The author gives the file; download one (a Google Fonts TTF, with its license) only when the author
    asks.
 4. **Whiteboard board** (optional). The `whiteboard` style has a `white` and a `black` board. A board in another
-   color is the `brand` variant, which exists only when `profile/brand.json` sets
+   color is the `brand` variant, which exists only when `profile/<author>/brand.json` sets
    `"styles": {"whiteboard": {"board": "#RRGGBB"}}`. A board color works only with enough contrast with its ink
    and the brand colors, checked in step 6. A preference of the author's about boards is recorded in step 7.
-5. **Write `profile/brand.json`** with only what differs from the default, colors as `#RRGGBB`. With nothing different, write no file
+5. **Write `profile/<author>/brand.json`** with only what differs from the default, colors as `#RRGGBB`. With nothing different, write no file
    (and delete an old one that now equals the default). Example:
 
    ```json
    {
      "colors": {"accent": "#7C5CFF"},
-     "fonts": {"title": {"family": "Inter", "file": "profile/fonts/Inter-ExtraBold.ttf", "weight": 800}},
+     "fonts": {"title": {"family": "Inter", "file": "profile/<author>/fonts/Inter-ExtraBold.ttf", "weight": 800}},
      "styles": {"whiteboard": {"board": "#0F3D2E"}}
    }
    ```
-6. **Previews.** `.venv/bin/python src/vtk/illustration.py previews` (output in the repo's `work/previews/`, outside git).
+6. **Previews.** `.venv/bin/python src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
    It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds
    every style × variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
    (ink under 4.5:1 on the board stops it: pick a lighter or darker board; `accent`, `success` or `danger` under
@@ -66,12 +70,12 @@ when they want to change their look.
    👀 Give the author the contact-sheet paths. For each style (and variant), they say: in the pool, rejected, or no
    opinion yet. Changes to colors or fonts go back to step 2. **Done when** the author has seen every sheet and the
    brand looks right to them.
-7. **Record** in `profile/brand.md` → "Illustrations", in the entry format of `profile.example/README.md`:
+7. **Record** in `profile/<author>/brand.md` → "Illustrations", in the entry format of `profile.example/README.md`:
    - **One pool entry** with every approved style (and variant, when only some are approved), `decided`. Update
      that entry when the pool changes; don't add a second one.
    - **One entry per rejection**, `rejected`: a whole style, or one style + variant. With the author's reason.
    - A style with no opinion gets no entry: the `illustrations` skill may propose it, flagged as new.
-   - If `profile/brand.json` changed, one `decided` entry naming what changed and why (the values live in the JSON).
+   - If `profile/<author>/brand.json` changed, one `decided` entry naming what changed and why (the values live in the JSON).
 
    With no video in the session, write `branding` where the format says `video "<name>"`:
 
@@ -80,5 +84,5 @@ when they want to change their look.
    - **kinetic `stack`**. rejected, 2026-12-01, branding. "too much text at once"
    ```
 
-**Done when** `profile/brand.json` holds every slot that differs from the default (no file when none differs) and
+**Done when** `profile/<author>/brand.json` holds every slot that differs from the default (no file when none differs) and
 the "Illustrations" section has the pool entry and one entry per rejection.

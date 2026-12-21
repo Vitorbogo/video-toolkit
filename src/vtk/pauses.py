@@ -9,7 +9,7 @@ longer than the real silence (asked for more, it is kept whole, with a warning);
 pause has words in it (a removed filler or retake would be heard), when it has a sound at speech level in it (a word
 the transcript missed, engine.spoken()) and, kept whole, when black frames, a title card or a shot change are in it
 (the engine's cut handles those edges). Whether to hold pauses at all, and where, is the
-author's (profile/brand.md, "Cuts"): the code holds one only when edit.json asks. A held pause is not a transition
+author's (profile/<author>/brand.md, "Cuts"): the code holds one only when edit.json asks. A held pause is not a transition
 (a J/L-cut on its join is fine). A "trim" over it wins.
 
 Craft rule (true for any author; seen on teste and teste2, where the author heard "my voice sounds linear but the

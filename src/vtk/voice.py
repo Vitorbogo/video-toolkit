@@ -32,7 +32,7 @@ Craft rules (also in the edit-video skill's gotchas):
   - A preset with "chain": "off" ignores these keys (postaudio): nothing is written.
   - Below edit level 2 (edit.json "level", src/vtk/levels.py) there is no voice chain: it measures nothing, writes
     nothing and says it skipped.
-The pick only starts the chain: the author's voice treatment (profile/voice.md, which the skill reads) overrides
+The pick only starts the chain: the author's voice treatment (profile/<author>/voice.md, which the skill reads) overrides
 it. What voice.py wrote is marked in "_voice" ({"wrote": ..., "why": ...}): a re-run may replace those values, and
 measures against the target the preset has without them. Any other value of highpass_hz, compressor.ratio or
 loudnorm.I (the author's) is never replaced without --force.
