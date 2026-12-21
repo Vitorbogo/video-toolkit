@@ -19,6 +19,10 @@ fewer, a one-line note.
 score, but an open mouth and raised brows count as good (1 - their level), weights in the preset's "reaction" block
 (the rest from "neutral"); it writes face_reaction.json and face_reaction_candidates.jpg, beside the neutral files.
 
+A horizontal screen + camera video (render/views.json, src/vtk/facestrip.py) is read per stretch: the pip's strip
+on "pip", the whole canvas on "camera", nothing on "screen" (no camera there). Each candidate then names its "view",
+and its "strip" when it is not the pip's.
+
 Output in videos/<name>/ (or --out):
   face.json             the strip, candidates in order (t, score, face_x, face_y, edge and the detail) and, for every
                         frame, [t, score, face_x, face_y]
@@ -190,6 +194,12 @@ def candidate(ts, i, raw, det, sc):
             "edge": list(f["edge"]), **{k: round(v, 3) for k, v in det[i].items()}}
 
 
+def placed(where, region):
+    """A candidate's view and, when it is not region (the pip's), its strip: (view, strip) -> dict."""
+    view, strip = where
+    return {"view": view, **({} if strip is region else {"strip": {k: strip[k] for k in ("x", "y", "w", "h", "canvas")}})}
+
+
 def resolve_ref(R, ref, var_idx=0):
     """Resolves "auto"/"auto:N" against the loaded face.json. var_idx = variant position (0 = A)."""
     c = R.get("candidates") or []
@@ -201,11 +211,13 @@ def resolve_ref(R, ref, var_idx=0):
 
 # ---------- video ----------
 
-def frames(video, strip, fps, width):
-    """Yields (t, RGB numpy image) of the camera strip, at `fps` frames per second."""
+def frames(video, strip, fps, width, start=None, end=None):
+    """Yields (t, RGB numpy image) of the camera strip, at `fps` frames per second; between start and end (s) when
+    given (a stretch: no frame in it is no error)."""
     import numpy as np
     h = int(round(strip["h"] * width / strip["w"] / 2)) * 2
-    cmd = ["ffmpeg", "-v", "error", "-i", video, "-vf",
+    span = [] if start is None else ["-ss", "%.3f" % start, "-t", "%.3f" % (end - start)]
+    cmd = ["ffmpeg", "-v", "error", *span, "-i", video, "-vf",
            "fps=%g,%s,scale=%d:%d" % (fps, facestrip.crop_vf(strip, lanczos=False), width, h),
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     try:
@@ -217,11 +229,20 @@ def frames(video, strip, fps, width):
         while True:
             b = p.stdout.read(size)
             if len(b) < size: break
-            yield n / fps, np.frombuffer(b, np.uint8).reshape(h, width, 3)
+            yield (start or 0) + n / fps, np.frombuffer(b, np.uint8).reshape(h, width, 3)
             n += 1
         err = p.stderr.read().decode("utf-8", "replace").strip()
-    if p.returncode or not n:
+    if p.returncode or (not n and start is None):
         sys.exit("face: could not read %s: %s" % (video, err[:300] or "no frames"))
+
+
+def sampled(video, region, fps, width, views=None):
+    """Yields (t, image, view, strip): frames() of region, or with views (facestrip.stretches) of each stretch's
+    strip, skipping those without a camera (view None without views)."""
+    for start, end, view, strip in views or [(None, None, None, region)]:
+        if strip is None: continue
+        for t, img in frames(video, strip, fps, width, start, end):
+            yield t, img, view, strip
 
 
 def raw_sharpness(img, lms):
@@ -237,9 +258,9 @@ def raw_sharpness(img, lms):
     return float(lap.var())
 
 
-def analyze(video, P, model=MODEL, region=None, expression="neutral"):
+def analyze(video, P, model=MODEL, region=None, expression="neutral", views=None):
     """region: the face strip (facestrip.strip(); default: the base layout's). expression: which face to look for
-    (EXPRESSIONS; settings and toward)."""
+    (EXPRESSIONS; settings and toward). views: facestrip.stretches() (None: region throughout)."""
     region = region or facestrip.strip(P)
     try:
         import mediapipe as mp
@@ -253,10 +274,10 @@ def analyze(video, P, model=MODEL, region=None, expression="neutral"):
     opts = vision.FaceLandmarkerOptions(
         base_options=mpt.BaseOptions(model_asset_path=model), running_mode=vision.RunningMode.IMAGE, num_faces=1,
         output_face_blendshapes=True, output_facial_transformation_matrixes=True)
-    ts, raw = [], []
+    ts, raw, where = [], [], []
     with vision.FaceLandmarker.create_from_options(opts) as lm:
-        for t, img in frames(video, region, N["fps"], N["width"]):
-            ts.append(t)
+        for t, img, view, strip in sampled(video, region, N["fps"], N["width"], views):
+            ts.append(t); where.append((view, strip))
             r = lm.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=img))
             if not r.face_landmarks:
                 raw.append(None); continue
@@ -267,6 +288,8 @@ def analyze(video, P, model=MODEL, region=None, expression="neutral"):
                         "x": sum(p.x for p in pts) / len(pts), "y": sum(p.y for p in pts) / len(pts),
                         "edge": at_edge(pts)})
     vals = sorted(f["sharp"] for f in raw if f)
+    if views and not ts:
+        sys.exit("face: the video has no stretch with the camera (render/views.json: all \"screen\")")
     if not vals:
         sys.exit("face: no face found in the strip %s (check layout.camera in the video's preset.json, --layout)"
                  % {k: region[k] for k in "xywh"})
@@ -290,7 +313,8 @@ def analyze(video, P, model=MODEL, region=None, expression="neutral"):
         "baseline": {k: round(v, 3) for k, v in base.items()},
         "frames": len(ts), "no_face": sum(b is None for b in raw), "edge_frames": sum(bool(f["edge"]) for f in faces),
         "edge_sides": [k for k in SIDES if any(k in f["edge"] for f in faces)],
-        "candidates": [candidate(ts, i, raw, det, sm) for i in idx],
+        "candidates": [dict(candidate(ts, i, raw, det, sm), **placed(where[i], region)) if views else
+                       candidate(ts, i, raw, det, sm) for i in idx],
         "all": [[round(t, 3), None if n is None else round(n, 3)] + ([None, None] if f is None else
                 [round(f["x"], 3), round(f["y"], 3)]) for t, n, f in zip(ts, sm, raw)],
     }
@@ -303,7 +327,7 @@ def contact_sheet(video, result, P, out):
     f = ImageFont.truetype(os.path.join(ROOT, P["fonts"]["text"]), 26)
     tiles = []
     for k, c in enumerate(result["candidates"], 1):
-        img = next(frame_at(video, result["strip"], c["t"]))
+        img = next(frame_at(video, c.get("strip") or result["strip"], c["t"]))
         im = Image.fromarray(img).resize((360, int(360 * img.shape[0] / img.shape[1])))
         d = ImageDraw.Draw(im)
         d.rectangle((0, 0, 360, 36), fill=(0, 0, 0))
@@ -311,7 +335,7 @@ def contact_sheet(video, result, P, out):
                font=f, fill=(255, 220, 0))
         tiles.append(im)
     if not tiles: return None
-    cols = 3; rows = (len(tiles) + cols - 1) // cols; th = tiles[0].height
+    cols = 3; rows = (len(tiles) + cols - 1) // cols; th = max(t.height for t in tiles)
     sh = Image.new("RGB", (cols * 366, rows * (th + 6)), (20, 27, 45))
     for i, t in enumerate(tiles): sh.paste(t, ((i % cols) * 366, (i // cols) * (th + 6)))
     p = os.path.join(out, files(result.get("expression", "neutral"))[1]); sh.save(p, quality=90)
@@ -352,8 +376,9 @@ def main(argv=None):
     if a.candidates: P.setdefault(a.expression, {})["candidates"] = a.candidates
     out = a.out or v.dir
     os.makedirs(out, exist_ok=True)
-    R = analyze(a.video, P, a.model, facestrip.for_cli(P, a.layout, v, a.video, os.path.join(out, workspace.THUMB)),
-                expression=a.expression)
+    region = facestrip.for_cli(P, a.layout, v, a.video, os.path.join(out, workspace.THUMB))
+    views = facestrip.stretches(region, a.layout, v, a.video)
+    R = analyze(a.video, P, a.model, region, expression=a.expression, **({"views": views} if views else {}))
     p = os.path.join(out, files(a.expression)[0])
     with open(p, "w", encoding="utf-8") as f: json.dump(R, f, ensure_ascii=False, indent=1)
     print("%d frames (%d without a face) -> %s" % (R["frames"], R["no_face"], p))

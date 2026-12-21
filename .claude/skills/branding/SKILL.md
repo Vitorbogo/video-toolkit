@@ -57,6 +57,8 @@ when they want to change their look.
    }
    ```
 6. **Previews.** `.venv/bin/python src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
+   That is the vertical panel (882×850); for the 16:9 look (1920×1080, the camera's corner left empty), add
+   `--preset presets/youtube-horizontal.json` and a different `--out` (e.g. `work/previews-16x9`).
    It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds
    every style × variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
    (ink under 4.5:1 on the board stops it: pick a lighter or darker board; `accent`, `success` or `danger` under

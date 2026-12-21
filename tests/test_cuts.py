@@ -534,6 +534,55 @@ class Cli(unittest.TestCase):
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
 
+    def plan_md(self, d, edit, preset_json=None, argv=()):
+        """cuts.main on a 5 s recording whose words say "Primeiro isso." at 0 s and "Depois aquilo." at 3.5 s (the
+        silence between cut): edit-plan.md, or SystemExit."""
+        v = os.path.join(d, "videos", "x"); os.makedirs(v, exist_ok=True)
+        ws = words(phrase("Primeiro isso.", 0.0) + phrase("Depois aquilo.", 3.5))
+        files = {"transcript.json": {"clock": "pts", "lang": "pt", "words": ws}, "edit.json": edit}
+        if preset_json: files["preset.json"] = preset_json
+        for f, data in files.items():
+            with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
+        stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
+        with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
+                mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
+                mock.patch("sys.stdout", new=io.StringIO()), \
+                mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "x", "--force", *argv]):
+            cuts.main()
+        with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh: return fh.read()
+
+    def test_shots_are_placed_in_edit_plan_md(self):
+        apart = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
+                 "source": {"slide_crop": [1376, 774, 0, 0]}}  # the screen crop leaves the camera window out
+        shots = [{"from": 0.2, "to": 1.0, "view": "camera"}, {"from": 3.6, "to": 3.8, "view": "screen"},
+                 {"from": 1.7, "to": 2.9, "view": "screen"}]
+        with tempfile.TemporaryDirectory() as d:
+            md = self.plan_md(d, {"shots": shots}, apart)
+        section = md.split("## Shots")[1].split("\n## ")[0]
+        self.assertIn("- shot 0.2-1 s camera: 0.00 s to", section)  # 0.2 s from the start: moved onto it
+        self.assertIn("- shot 1.7-2.9 s screen: not in the video (cut away", section)  # the silence cut
+        self.assertIn("- shot 3.6-3.8 s screen: not in the video (too short: 0.20 s", section)
+
+    def test_shots_are_refused_before_the_plan(self):
+        shipped = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30}}
+        for preset_json, shots, why in (
+                (shipped, [{"from": 1, "to": 2, "view": "screen"}], "camera window is inside the screen crop"),
+                (shipped, [{"from": 1, "to": 3, "view": "camera"}, {"from": 2, "to": 4, "view": "pip"}], "overlap"),
+                (shipped, [{"from": 4, "to": 6, "view": "camera"}], "past the recording"),
+                (shipped, [{"from": 1, "to": 2, "view": "side"}], "\"view\" must be one of"),
+                (None, [{"from": 1, "to": 2, "view": "camera"}], "no views")):
+            with self.subTest(why), tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as e:
+                self.plan_md(d, {"shots": shots}, preset_json)
+            self.assertIn(why, str(e.exception.code))
+            self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+
+    def test_without_shots_edit_plan_md_has_no_shots_section(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotIn("## Shots", self.plan_md(d, {}))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotIn("## Shots", self.plan_md(d, {}, {"base": "presets/youtube-horizontal.json",
+                                                          "canvas": {"fps": 30}}))
+
     def test_a_name_with_separators_is_a_usage_error_and_writes_nothing(self):
         with tempfile.TemporaryDirectory() as d:
             vids = os.path.join(d, "videos"); os.makedirs(vids)

@@ -11,6 +11,16 @@ The frame rate is the preset's canvas.fps. A long video ("kind": "long", the hor
 recording's rate (30 or 60, src/vtk/layout.py writes it): one whose canvas.fps differs from the recording's (rounded)
 is refused. The recording's rate is ff.probe's: rounded (29.97 -> 30, 59.94 -> 60), and 30 when outside 23.5-60.5.
 
+Views (a preset with a "views" block, youtube-horizontal; src/vtk/shots.py): each clip shows one view, "pip" (the
+screen with the camera in its box, framed by views.border/radius in the brand's views.color), "camera" (the camera
+crop fills the canvas) or "screen" (no camera). edit.json's "shots" (render_plan's shots) picks them per stretch of
+the recording, views.default the rest; a clip is cut where the view changes (shots.switches: on a join within
+shots.SNAP_S). The camera crop is checked against the shape of each box it is drawn in (the pip box, the canvas for
+"camera"), and slide_crop only when a view draws the screen. A preset without views draws as before, one layout for
+every clip. With views, the render that writes final.mov also writes <out>/views.json, the view of each stretch in
+final time ([{"from", "to", "view"}], seconds; frame for frame with final.mov and clean.mp4): face.py reads the camera
+where each view draws it (src/vtk/facestrip.py).
+
 Usage:
   python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
   python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # = --out videos/<name>/render_prev --scale 0.5 --crf 30
@@ -57,10 +67,11 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 (src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
-crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, or an explicit box).
+crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the
+views drawn).
 
-In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=) -> RenderResult (what was
-rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
+In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=) -> RenderResult
+(what was rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
 
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file. A caption's
@@ -86,6 +97,7 @@ from vtk import preset, video as workspace
 from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, srt, timeline, transitions
 from vtk import lang as lng
 from vtk import levels
+from vtk import shots as shots_mod
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
@@ -116,6 +128,7 @@ class RenderResult:
     jcuts: int = 0
     lcuts: int = 0
     skipped: list = field(default_factory=list)  # levels.skipped()'s lines: what the edit level left out
+    shots: list = field(default_factory=list)  # shots.switches' lines: where each edit.json shot landed
 
 
 def zoom_crop(crop, z, eye=EYE_LINE):
@@ -152,36 +165,43 @@ def check_plan(plan, fps):
     return tl, [zoom_of(c, n) for n, c in enumerate(plan)]
 
 
-def camera_shape(P):
-    """check_source's camera keyword for preset P: {"fill": (w, h)} for a camera-only preset, {"box": (w, h)} for a
-    screen + camera preset whose layout.camera declares w (a picture-in-picture: youtube-horizontal), else {} (the
-    vertical screen + camera presets' full-width camera, whose crop is not checked against its box)."""
-    shape = preset.camera_box(P)[2:]
+def camera_shape(P, used=None):
+    """check_source's keywords for preset P whose clips show the views `used` (a set; None: a preset without views):
+    {"shapes": [(w, h)], "slide": bool}. shapes: the boxes the camera crop is scaled into, whose shape it must have:
+    a camera-only preset's box, an explicit camera box (layout.camera declares w: the picture-in-picture) when a clip
+    draws it, the canvas for the "camera" view; the vertical screen + camera presets' full-width camera is not
+    checked. slide: a clip draws the screen, so slide_crop is read."""
+    box = preset.camera_box(P)[2:]
     if not preset.has_slide(P):
-        return {"fill": shape}
-    return {"box": shape} if "w" in P["layout"]["camera"] else {}
+        return {"shapes": [box], "slide": False}
+    if used is None:
+        return {"shapes": [box] if "w" in P["layout"]["camera"] else [], "slide": True}
+    canvas = (P["canvas"]["w"], P["canvas"]["h"])
+    return {"shapes": ([box] if "pip" in used else []) + ([canvas] if "camera" in used else []),
+            "slide": bool(used & {"pip", "screen"})}
 
 
-def check_source(S, size, plan, fill=None, box=None):
-    """List of problems: resolution different from source.w/h, crop or blur box outside the frame. fill = (w, h)
-    of the box a camera-only preset's camera fills (preset.has_slide false; preset.camera_box): slide_crop is then
-    not read. box = (w, h) of a screen + camera preset's explicit camera box (camera_shape). With either, a
-    camera_crop of another shape is a problem (scaled into the box, it would stretch)."""
+def check_source(S, size, plan, shapes=(), slide=True):
+    """List of problems: resolution different from source.w/h, crop or blur box outside the frame. shapes: the (w, h)
+    boxes the camera crop is scaled into (camera_shape): a camera_crop of another shape is a problem (it would
+    stretch). slide False (no clip draws the screen: a camera-only preset): slide_crop is not read."""
     W, H = size; errs = []
     if "w" in S and "h" in S and (S["w"], S["h"]) != (W, H):
         errs.append(f"the recording is {W}x{H}, but the preset expects {S['w']}x{S['h']} (source.w/h). "
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
     boxes = [("camera_crop", S["camera_crop"])]
-    if fill or box:
-        cw, ch = S["camera_crop"][:2]; fw, fh = fill or box
-        if abs(cw - ch * fw / fh) > STRETCH_PX:
-            errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box: it would stretch. "
-                        f"Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)})"
-                        + ("; src/vtk/layout.py writes the largest centered one." if fill else "."))
-    if not fill and S.get("slide_crop") is None:
+    cw, ch = S["camera_crop"][:2]; seen = set()
+    for fw, fh in shapes:
+        ratio = (fw // math.gcd(fw, fh), fh // math.gcd(fw, fh))  # one message per shape (the pip box and canvas: 16:9)
+        if ratio in seen or abs(cw - ch * fw / fh) <= STRETCH_PX: continue
+        seen.add(ratio)
+        errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box: it would stretch. "
+                    f"Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)})"
+                    + ("; src/vtk/layout.py writes the largest centered one." if not slide else "."))
+    if slide and S.get("slide_crop") is None:
         errs.append("slide_crop is missing, and the preset draws a slide panel (layout.slide). A camera-only preset "
                     "sets \"layout\": {\"slide\": null} (presets/camera-vertical.json).")
-    elif not fill:
+    elif slide:
         boxes.append(("slide_crop", S["slide_crop"]))
     for n, c in enumerate(plan):
         boxes += [(f"piece {n} {key} {b}", [b[4], b[5], b[2], b[3]]) for key in BLUR_KEYS for b in c.get(key, [])]
@@ -229,6 +249,8 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, capt
             "subtitles": clean(P["subtitles"]),
             "cam": cam_extra, "scale": scale, "crf": str(crf), "lang": lang,
             "video": [video, st.st_size, int(st.st_mtime)]}
+    if c.get("view"):  # a preset with views (shots.py): the clip's view and, on a pip, its frame
+        data["view"] = [c["view"], c.get("frame")]
     if panel:  # (file, start in the final video): the illustration changed or the piece moved in the timeline
         pt = os.stat(panel[0]); data["panel"] = [panel[0], pt.st_size, int(pt.st_mtime), round(panel[1], 4)]
     if hook and captions:
@@ -240,9 +262,30 @@ def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, capt
     return hashlib.sha256(json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def rounded(r, inset=0):
+    """geq expression, per pixel of a box: 1 inside its rectangle inset by `inset` px with corners of radius r, 0
+    outside, the curve's edge pixel blended."""
+    k = r + inset
+    return (f"clip({r}+1-hypot(max(max({k}-X,X-(W-1-{k})),0),max(max({k}-Y,Y-(H-1-{k})),0)),0,1)")
+
+
+def framed(w, h, fps, frame):
+    """The pip view's frame for a w x h camera box, frame = {"border", "radius", "color"} already in output pixels:
+    (filter applied to the camera chain, filter_complex source of the border ring labeled [ring] or "" without a
+    border). Each mask is computed on one frame and looped: geq never runs per frame."""
+    r, b = frame["radius"], frame["border"]
+    once = f"r={fps},trim=end_frame=1"
+    cam = (f",format=yuva420p[cr];color=c=black:s={w}x{h}:{once},format=gray,geq=lum='255*{rounded(r)}',"
+           f"loop=loop=-1:size=1[cm];[cr][cm]alphamerge") if r else ""
+    ring = (f"color=c=0x{frame['color'].lstrip('#')}:s={w}x{h}:{once},format=rgba,geq=r='r(X,Y)':g='g(X,Y)':"
+            f"b='b(X,Y)':a='255*{rounded(r)}*(1-{rounded(max(r - b, 0), b)})',loop=loop=-1:size=1[ring];") if b else ""
+    return cam, ring
+
+
 def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None, hook=None):
     """ff.run arguments of the picture-only clip of nq frames. c = {"s": camera source start, "ev", "wt", "blur"} plus, when the slide comes
-    from another moment of the recording (J-cut on one area only), "ss" (slide source start) and "bs" (its blur).
+    from another moment of the recording (J-cut on one area only), "ss" (slide source start) and "bs" (its blur), and
+    on a preset with views (src/vtk/shots.py) "view" ("pip", "camera", "screen") and, on a pip, "frame".
     caption = (concat list with the caption PNGs, strip height), from captions.overlay; None: the clean clip, the
     same picture ([t2]) without them.
     panel = (illustration video, start of this clip in the final video) or None: in place of the cropped slide.
@@ -251,33 +294,47 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     even = lambda x: int(round(x * scale / 2)) * 2
     cv, L, S = P["canvas"], P["layout"], P["source"]
     fps = cv["fps"]; W, H = even(cv["w"]), even(cv["h"])
-    cam_x, cam_y, cam_w, cam_h = (even(v) for v in preset.camera_box(P))
+    view = c.get("view")  # None: a preset without views, the camera over the slide panel on every clip
+    cam_on, slide_on = view != "screen", preset.has_slide(P) and view != "camera"
+    cam_x, cam_y, cam_w, cam_h = (0, 0, W, H) if view == "camera" else (even(v) for v in preset.camera_box(P))
     cw, ch, cx, cy = zoom_crop(S["camera_crop"], z)
-    cam = f"crop={cw}:{ch}:{cx}:{cy},scale={cam_w}:{cam_h}{cam_extra}[cam];"
+    fr = c.get("frame") if view == "pip" else None
+    fr = fr and {"border": max(1, round(fr["border"] * scale)) if fr["border"] else 0,
+                 "radius": round(fr["radius"] * scale), "color": fr["color"]}
+    shape, ring = framed(cam_w, cam_h, fps, fr) if fr else ("", "")
+    cam = f"crop={cw}:{ch}:{cx}:{cy},scale={cam_w}:{cam_h}{cam_extra}{shape}[cam];"
     bg, src = blur_graph(c.get("blur", []), size)
     D = nq / fps
-    has_slide = preset.has_slide(P)
-    apart = has_slide and not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
+    apart = slide_on and not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
     grab = lambda: f"setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
     ix = 1 if caption is None else 2  # the panel's or the slide's own input: after the caption list, when there is one
-    if not has_slide:  # camera only: no slide panel, the camera alone on the canvas (render_plan refuses a panel)
+    own = cam_on or not (panel or apart)  # the recording at the clip's own time is drawn (input 0, [v0])
+    if not slide_on:  # camera only, or the "camera" view: the camera alone on the canvas (no panel then)
         pic = f"[{src}]{cam}[bg][cam]overlay={cam_x}:{cam_y}:shortest=1[t2];"
     else:
         sl_w, sl_h, sl_x, sl_y = (even(L["slide"][k]) for k in ("w", "h", "x", "y"))
         sw, sh, sx, sy = S["slide_crop"]
+        camera = f"[{src}]{cam}" if cam_on else ""
         if panel:
-            slide = f"[{src}]{cam}[{ix}:v]{grab()},scale={sl_w}:{sl_h}[sl];"
+            slide = f"{camera}[{ix}:v]{grab()},scale={sl_w}:{sl_h}[sl];"
         elif apart:  # slide from another moment of the recording: its own input and its own blur
             bs, ssrc = blur_graph(c.get("bs", []), size, "w0", "s")
-            slide = f"[{src}]{cam}[{ix}:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
-        else:
+            slide = f"{camera}[{ix}:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+        elif cam_on:
             slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
-        # the camera last: a picture-in-picture sits over the slide panel (apart boxes: the same picture)
-        pic = slide + f"[bg][sl]overlay={sl_x}:{sl_y}[t1];[t1][cam]overlay={cam_x}:{cam_y}:shortest=1[t2];"
-    extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel else
+        else:  # the "screen" view: the slide alone
+            slide = f"[{src}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+        if not cam_on:
+            pic = slide + f"[bg][sl]overlay={sl_x}:{sl_y}:shortest=1[t2];"
+        elif ring:  # the pip's border over the camera's edge
+            pic = (slide + f"[bg][sl]overlay={sl_x}:{sl_y}[t1];[t1][cam]overlay={cam_x}:{cam_y}:shortest=1[tc];"
+                   f"{ring}[tc][ring]overlay={cam_x}:{cam_y}:shortest=1[t2];")
+        else:  # the camera last: a picture-in-picture sits over the slide panel (apart boxes: the same picture)
+            pic = slide + f"[bg][sl]overlay={sl_x}:{sl_y}[t1];[t1][cam]overlay={cam_x}:{cam_y}:shortest=1[t2];"
+    extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel and slide_on else
              ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
-          f"[0:v]{grab()}[v0];{bg}" + pic + ("" if caption is None else
+          + (f"[0:v]{grab()}[v0];{bg}" if own else "") + pic + ("" if caption is None else
           f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]"))
     last = "t2" if caption is None else "v"
     if hook and caption is not None:  # its own input, after the caption list and the panel's or the slide's
@@ -307,17 +364,26 @@ def sound_cmd(plan, nframes, P, video, out):
             "-c:a", "pcm_s16le", "-ar", str(AR), "-f", "wav", out]
 
 
-def clips(tl, zooms):
+def clips(tl, zooms, switches=None, frame=None):
     """check_plan's (Timeline, zooms) -> the picture clips: [(piece-like dict, frames, zoom, start in the final video)].
     The dict is what clip_cmd and clip_hash read: camera source "s"/"e", captions "ev"/"wt" relative to the clip,
-    blur of that recording window and, when the slide comes from another piece, "ss"/"bs"."""
-    out = []
+    blur of that recording window and, when the slide comes from another piece, "ss"/"bs". switches: shots.switches'
+    [(frame, view)] (None: a preset without views): a clip is also cut where the view changes, and gets "view" (a pip
+    also gets `frame`, shots.frame's)."""
+    out, cuts = [], [f for f, _ in switches or []]
     for p in tl.clips():
-        t0, D = p.f0 / tl.fps, p.n / tl.fps
-        ev, wt = tl.captions_in(t0, t0 + D)
-        c = {"s": p.cam_src, "e": round(p.cam_src + D, 6), "ev": ev, "wt": wt, "blur": tl.blur_in(p.cam_src, D)}
-        if p.sl != p.cam: c["ss"], c["bs"] = p.sl_src, tl.blur_in(p.sl_src, D)
-        out.append((c, p.n, zooms[p.cam], t0))
+        edges = [p.f0] + [f for f in cuts if p.f0 < f < p.f0 + p.n] + [p.f0 + p.n]
+        for a, b in zip(edges, edges[1:]):
+            t0, D = a / tl.fps, (b - a) / tl.fps
+            at = lambda src: src if a == p.f0 else round(src + (a - p.f0) / tl.fps, 6)
+            ev, wt = tl.captions_in(t0, t0 + D)
+            c = {"s": at(p.cam_src), "e": round(at(p.cam_src) + D, 6), "ev": ev, "wt": wt,
+                 "blur": tl.blur_in(at(p.cam_src), D)}
+            if p.sl != p.cam: c["ss"], c["bs"] = at(p.sl_src), tl.blur_in(at(p.sl_src), D)
+            if switches:
+                c["view"] = [v for f, v in switches if f <= a][-1]
+                if c["view"] == "pip" and frame: c["frame"] = frame
+            out.append((c, b - a, zooms[p.cam], t0))
     return out
 
 
@@ -396,7 +462,7 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, burn=None):
+                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, burn=None):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
@@ -405,9 +471,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     deleted until then; None: not made. hook: edit.json's "hook" (src/vtk/hook.py; None: no overlay), drawn with
     brand (brand.load()'s slots; None: the default brand) on the captioned clips before its "until". level: the
     edit level (src/vtk/levels.py): below it the captions, the plan's zooms, the hook, the panel and clean_video are
-    left out, each with its line in RenderResult.skipped (also printed). burn: draw the captions (captions.burned;
-    None: by P's kind); False draws none. A captioned clip with no captions drawn and no hook is the clean picture:
-    its clean clip is a copy. Raises RenderError."""
+    left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
+    (src/vtk/shots.py; None: views.default throughout), on a preset with views; the pip's frame color is a brand slot
+    too, and out/views.json is written with final.mov. burn: draw the captions (captions.burned; None: by P's kind);
+    False draws none. A captioned clip with no captions drawn and no hook is the clean picture: its clean clip is a
+    copy. Raises RenderError."""
     skipped = []
     def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
         line = used and levels.skipped(step, level)
@@ -439,7 +507,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         hook = hook_mod.check(hook, tl.frames[0] / fps)
     except hook_mod.HookError as e:
         raise RenderError(f"render: {e}")
-    if hook and brand is None: brand = brand_mod.load(None)
+    try:
+        views = shots_mod.views(P)
+    except shots_mod.ShotsError as e:
+        raise RenderError(f"render: {e}")
+    if (hook or views) and brand is None: brand = brand_mod.load(None)
     for n, c in enumerate(plan):
         if not slide and c.get("j") and len(c["j"]) > 1 and c["j"][1] == "slide":
             raise RenderError(f"render: piece {n} has a slide-only J/L-cut (\"j\": [.., \"slide\"]), and this preset "
@@ -453,7 +525,14 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         raise RenderError(f"render: the recording runs at {p.fps:g} fps and the preset's canvas at {fps:g}: a long "
                           f"video keeps the recording's rate. Set \"canvas\": {{\"fps\": {round(p.fps)}}} in the "
                           "video's preset.json (layout.py --format horizontal writes it).")
-    errs = check_source(P["source"], size, plan, **camera_shape(P))
+    try:  # the views of each stretch (a preset without views: None, one layout throughout)
+        items = shots_mod.check(shots, p.duration, views, P)
+        switches, lines = shots_mod.switches(tl, items, views["default"]) if views else (None, [])
+        used = {v for _, v in switches} if views else None
+        frame = shots_mod.frame(views, brand) if views and "pip" in used else None
+    except shots_mod.ShotsError as e:
+        raise RenderError(f"render: {e}")
+    errs = check_source(P["source"], size, plan, **camera_shape(P, used))
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
     try:
@@ -470,15 +549,17 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
     draw = show_captions and (captions.burned(P, {}) if burn is None else burn)  # the captions on the picture
-    pics = clips(tl, zooms)
+    pics = clips(tl, zooms, switches, frame)
     ends = hook_ends(pics, hook and hook["until"])
     clean(out, len(pics))
     sound(out, plan, tl.frames, P, video)
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
-                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped)
+                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines)
 
     if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
+    views_path = os.path.join(out, workspace.VIEWS)
+    if os.path.exists(views_path): os.remove(views_path)  # the same: written with final.mov
 
     t0 = time.time(); done = {"": 0, "-clean": 0}  # clips ready, captioned and clean
     even = lambda x: int(round(x * scale / 2)) * 2
@@ -527,6 +608,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     if done[""] == len(pics):
         concat(out, len(pics))
         res.final = os.path.join(out, "final.mov")
+        if switches:
+            ends = [f for f, _ in switches[1:]] + [sum(tl.frames)]
+            with open(views_path, "w", encoding="utf-8") as f:
+                json.dump([{"from": round(a / fps, 6), "to": round(b / fps, 6), "view": v}
+                           for (a, v), b in zip(switches, ends)], f, indent=1)
     if clean_path and done["-clean"] == len(pics):
         concat(out, len(pics), clean_path)
         res.clean = clean_path
@@ -568,6 +654,8 @@ def main(argv=None):
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
     hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
     level = levels.of_video(v)
+    shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
+    branded = hook is not None or P.get("views") is not None  # the hook and the pip's frame draw with the brand
     try:
         burn = captions.burned(P, v.edit() if v else {})
     except ValueError as e:
@@ -578,11 +666,11 @@ def main(argv=None):
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
-                        clean_video=clean if final else None, hook=hook,
-                        brand=brand_mod.for_author(authors.author_of(v)) if hook is not None else None,
-                        level=level, burn=burn)
+                        clean_video=clean if final else None, hook=hook, shots=shots,
+                        brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level, burn=burn)
     except RenderError as e:
         raise SystemExit(str(e))
+    for line in r.shots: print(line)
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"
           + (f"; {r.jcuts} J-cuts" if r.jcuts else "") + (f"; {r.lcuts} L-cuts" if r.lcuts else ""))
     if r.final:

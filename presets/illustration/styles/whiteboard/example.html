@@ -2,19 +2,22 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=882, height=850" />
+    <meta name="viewport" content="width={{panel-w}}, height={{panel-h}}" />
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
     <link rel="stylesheet" href="assets/brand.css" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 882px; height: 850px; overflow: hidden; background: var(--ground); }
-      #root { position: relative; width: 882px; height: 850px; font-family: "brand-text"; }
+      html, body { width: var(--panel-w); height: var(--panel-h); overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: var(--panel-w); height: var(--panel-h); font-family: "brand-text"; }
 
-      /* the board: inset 40 px so it reads as a board, not as a light video */
-      #board { position: absolute; left: 40px; top: 40px; width: 802px; height: 770px; border-radius: 26px;
+      /* the board: inset 40 px in the content box (--content-*, assets/brand.css: clear of the camera on a 16:9
+         canvas) so it reads as a board, not as a light video */
+      #board { position: absolute; left: calc(var(--content-x) + 40px); top: calc(var(--content-y) + 40px);
+               width: calc(var(--content-w) - 80px); height: calc(var(--content-h) - 80px); border-radius: 26px;
                background: var(--board); border: 10px solid color-mix(in srgb, var(--board), var(--board-ink) 16%);
                overflow: hidden; }
-      #board svg { position: absolute; left: -10px; top: -10px; width: 802px; height: 770px; }
+      /* the drawing covers the board, frame included; its viewBox is fitted in, centred (preserveAspectRatio) */
+      #board svg { position: absolute; left: -10px; top: -10px; width: calc(100% + 20px); height: calc(100% + 20px); }
 
       /* strokes: ink for the drawing, accent only for underlines, arrows and circles (never text) */
       .ink, .acc { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -29,7 +32,7 @@
     </style>
   </head>
   <body>
-    <div id="root" data-variant="white" data-composition-id="main" data-start="0" data-duration="14" data-width="882" data-height="850">
+    <div id="root" data-variant="white" data-composition-id="main" data-start="0" data-duration="14" data-width="{{panel-w}}" data-height="{{panel-h}}">
       <div id="board" class="clip" data-start="0" data-duration="14" data-track-index="0">
         <svg viewBox="0 0 802 770">
           <defs>
