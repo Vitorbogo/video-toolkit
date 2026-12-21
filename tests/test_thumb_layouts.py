@@ -6,7 +6,7 @@ import contextlib, copy, hashlib, io, json, os, shutil, subprocess, sys, tempfil
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from PIL import Image
+from PIL import Image, features
 from vtk import brand, preset, thumb, video
 
 P = preset.load("presets/thumbnail.json")
@@ -30,6 +30,8 @@ def draw(S, v=None, fmt="vertical", face=None, screen=None, P=P, brand=None):
 
 
 class DefaultLayout(unittest.TestCase):
+    @unittest.skipIf(features.check("raqm"), "hashes taken with Pillow's basic text layout: raqm (found with "
+                                             "libfribidi, as on Ubuntu) places the glyphs differently")
     def test_no_layout_is_todays_cover_pixel_for_pixel(self):
         # hashes of the covers before layouts existed: no "layout" must keep every pixel (they change only with
         # Pillow/FreeType or the fonts)

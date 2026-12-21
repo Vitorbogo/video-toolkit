@@ -6,6 +6,7 @@ import os, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+from PIL import features
 from vtk import brand, hook, preset
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
@@ -56,6 +57,8 @@ class Picture(unittest.TestCase):
                 ink = tuple(int(B["colors"]["ink"][i:i + 2], 16) for i in (1, 3, 5)) + (255,)
                 self.assertIn(ink, colors)  # boxed: the boxes; quote: the text
 
+    @unittest.skipIf(features.check("raqm"), "hashes taken with Pillow's basic text layout: raqm (found with "
+                                             "libfribidi, as on Ubuntu) places the glyphs differently")
     def test_pictures_are_unchanged_pixel_for_pixel(self):
         # the boxed drawing is shared with thumb.py's "boxed" cover layout: sharing it must not move a pixel of the
         # hook (hashes taken before it was shared; they change only with Pillow/FreeType or the fonts)
