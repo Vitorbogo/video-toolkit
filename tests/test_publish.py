@@ -23,7 +23,22 @@ META = {
     "cover": {"variant": "A", "reason": "Rosto aberto e texto legivel."},
 }
 THUMB = {"variants": [{"name": "A", "vertical": {"time_s": 14}}, {"name": "B"}]}
-COVERS = {f for v in "AB" for f in publish.cover_files(v).values()}
+FILES = {"vertical": "cover%s_9x16_1080x1920.png", "youtube": "cover%s_16x9_1280x720.png"}  # thumb.py's names
+
+
+def used_of(names, fmts=("vertical", "youtube")):
+    """A covers/covers.json as thumb.py writes it, for those variants and formats."""
+    return {n: {f: {"time_s": 14.0, "face_x": None, "file": FILES[f] % ("_" + n)} for f in fmts} for n in names}
+
+
+def covers_of(used, nbytes=1000):
+    """The covers/ listing publish.main builds ({file: png_info}) for the files in a covers.json."""
+    return {e["file"]: ((1280, 720) if "16x9" in e["file"] else (1080, 1920), nbytes)
+            for fs in used.values() for e in fs.values()}
+
+
+USED = used_of("AB")
+COVERS = covers_of(USED)
 
 
 def meta(**over):
@@ -32,8 +47,8 @@ def meta(**over):
     return M
 
 
-def check(M, dur=45.0, thumb=THUMB, covers=COVERS, **kw):
-    return publish.validate(publish.nfc(M), P, dur, thumb, covers, **kw)
+def check(M, dur=45.0, thumb=THUMB, covers=COVERS, used=USED, **kw):
+    return publish.validate(publish.nfc(M), P, dur, thumb, covers, used=used, **kw)
 
 
 
@@ -100,9 +115,9 @@ class Fields(unittest.TestCase):
     def test_lang_must_be_supported_and_match_the_spoken_language(self):
         errors, _ = check(meta(lang="fr"))
         self.assertTrue(any("'fr'" in e for e in errors), errors)
-        errors, _ = publish.validate(publish.nfc(meta(lang="en")), P, 45.0, THUMB, COVERS, spoken="pt")
+        errors, _ = publish.validate(publish.nfc(meta(lang="en")), P, 45.0, THUMB, COVERS, spoken="pt", used=USED)
         self.assertTrue(any("spoken in 'pt'" in e for e in errors), errors)
-        self.assertEqual(publish.validate(publish.nfc(meta(lang="pt")), P, 45.0, THUMB, COVERS, spoken="pt"), ([], []))
+        self.assertEqual(publish.validate(publish.nfc(meta(lang="pt")), P, 45.0, THUMB, COVERS, spoken="pt", used=USED), ([], []))
 
     def test_old_portuguese_keys_fail_with_the_new_name(self):
         M = meta(); M["comentario_fixado"] = "x"
@@ -244,7 +259,8 @@ class CoverAndDuration(unittest.TestCase):
         M = meta(cover={"variant": "B", "reason": "Open face."})
         errors, _ = check(M, thumb=T)
         self.assertEqual(errors, [])
-        md = publish.render("x", publish.nfc(M), P, 45.0, T, [], {"B": {"vertical": {"time_s": 2.5, "face_x": 0.5}}})
+        md = publish.render("x", publish.nfc(M), P, 45.0, T, [], {"B": {"vertical": {"time_s": 2.5, "face_x": 0.5,
+                                                                                      "file": FILES["vertical"] % "_B"}}})
         self.assertIn("**Recommended: variant B.**", md)
         self.assertIn("cover_B_9x16_1080x1920.png", md); self.assertIn("frame at ~2.5 s", md)
 
@@ -263,8 +279,29 @@ class CoverAndDuration(unittest.TestCase):
         self.assertTrue(any("covers folder" in e for e in errors), errors)
 
     def test_cover_file_missing(self):
-        errors, _ = check(META, covers={publish.cover_files("A")["9x16"]})
+        errors, _ = check(META, covers={FILES["vertical"] % "_A": ((1080, 1920), 1000)})
         self.assertTrue(any("cover_A_16x9" in e for e in errors), errors)
+
+    def test_covers_come_from_covers_json(self):
+        errors, _ = check(META, used=None)
+        self.assertTrue(any("covers.json lists no cover of variant 'A'" in e for e in errors), errors)
+        old = {"A": {"vertical": {"time_s": 1.0, "face_x": None}}}  # written before thumb.py named the files
+        errors, _ = check(META, used=old)
+        self.assertTrue(any("run thumb.py" in e for e in errors), errors)
+
+    def test_a_short_needs_its_9x16(self):
+        errors, _ = check(META, used=used_of("AB", ("youtube",)))
+        self.assertTrue(any("lists no 9:16 cover of variant 'A'" in e for e in errors), errors)
+
+    def test_16x9_over_youtubes_thumbnail_limits_is_an_error(self):
+        T = YT["thumbnail"]
+        for info, msg in ((((1280, 720), T["max_bytes"] + 1), "over YouTube's thumbnail limit"),
+                          (((1920, 1080), 1000), "YouTube's thumbnail is 1280x720"),
+                          ((None, 1000), "is not a PNG")):
+            with self.subTest(msg=msg):
+                errors, _ = check(META, covers={**COVERS, FILES["youtube"] % "_A": info})
+                self.assertTrue(any("cover_A_16x9" in e and msg in e for e in errors), errors)
+        self.assertEqual(check(META, covers={**COVERS, FILES["youtube"] % "_A": ((1280, 720), T["max_bytes"])}), ([], []))
 
     def test_zero_duration_is_error(self):
         errors, _ = check(META, dur=0.0)
@@ -281,6 +318,67 @@ class CoverAndDuration(unittest.TestCase):
         errors, warnings = check(META, dur=600.0, kind="long")
         self.assertEqual(errors, [])
         self.assertFalse(any("Short" in a for a in warnings), warnings)
+
+
+LONG_THUMB = {"variants": [{"name": n} for n in ("v1", "v2", "v3")]}
+LONG_USED = used_of(["v1", "v2", "v3"], ("youtube",))  # a long video: thumb.py makes only the 16:9
+
+
+class LongCover(unittest.TestCase):
+    """A long video: the 16:9 is the primary cover, no 9:16 needed, and cover.compare for YouTube's Test & Compare."""
+    def check(self, cover, kind="long", covers=None):
+        return check(meta(cover=cover), thumb=LONG_THUMB, used=LONG_USED, covers=covers or covers_of(LONG_USED),
+                     kind=kind)
+
+    def md(self, cover):
+        return publish.render("x", publish.nfc(meta(cover=cover)), P, 600.0, LONG_THUMB, [], LONG_USED, kind="long")
+
+    def test_one_16x9_needs_no_9x16_and_is_the_upload(self):
+        cover = {"variant": "v2", "reason": "Open face."}
+        self.assertEqual(self.check(cover), ([], []))
+        md = self.md(cover)
+        self.assertIn("- Files: `cover_v2_16x9_1280x720.png` (YouTube)\n", md)
+        self.assertIn("Thumbnail > Upload file: `cover_v2_16x9_1280x720.png`", md)
+        self.assertNotIn("TikTok: in the cover editor", md)
+
+    def test_the_16x9_comes_first_when_the_9x16_was_asked_for(self):
+        used = used_of(["v1"])
+        md = publish.render("x", publish.nfc(meta(cover={"variant": "v1", "reason": "r"})), P, 600.0, LONG_THUMB, [],
+                            used, kind="long")
+        self.assertIn("`cover_v1_16x9_1280x720.png` (YouTube) and `cover_v1_9x16_1080x1920.png` (vertical)", md)
+        self.assertIn("- TikTok: in the cover editor, pick the frame at ~14 s (the frame used in variant v1).", md)
+
+    def test_a_long_video_needs_its_16x9(self):
+        used = used_of(["v2"], ("vertical",))
+        errors, _ = check(meta(cover={"variant": "v2", "reason": "r"}), thumb=LONG_THUMB, used=used,
+                          covers=covers_of(used), kind="long")
+        self.assertTrue(any("lists no 16:9 cover of variant 'v2'" in e for e in errors), errors)
+
+    def test_compare_lists_the_variants_with_the_test_and_compare_steps(self):
+        cover = {"variant": "v2", "reason": "r", "compare": ["v1", "v2", "v3"]}
+        self.assertEqual(self.check(cover), ([], []))
+        md = self.md(cover)
+        self.assertIn("Test & Compare (3 thumbnails)", md)
+        self.assertIn("upload `cover_v2_16x9_1280x720.png`, `cover_v1_16x9_1280x720.png`, "
+                      "`cover_v3_16x9_1280x720.png`", md)  # the recommended one first
+
+    def test_bad_compare_sets_are_errors(self):
+        for cmp, msg in ((["v2"], "2 to 3"), (["v1", "v3"], "among them"), (["v2", "v2"], "different"),
+                         (["v1", "v2", "v3", "v4"], "up to 3"), ("v1", "list of thumb.json variant names"),
+                         (["v2", "zz"], "variant 'zz' does not exist")):
+            with self.subTest(cmp=cmp):
+                errors, _ = self.check({"variant": "v2", "reason": "r", "compare": cmp})
+                self.assertTrue(any(msg in e for e in errors), errors)
+
+    def test_compare_is_refused_on_a_short(self):
+        errors, _ = self.check({"variant": "v2", "reason": "r", "compare": ["v1", "v2"]}, kind="short")
+        self.assertTrue(any("does not take Shorts" in e for e in errors), errors)
+
+    def test_every_compared_16x9_is_checked_against_the_limits(self):
+        covers = {**covers_of(LONG_USED), "cover_v3_16x9_1280x720.png": ((1280, 720), YT["thumbnail"]["max_bytes"] + 1)}
+        errors, _ = self.check({"variant": "v2", "reason": "r", "compare": ["v2", "v3"]}, covers=covers)
+        self.assertTrue(any("cover_v3_16x9" in e and "over YouTube's thumbnail limit" in e for e in errors), errors)
+        self.assertEqual(self.check({"variant": "v2", "reason": "r"}, covers=covers), ([], []))
 
 
 def fake_ffprobe(bindir, duration):
@@ -326,7 +424,9 @@ class Main(unittest.TestCase):
         fake_ffprobe(self.bin, "62.34")
         self.vdir = os.path.join(d, "my-video")
         os.makedirs(os.path.join(self.vdir, "covers"))
-        for f in COVERS: open(os.path.join(self.vdir, "covers", f), "w").close()
+        from PIL import Image
+        for f, (size, _) in COVERS.items(): Image.new("RGB", size).save(os.path.join(self.vdir, "covers", f))
+        self.write(os.path.join("covers", "covers.json"), USED)
         self.video = os.path.join(self.vdir, "final.mp4"); open(self.video, "w").close()
         self.write("meta.json", META); self.write("thumb.json", THUMB)
         self.out = os.path.join(self.vdir, "publish.md")
@@ -516,6 +616,13 @@ class Main(unittest.TestCase):
         self.assertIn("WARNING: \"cover\" in meta.json ignored", out)
         self.assert_no_cover()
 
+    def test_below_the_cover_level_a_leftover_covers_json_is_not_read(self):
+        self.write("edit.json", {"level": 2})
+        self.write(os.path.join("covers", "covers.json"), "{ not json")
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("covers.json", out)
+
     def assert_no_cover(self):
         txt = self.read().decode("utf-8")
         for x in ("## Cover", "cover_", "variant", "Cover chosen"): self.assertNotIn(x, txt)
@@ -567,6 +674,17 @@ class Main(unittest.TestCase):
         self.write("meta.json", META)
         self.assertEqual(self.run_main()[0], 0)
         self.assertFalse(os.path.exists(self.out + ".stale"))
+
+    def test_a_long_video_reads_its_kind_from_preset_json(self):
+        self.write("preset.json", {"base": "presets/camera-horizontal.json"})
+        self.write("thumb.json", LONG_THUMB); self.write(os.path.join("covers", "covers.json"), LONG_USED)
+        from PIL import Image
+        for f in covers_of(LONG_USED): Image.new("RGB", (1280, 720)).save(os.path.join(self.vdir, "covers", f))
+        self.write("meta.json", meta(cover={"variant": "v1", "reason": "r", "compare": ["v1", "v2", "v3"]}))
+        self.write("captions.pt.srt", self.SRT)  # a long video's subtitles
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Test & Compare (3 thumbnails)", self.read().decode("utf-8"))
 
     def test_error_without_publish_md_creates_nothing(self):
         self.write("meta.json", meta(titles="x"))
