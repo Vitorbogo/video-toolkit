@@ -472,7 +472,8 @@ class Main(unittest.TestCase):
         rc, out = self.run_main()
         self.assertEqual(rc, 0)
         self.assertNotIn("Short", out)
-        self.assertIn("(0 warning(s))", out)
+        self.assertIn("(1 warning(s))", out)
+        self.assertIn("no \"chapters\" in edit.json", out)  # the only one: a long video's (#113)
 
     def test_an_unreadable_preset_is_an_error_not_a_traceback(self):
         for bad in ({"base": "presets/no-such-base.json"}, {"kind": "medium"}):
@@ -737,3 +738,134 @@ class SeriesSection(unittest.TestCase):
 
     def test_dates_are_relative(self):
         self.assertIsNone(re.search(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}", series_section(SERIES)))
+
+
+GOLDEN_SHORT = os.path.join(ROOT, "tests", "fixtures", "publish-short.md")  # written by main before #113
+
+
+class ShortUnchanged(unittest.TestCase):
+    """The short flow's publish.md stays byte for byte what main wrote before the long videos' chapters (#113)."""
+    M = publish.nfc(meta(lang="pt", youtube_tags=["prompt", "ia generativa"], pinned_comment="Ja usa isso no trabalho?",
+                         notes="Postar de manha.", series={"name": "Prompts", "part": 2, "of": 3, "previous": "prompts-1"}))
+
+    def test_render_matches_the_golden_file(self):
+        errors, warnings = publish.validate(self.M, P, 45.0, THUMB, COVERS, used=USED)
+        self.assertEqual(errors, [])
+        with open(GOLDEN_SHORT, encoding="utf-8", newline="") as f:
+            self.assertEqual(publish.render("my-video", self.M, P, 45.0, THUMB, warnings, USED), f.read())
+
+
+# final time: piece 1 0-4, piece 2 4-26, piece 3 26-53, piece 4 53-71 (tests/test_chapters.py Stamps)
+LONG_PLAN = [{"s": s, "e": e, "ev": []} for s, e in ((1.0, 5.0), (8.0, 30.0), (33.0, 60.0), (62.0, 80.0))]
+LONG_CHAPTERS = [{"at": 0, "title": "Intro"}, {"at": 20.0, "title": "Setup"}, {"at": 31.0, "title": "Demo"},
+                 {"at": 70.0, "title": "Wrap-up"}]
+STAMPS = ["0:00 Intro", "0:16 Setup", "0:26 Demo", "1:01 Wrap-up"]
+
+
+class ChapterStamps(unittest.TestCase):
+    def stamps(self, chs=LONG_CHAPTERS, plan=LONG_PLAN, dur=71.0):
+        return publish.chapter_stamps({"chapters": chs} if chs is not None else {}, plan, 30.0, dur)
+
+    def test_each_at_its_start_in_the_rendered_video(self):
+        self.assertEqual(self.stamps(), (STAMPS, [], []))
+
+    def test_refused_chapters_never_reach_the_description(self):
+        stamps, errors, warnings = self.stamps(LONG_CHAPTERS[:2])
+        self.assertEqual((stamps, errors), ([], []))
+        self.assertIn("chapters refused", warnings[0])
+        self.assertIn("at least 3", warnings[0])
+
+    def test_no_chapters_warns(self):
+        self.assertEqual(self.stamps(None)[:2], ([], []))
+        self.assertIn("no \"chapters\"", self.stamps(None)[2][0])
+
+    def test_errors(self):
+        for kw, snippet in ((dict(plan=None), "plan.json is missing"),
+                            (dict(dur=80.0), "rendered from another plan"),
+                            (dict(chs=[{"at": 0}]), "\"title\"")):
+            stamps, errors, _ = self.stamps(**kw)
+            self.assertEqual(stamps, [], kw)
+            self.assertTrue(any(snippet in e for e in errors), (kw, errors))
+        plan = LONG_PLAN[:3] + [dict(LONG_PLAN[3], e=79.967)]  # 70.967 s: within a frame of 71.0 (read to 0.1 s)
+        self.assertEqual(self.stamps(plan=plan)[1], [])
+
+    def test_in_the_description_between_the_text_and_the_hashtags(self):
+        M = meta()
+        d = publish.youtube_description(M, STAMPS)
+        self.assertEqual(d, M["description"] + "\n\n" + "\n".join(STAMPS) + "\n\n" + " ".join(M["hashtags"]["youtube"]))
+        self.assertEqual(publish.youtube_description(M), publish.youtube_description(M, []))
+
+    def test_validated_with_the_description(self):
+        kw = dict(cover=False, kind="long")
+        M = meta(); del M["cover"]
+        self.assertEqual(check(M, stamps=STAMPS, **kw), ([], []))
+        long_text = "x" * (YT["description_max"] - 80)
+        self.assertEqual(check(dict(M, description=long_text), **kw)[0], [])  # fits without the chapters
+        errors, _ = check(dict(M, description=long_text), stamps=STAMPS, **kw)
+        self.assertTrue(any("description + hashtags" in e for e in errors), errors)
+        errors, _ = check(M, stamps=["0:00 <Intro>"], **kw)
+        self.assertTrue(any("chapters has '<' or '>'" in e for e in errors), errors)
+
+    def test_a_timestamp_written_in_the_description_is_refused_on_a_long_video(self):
+        M = meta(description="Hook.\n\n0:00 Intro\n1:10 Demo"); del M["cover"]
+        errors, _ = check(M, cover=False, kind="long")
+        self.assertTrue(any("timestamp line" in e for e in errors), errors)
+        self.assertEqual(check(meta(description="Hook.\n\n0:00 Intro"))[0], [])  # a short: as before
+
+
+class LongMain(unittest.TestCase):
+    """End to end: a long video at level 1 (no cover) with chapters, plan.json and a fake ffprobe."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        d = self.tmp.name
+        self.bin = os.path.join(d, "bin"); os.mkdir(self.bin)
+        fake_ffprobe(self.bin, "71.0")
+        self.vdir = os.path.join(d, "long-video"); os.mkdir(self.vdir)
+        self.video = os.path.join(self.vdir, "final.mp4"); open(self.video, "w").close()
+        M = meta(lang="pt"); del M["cover"]
+        self.write("meta.json", M)
+        self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        self.write("edit.json", {"level": 1, "chapters": LONG_CHAPTERS})
+        self.write("plan.json", LONG_PLAN)
+        self.out = os.path.join(self.vdir, "publish.md")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    write = Main.write
+    run_main = Main.run_main
+
+    def read(self):
+        with open(self.out, encoding="utf-8") as f: return f.read()
+
+    def test_the_description_carries_the_chapters(self):
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        txt = self.read()
+        self.assertIn("O que voce leva do video.\n\n" + "\n".join(STAMPS) + "\n\n#InteligenciaArtificial", txt)
+        self.assertIn("its 4 timestamps make the video's chapters", txt)
+        self.assertNotIn("Shorts", txt)
+        self.assertNotIn("## Cover", txt)
+
+    def test_refused_chapters_are_a_warning_without_timestamps(self):
+        self.write("edit.json", {"level": 1, "chapters": LONG_CHAPTERS[:2]})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        txt = self.read()
+        self.assertIn("chapters refused", txt)
+        self.assertNotIn("0:16 Setup", txt)
+
+    def test_a_final_video_from_another_plan_is_an_error(self):
+        fake_ffprobe(self.bin, "90.0")
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("rendered from another plan", out)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_short_never_reads_its_chapters(self):
+        os.remove(os.path.join(self.vdir, "preset.json")); os.remove(os.path.join(self.vdir, "plan.json"))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        txt = self.read()
+        self.assertNotIn("0:00 Intro", txt)
+        self.assertIn("not verified for Shorts", txt)
