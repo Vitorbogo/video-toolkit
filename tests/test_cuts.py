@@ -363,6 +363,16 @@ class Opening(unittest.TestCase):
         self.assertIn("\"Seu export trava", self.opening(md))
         self.assertIn("first word at 2.0 s: above 0.5 s", md.split("## Warnings")[1])
 
+    def test_a_long_video_reports_the_opening_without_the_warning(self):
+        # kind "long" (a horizontal YouTube video): no feed autoplays it, so the 0.5 s rule is a Shorts one
+        ws = words(phrase("Seu export trava em noventa e nove por cento.", t0=3.0))
+        plan, removed, maybe = decide(self, ws, {"intro": 1.0}, total=8.0)
+        md = cuts.report(plan, removed, maybe, 8.0, fps=30, kind="long")
+        self.assertIn("first word at 2.0 s", self.opening(md))
+        self.assertIn("\"Seu export trava", self.opening(md))
+        self.assertNotIn("above 0.5 s", md)
+        self.assertNotIn("## Warnings", md)
+
     def test_without_intro_the_engine_opens_on_the_word(self):
         ws = words(phrase("Seu export trava em noventa e nove por cento.", t0=3.0))
         plan, removed, maybe = decide(self, ws, total=8.0)
@@ -418,6 +428,17 @@ class MaxDuration(unittest.TestCase):
         md = self.md(50.0, max_duration=45)
         self.assertIn("50 s long: above the 45 s target (\"max_duration\" in edit.json", md.split("## Warnings")[1])
         self.assertNotIn("## Warnings", self.md(61.0, max_duration=90))
+
+    def test_a_long_video_has_no_default_target(self):
+        # kind "long": the 60 s rule is the Shorts feed's; only an edit.json "max_duration" sets a target
+        plan = [{"s": 0.0, "e": 600.0, "ev": [[0.1, 1.0, "Oi."]], "wt": [[0.1]]}]
+        self.assertNotIn("## Warnings", cuts.report(plan, [], [], 600.0, fps=30, kind="long"))
+        md = cuts.report(plan, [], [], 600.0, fps=30, kind="long", max_duration=540)
+        self.assertIn("600 s long: above the 540 s target (\"max_duration\" in edit.json", md.split("## Warnings")[1])
+
+    def test_a_short_is_the_default_kind(self):
+        self.assertEqual(self.md(61.0), cuts.report([{"s": 0.0, "e": 61.0, "ev": [[0.1, 1.0, "Oi."]], "wt": [[0.1]]}],
+                                                    [], [], 61.0, fps=30, kind="short"))
 
     def test_exactly_at_the_limit_is_no_warning(self):
         self.assertNotIn("## Warnings", self.md(60.0))
