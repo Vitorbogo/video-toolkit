@@ -107,7 +107,8 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      lcut [[t]]                    L-cut, the mirror: the next piece's picture comes in under the last words
 #                                    of the one before (same form; "L-cut candidates" in edit-plan.md)
 #      shots [{"from": 12, "to": 31.5, "view": "camera"}]  horizontal screen + camera: the view of a stretch
-#                                    (pip, camera, screen; the rest the preset's views.default), read by render.py
+#                                    (pip, camera, screen; the rest the preset's views.default): edit-plan.md
+#                                    "Shots" says where each lands; drawn by render.py
 #      style, pauses, extra_fillers  engine.py keys
 #      level 2                       edit level, 1 to 4 (left out: 4): python3 src/vtk/levels.py lists what each
 #                                    adds; the later scripts skip what it leaves out and say so
@@ -141,7 +142,8 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
 #    horizontal screen + camera: edit.json "shots" switch each stretch's view (src/vtk/shots.py); a change moves
-#    onto a join within 0.5 s, else a hard cut, and the render prints where each shot landed
+#    onto a join within 0.5 s, else a hard cut, no stretch under 0.5 s; render/views.json keeps each stretch's
+#    view for face.py
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
