@@ -2,11 +2,12 @@
 
     bin/test tests.test_hook
 """
-import os, sys, unittest
+import functools, os, sys, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from PIL import features
+from PIL import ImageFont
 from vtk import brand, hook, preset
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
@@ -57,12 +58,14 @@ class Picture(unittest.TestCase):
                 ink = tuple(int(B["colors"]["ink"][i:i + 2], 16) for i in (1, 3, 5)) + (255,)
                 self.assertIn(ink, colors)  # boxed: the boxes; quote: the text
 
-    @unittest.skipIf(features.check("raqm"), "hashes taken with Pillow's basic text layout: raqm (found with "
-                                             "libfribidi, as on Ubuntu) places the glyphs differently")
     def test_pictures_are_unchanged_pixel_for_pixel(self):
         # the boxed drawing is shared with thumb.py's "boxed" cover layout: sharing it must not move a pixel of the
-        # hook (hashes taken before it was shared; they change only with Pillow/FreeType or the fonts)
+        # hook (hashes taken before it was shared; they change only with Pillow/FreeType or the fonts). Taken with
+        # Pillow's basic text layout: where Pillow has raqm (with libfribidi, as on Ubuntu) raqm is its default and
+        # places the glyphs differently, so the test asks for the basic one
         import hashlib
+        basic = functools.partial(ImageFont.truetype, layout_engine=ImageFont.Layout.BASIC)
+        self.enterContext(mock.patch.object(ImageFont, "truetype", basic))
         want = {"boxed": ((1080, 326), "c52c8e8981c3a00bd0c4991c2d347aeb"),
                 "quote": ((1080, 284), "ec3b0e8d0f463e105936493ce58b9695")}
         for style, (size, md5) in want.items():

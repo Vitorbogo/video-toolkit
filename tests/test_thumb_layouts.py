@@ -2,11 +2,11 @@
 
     bin/test tests.test_thumb_layouts
 """
-import contextlib, copy, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
+import contextlib, copy, functools, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
-from PIL import Image, features
+from PIL import Image, ImageFont
 from vtk import brand, preset, thumb, video
 
 P = preset.load("presets/thumbnail.json")
@@ -30,11 +30,14 @@ def draw(S, v=None, fmt="vertical", face=None, screen=None, P=P, brand=None):
 
 
 class DefaultLayout(unittest.TestCase):
-    @unittest.skipIf(features.check("raqm"), "hashes taken with Pillow's basic text layout: raqm (found with "
-                                             "libfribidi, as on Ubuntu) places the glyphs differently")
     def test_no_layout_is_todays_cover_pixel_for_pixel(self):
         # hashes of the covers before layouts existed: no "layout" must keep every pixel (they change only with
-        # Pillow/FreeType or the fonts)
+        # Pillow/FreeType or the fonts). Taken with Pillow's basic text layout: where Pillow has raqm (with
+        # libfribidi, as on Ubuntu) raqm is its default and places the glyphs differently, so the test asks for the
+        # basic one, with thumb's font cache emptied before and after so no other test's font crosses over
+        basic = functools.partial(ImageFont.truetype, layout_engine=ImageFont.Layout.BASIC)
+        thumb.font.cache_clear(); self.addCleanup(thumb.font.cache_clear)
+        self.enterContext(mock.patch.object(ImageFont, "truetype", basic))
         want = {"vertical": "42017461829402302e81072b162b6cf0", "youtube": "dcea28ab493ce6452411cc2177e76f5a"}
         for fmt, md5 in want.items():
             with self.subTest(fmt=fmt):
