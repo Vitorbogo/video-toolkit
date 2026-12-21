@@ -2,7 +2,7 @@
 (882x850) and the 16:9 canvas (1920x1080) (needs Node and network for npx), and the GSAP version our styles load
 matches the one HyperFrames vendors.
 
-    VTK_HF_TESTS=1 .venv/bin/python -m unittest tests.test_styles_lint -v
+    VTK_HF_TESTS=1 bin/test tests.test_styles_lint -v
 """
 import glob, json, os, re, shutil, subprocess, sys, tempfile, unittest
 

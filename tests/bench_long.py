@@ -3,7 +3,7 @@ macOS `say`) run through the whole flow, timing each step: transcribe, cuts, the
 whole preview, the final render and postaudio. Not a unit test (minutes long, needs `say` and the Parakeet model);
 run it by hand after a change to render.py's speed and compare with the ceiling in README.md ("Long videos").
 
-    .venv/bin/python tests/bench_long.py [--minutes 15] [--chapters 5] [--jobs N] [--dir FOLDER]
+    bin/py tests/bench_long.py [--minutes 15] [--chapters 5] [--jobs N] [--dir FOLDER]
 
 Everything goes to --dir (default: a temp folder, deleted at the end): the video folder is that absolute path, never
 videos/.

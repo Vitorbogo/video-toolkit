@@ -1,6 +1,6 @@
 """publish.py: validates meta.json (types, limits, hashtags, cover, duration) and generates a deterministic publish.md.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_publish
 """
 import contextlib, copy, io, json, os, re, shutil, sys, tempfile, unicodedata, unittest
 from unittest import mock

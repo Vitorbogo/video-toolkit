@@ -1,6 +1,6 @@
 """thumb: option precedence, highlight, text wrapping/shrinking, spec validation and a real run.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_thumb
 """
 import contextlib, copy, hashlib, io, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock

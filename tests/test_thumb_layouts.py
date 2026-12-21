@@ -1,6 +1,6 @@
 """thumb: named cover layouts (presets/thumbnail.json "layouts", thumb.json "layout") and the default one unchanged.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_thumb_layouts
 """
 import contextlib, copy, hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock

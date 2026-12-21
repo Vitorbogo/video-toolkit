@@ -1,7 +1,7 @@
 """voice.py: the pauses between words, their noise, the chain picked from the noise at the loudness target, and the
 CLI that merges it into videos/<name>/preset.json.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_voice
 """
 import contextlib, io, json, os, subprocess, sys, tempfile, unittest, wave
 from unittest import mock

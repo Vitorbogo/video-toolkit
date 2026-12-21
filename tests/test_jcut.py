@@ -2,7 +2,7 @@
 captions that follow the sound: tests/test_timeline.py), cuts.py's "jcut" and "lcut" keys, and a real render
 (if ffmpeg is available).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_jcut
 """
 import contextlib, io, json, os, shutil, sys, tempfile, unittest
 

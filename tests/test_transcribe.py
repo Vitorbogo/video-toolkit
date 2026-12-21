@@ -1,6 +1,6 @@
 """transcribe_words: silences, windows, joining windows, word ends and output, without the model.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_transcribe
 The integration test runs the real Parakeet only if there is a model (models/... or VTK_MODEL_DIR), sherpa-onnx,
 ffmpeg and macOS `say`; otherwise it is skipped.
 """

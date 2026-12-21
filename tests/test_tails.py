@@ -1,7 +1,7 @@
 """The kept tail of a hard cut (src/vtk/tails.py, issue #11): it ends before the mouth opens. The rule that reads the
 mouth in the tail, the face that can't be trusted, and cuts.py ending the piece there (plan.json, edit-plan.md).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_tails
 """
 import os, sys, unittest
 

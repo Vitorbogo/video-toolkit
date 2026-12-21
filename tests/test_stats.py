@@ -1,6 +1,6 @@
 """stats.py: the performance log videos/<name>/stats.json (48 h and 7 d snapshots) and the comparison across videos.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_stats
 """
 import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock

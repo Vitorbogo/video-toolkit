@@ -1,6 +1,6 @@
 """facestrip: the face strip from the video's layout, shared by face.py and thumb.py.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_facestrip
 """
 import contextlib, io, json, os, sys, tempfile, unittest
 
