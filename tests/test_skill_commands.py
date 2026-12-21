@@ -11,9 +11,11 @@ SKILLS = sorted(glob.glob(os.path.join(ROOT, ".claude", "skills", "**", "*.md"),
 # commands an agent copies: the skills, the README, CLAUDE.md, the profile template and the illustration styles
 DOCS = SKILLS + [os.path.join(ROOT, f) for f in ("README.md", "CLAUDE.md", "profile.example/README.md")] + sorted(
     glob.glob(os.path.join(ROOT, "presets", "illustration", "styles", "*", "style.md")))
-# python3 running a toolkit script, a test or a module; `python3 -m venv` (creating .venv) is allowed
-BARE = re.compile(r"(?<![\w/.-])python3?\s+(?:src/|tests/|-[mc]\s+(?!venv\b))")
-VENV = re.compile(r"\.venv/bin/python")
+# any python (python3.12, /usr/bin/python3, interpreter flags first) running a toolkit script, a test, a module or
+# code; `python3 -m venv` (creating .venv) is allowed
+BARE = re.compile(r"(?<![\w/.~-])(?:[\w.~-]*/)*python[\d.]*\s+(?:-\S+\s+)*(?:\./)?(?:src/|tests/|-[mc]\s+(?!venv\b))")
+# a venv's python by path, whichever venv (.venv/, venv/, another checkout's)
+VENV = re.compile(r"bin/python")
 # a file or folder under profile/ that skips the author's folder (src/vtk/authors.py)
 OLD_PROFILE = re.compile(r"(?<![\w.-])profile/(?!<author>/)[\w.-]")
 
@@ -33,10 +35,14 @@ class SkillCommands(unittest.TestCase):
 
     def test_the_python_check_catches_both_spellings(self):
         for line in ("python3 src/vtk/cuts.py", "python3 -m unittest discover tests", "`.venv/bin/python -c 'x'`",
-                     "VTK_E2E=1 python -m unittest tests.test_e2e_long", ".venv/bin/python src/vtk/x.py"):
+                     "VTK_E2E=1 python -m unittest tests.test_e2e_long", ".venv/bin/python src/vtk/x.py",
+                     "python3 -u src/vtk/render.py", "python3.12 src/vtk/cuts.py", "/usr/bin/python3 src/vtk/cuts.py",
+                     "python3 ./src/vtk/cuts.py", "python3 -B -m unittest", "venv/bin/python src/vtk/x.py",
+                     "~/.pyenv/shims/python3 tests/test_render.py", "python3 -m pip install -r requirements.txt"):
             self.assertTrue(BARE.search(line) or VENV.search(line), line)
         for line in ("python3 -m venv .venv && .venv/bin/pip install -r requirements.txt", "bin/py src/vtk/cuts.py",
-                     "sudo apt install ffmpeg python3-venv", "bin/test tests.test_render"):
+                     "sudo apt install ffmpeg python3-venv", "bin/test tests.test_render", "python3 -B -m venv .venv",
+                     "Python 3.11 or newer; Python tests/ live in tests/", "bin/py -u src/vtk/render.py"):
             self.assertFalse(BARE.search(line) or VENV.search(line), line)
 
     def test_authors_files_are_the_authors(self):
