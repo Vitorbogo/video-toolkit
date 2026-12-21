@@ -9,6 +9,10 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     So a different title on the 16:9 goes in "youtube": {"title": .., "highlight": ..} (no second spec needed).
   - "variants": [{"name": "A", ...}, ...] generates one pair of covers per variant
     (cover_<name>_9x16_1080x1920.png / cover_<name>_16x9_1280x720.png); without variants: cover_9x16_... and cover_16x9_...
+  - "formats": ["youtube", "vertical"] (top level only): which covers to make. Default from the video's kind (its
+    preset.json "kind", preset.kind): a short makes both; a long video only the 16:9, its primary cover (YouTube shows
+    it in the feed, search and suggestions), and a 9:16 only when asked ("formats": ["youtube", "vertical"]).
+    "formats" must keep the kind's primary cover (long: "youtube"; short: "vertical"). --only must name one of them.
   - highlight: word(s) of the title painted in the highlight colour. Compared without punctuation and case
     ("homem" finds "homem?"); several words = a sequence in the title. Not found: warning.
   - face_x (fraction 0-1 of the width) only affects the 16:9: centres the square face crop. The 9:16 uses the
@@ -17,8 +21,10 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - Automatic neutral face (run src/vtk/face.py first; it writes face.json next to the spec):
     "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...); "auto:3" uses the 3rd.
     "face_x": "auto" centres the 16:9 on the face in that frame (or in the nearest analysed frame).
-    The times used go to covers/covers.json (publish.py reads the TikTok frame from there).
-  - "face_region": {"x", "y", "w", "h"} (top level only): this video's face strip, in pixels of the 1080x1920 canvas,
+    The times used go to covers/covers.json, with each cover's file name (publish.py reads the covers and the
+    TikTok frame from there).
+  - "face_region": {"x", "y", "w", "h"} (top level only): this video's face strip, in pixels of its canvas (1080x1920
+    vertical, 1920x1080 horizontal: a long video's face comes from its own 16:9 frame),
     when the layout's camera box doesn't match the video. Wins over the thumbnail preset's and over the layout
     (--layout); face.py reads it from the same file. Outside the canvas: error. Precedence: src/vtk/facestrip.py.
   - "layout": <name> (top level or variant; not in a format block: a layout gives both formats) draws one of the
@@ -40,7 +46,8 @@ Craft rule (safe band): every layout box sits inside its format's "safe" band (9
 grid keeps), checked on the preset (check_layouts) and on what is drawn; a cover shows on the channel tab, in search
 and on shelves, not in the Shorts feed (it autoplays the opening).
 Craft rule (no blurred face): a layout box is filled by cutting the picture to its shape around the face; enlarging
-past the preset's layouts.max_zoom is refused (use a taller face_region, or another layout).
+past the preset's layouts.max_zoom is refused (use a taller face_region, or another layout). The default 16:9's face
+square obeys it too (youtube-horizontal's 480x270 picture-in-picture would be enlarged 2.67x: use screen_banner).
 Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): --name reads
 clean.mp4 (render.py's picture without them, the same frames as final.mp4) when present, and the strip is the whole
 camera box; on final.mp4, when they sit on the camera, facestrip.strip() keeps the larger side of it, and face.py
@@ -52,6 +59,11 @@ width (a face is never zoomed past the frame: a taller strip is cut around the f
 width is refused: use a taller face_region), centred in that room. When the room is under min_h the title shrinks
 toward size_min; if it still is, error (shorten the texts). A preset without face.min_h/max_h, or with the old
 y_min, is refused (a full copy: add them, or inherit with "base").
+Craft rule (YouTube thumbnail): every 16:9 cover is the size YouTube takes for a custom thumbnail and under its
+file-size limit (presets/publish.json limits.youtube.thumbnail, also checked by publish.py), else refused before
+anything is written: an upload YouTube rejects is no cover.
+Craft rule (distinct variants, long video): two variants that draw the same 16:9 cover are refused: YouTube's Test &
+Compare (up to 3 thumbnails, long videos only) learns nothing from twins. Vary the layout, expression, frame or text.
 Long texts: the font shrinks until it fits (limits in the preset); if it still does not fit, error asking for shorter text.
 Before writing, deletes from the output folder the cover_*.png this spec no longer generates (renamed/removed variant).
 
@@ -65,13 +77,13 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it draws nothing and says
   it skipped.
 """
-import argparse, functools, glob, json, os, re, sys, unicodedata
+import argparse, functools, glob, io, json, os, re, sys, unicodedata
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand as brand_mod, facestrip, ff, hook, levels, preset
+from vtk import authors, brand as brand_mod, facestrip, ff, hook, levels, preset, publish
 from vtk.face import EXPRESSIONS, files as face_files
 from vtk import video as workspace
 
@@ -79,9 +91,11 @@ TEXTS = ("title", "highlight", "kicker", "footer")
 OPTIONS = ("time_s", "face_x") + TEXTS
 COVER = ("layout", "expression")  # top level and variant only: a layout gives both formats
 FORMATS = ("vertical", "youtube")
+KIND_FORMATS = {"short": FORMATS, "long": ("youtube",)}  # what a spec without "formats" makes (docstring)
+PRIMARY = {"short": "vertical", "long": "youtube"}  # the cover a spec's "formats" must keep (docstring)
 PRESET_FMT = {"vertical": "vertical_9x16", "youtube": "youtube_16x9"}
 DEFAULT_PRESET = "presets/thumbnail.json"
-FILES = {"vertical": "cover%s_9x16_1080x1920.png", "youtube": "cover%s_16x9_1280x720.png"}  # names used by publish.py
+FILES = {"vertical": "cover%s_9x16_1080x1920.png", "youtube": "cover%s_16x9_1280x720.png"}  # in covers.json for publish.py
 
 AUTO_T = re.compile(r"auto(:[1-9][0-9]*)?$")
 hexrgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
@@ -108,6 +122,12 @@ def _check(d, where, valid, errors):
 
 def variants(S):
     return S.get("variants") or [{}]
+
+
+def formats_of(S, kind="short"):
+    """The formats the spec makes, in FORMATS order: its "formats", else the video kind's (KIND_FORMATS)."""
+    chosen = S.get("formats") or KIND_FORMATS[kind]
+    return tuple(f for f in FORMATS if f in chosen)
 
 
 def resolve(S, v, fmt, time=None, face_x=None):
@@ -147,12 +167,18 @@ def expression_of(S, v, P):
     return (P["layouts"][L].get("expression") if L else None) or "neutral"
 
 
-def validate(S, P=None):
-    """SystemExit listing every error of the spec. P: the thumbnail preset (its layout names; default: the base one)."""
+def validate(S, P=None, kind="short"):
+    """SystemExit listing every error of the spec. P: the thumbnail preset (its layout names; default: the base one).
+    kind: the video's (preset.kind), which picks the formats a spec without "formats" makes."""
     if not isinstance(S, dict): sys.exit("spec: thumb.json must be an object {...}")
     P = P or preset.load(DEFAULT_PRESET)
     errors = []
-    _check(S, "spec", OPTIONS + COVER + FORMATS + ("variants", "face_region"), errors)
+    _check(S, "spec", OPTIONS + COVER + FORMATS + ("variants", "face_region", "formats"), errors)
+    fs = S.get("formats")
+    if "formats" in S and not (isinstance(fs, list) and fs and all(f in FORMATS for f in fs) and len(set(fs)) == len(fs)):
+        errors.append("formats must be a list of %s, each at most once (got %r)" % (" and ".join(FORMATS), fs))
+    elif "formats" in S and PRIMARY[kind] not in fs:
+        errors.append("formats must include %s, a %s video's primary cover (got %r)" % (PRIMARY[kind], kind, fs))
     _check_cover(S, "spec", P, errors)
     for f in FORMATS:
         if f in S: _check(S[f], f, OPTIONS, errors)
@@ -177,7 +203,7 @@ def validate(S, P=None):
                     if f in v: _check(v[f], "%s.%s" % (where, f), OPTIONS, errors)
     if not errors:
         for v in variants(S):
-            for f in FORMATS:
+            for f in formats_of(S, kind):
                 o, where = resolve(S, v, f), "%s%s" % ("variant %s, " % v["name"] if v else "", f)
                 if not o["title"].strip(): errors.append("missing title (%s)" % where)
                 if o.get("time_s") is None: errors.append("missing time_s (%s)" % where)
@@ -197,11 +223,11 @@ def _has_auto(o):
     return isinstance(o.get("time_s"), str) or o.get("face_x") == "auto"
 
 
-def auto_expressions(S, P=None):
+def auto_expressions(S, P=None, kind="short"):
     """The set of expressions whose face.json the (already validated) spec needs: those of the variants with an
-    "auto" in time_s or face_x (expression_of). Empty when none has one."""
+    "auto" in time_s or face_x (expression_of), in the formats it makes. Empty when none has one."""
     P = P or preset.load(DEFAULT_PRESET)
-    return {expression_of(S, v, P) for v in variants(S) for f in FORMATS if _has_auto(resolve(S, v, f))}
+    return {expression_of(S, v, P) for v in variants(S) for f in formats_of(S, kind) if _has_auto(resolve(S, v, f))}
 
 
 def read_face(path, video, region=None, expression="neutral"):
@@ -399,14 +425,19 @@ def box_of(B):
     return B["x"], B["y"], B["x"] + B["w"], B["y"] + B["h"]
 
 
+def check_zoom(im, zoom, w, h, max_zoom, what):
+    """SystemExit when im would be enlarged zoom times (past max_zoom) to fill a w x h box (craft rule: no blurred face)."""
+    if zoom > max_zoom + 1e-9:
+        sys.exit("cover: %s (%dx%d) would be enlarged %.2fx to fill a %dx%d box, over layouts.max_zoom %g: use a "
+                 "taller face_region, or another layout" % (what, im.width, im.height, zoom, w, h, max_zoom))
+
+
 def fill_box(im, B, at_x, at_y, max_zoom, what):
     """im cut to the shape of box B around (at_x, at_y) (fractions; None: the face OpenCV finds, else the centre) and
     scaled to it. Craft rule: a picture is never enlarged past max_zoom (the preset's layouts.max_zoom) to fill a box:
     beyond it a face blurs on a phone; refused, naming what was too small."""
     w, h = B["w"], B["h"]; zoom = max(w / im.width, h / im.height)
-    if zoom > max_zoom + 1e-9:
-        sys.exit("cover: %s (%dx%d) would be enlarged %.2fx to fill a %dx%d box, over layouts.max_zoom %g: use a "
-                 "taller face_region, or another layout" % (what, im.width, im.height, zoom, w, h, max_zoom))
+    check_zoom(im, zoom, w, h, max_zoom, what)
     cx, cy = face_center(im, at_x, at_y)
     cw, ch = min(im.width, int(round(w / zoom))), min(im.height, int(round(h / zoom)))
     x0, y0 = band(im.width, cw, cx / im.width), band(im.height, ch, cy / im.height)
@@ -491,6 +522,14 @@ class Cover:
         inside(boxes, W, top, bot, fmt)
         return im
 
+    def max_zoom(self):
+        """layouts.max_zoom, which the default 16:9 face square obeys too (a preset with no layouts must still hold it)."""
+        mz = (self.P.get("layouts") or {}).get("max_zoom")
+        if mz is None:
+            sys.exit("preset: layouts has no max_zoom (the most a picture is enlarged to fill its box): add it (see "
+                     "presets/thumbnail.json), or inherit it with \"base\": \"presets/thumbnail.json\"")
+        return mz
+
     @staticmethod
     def paste(im, pic, B, boxes, name):
         if B.get("radius"): pic = rounded(pic, B["radius"]); im.paste(pic, (B["x"], B["y"]), pic)
@@ -561,6 +600,7 @@ class Cover:
         W, H, (top, bot), mx = L["w"], L["h"], L["safe"], L["margin_x"]
         K, T, Ft, tw = L["kicker"], L["title"], L["footer"], W - H - L["margin_x"] - L["margin_right"]
         im = Image.new("RGB", (W, H), C["background"]); d = ImageDraw.Draw(im); boxes = []
+        check_zoom(face, H / min(face.size), H, H, self.max_zoom(), "the face strip")
         im.paste(square(face, o["face_x"], o.get("face_y")).resize((H, H)), (W - H, 0))
         d.rectangle((W - H - 10, 0, W - H, H), fill=C["highlight"])
         ty = T["y"] + self.kicker(d, o, mx, K, tw, boxes, "16:9")
@@ -588,14 +628,50 @@ def sheet(video, ts, P, out, region):
     return p
 
 
-def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None, brand=None):
+def thumbnail_limits():
+    """presets/publish.json, whose limits.youtube.thumbnail every 16:9 cover must meet (publish.thumbnail_errors)."""
+    with open(preset.resolve(publish.PRESET), encoding="utf-8") as f: return json.load(f)
+
+
+def png_bytes(imgs, limits):
+    """[(file, fmt, image)] -> {file: PNG bytes}, refusing (SystemExit) a 16:9 cover YouTube would reject."""
+    data, errors = {}, []
+    for nm, fmt, im in imgs:
+        b = io.BytesIO(); im.save(b, format="PNG"); data[nm] = b.getvalue()
+        if fmt == "youtube": errors += publish.thumbnail_errors(nm, im.size, len(data[nm]), limits)
+    if errors:
+        sys.exit("cover: " + "; ".join(errors) + ": nothing written. Pick another frame or layout (a busy frame "
+                 "compresses worse), or check presets/thumbnail.json youtube_16x9 w/h")
+    return data
+
+
+def distinct(imgs):
+    """SystemExit when two variants draw the same 16:9 cover (long video: craft rule in the docstring)."""
+    seen = {}
+    for nm, fmt, im in imgs:
+        if fmt != "youtube": continue
+        key = im.tobytes()
+        if key in seen:
+            sys.exit("cover: %s and %s are the same picture: YouTube's Test & Compare learns nothing from twins. Give "
+                     "the variants another layout, expression, frame (time_s) or text" % (seen[key], nm))
+        seen[key] = nm
+
+
+def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None, brand=None,
+        limits=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
     faces: {expression: dict from its face.json} (the ones auto_expressions names). region: the face strip
     (facestrip.strip(); default: the base layout's). layout: the video's preset, whose slide panel a screen layout
-    shows (facestrip.slide; default: the base preset). brand: brand.load()'s slots (Cover)."""
-    validate(S, P)
+    shows (facestrip.slide; default: the base preset) and whose kind picks the formats (formats_of). brand:
+    brand.load()'s slots (Cover). limits: presets/publish.json (default: thumbnail_limits())."""
+    kind = preset.kind(layout) if layout else "short"
+    validate(S, P, kind)
+    made = formats_of(S, kind)
+    if only and only not in made:
+        sys.exit("--only %s: this spec makes %s (a %s video): add \"formats\": %s to thumb.json to make it"
+                 % (only, " and ".join(made), kind, json.dumps(list(made) + [only])))
     region = region or facestrip.strip(P, region=S.get("face_region"))
-    fmts = (only,) if only else FORMATS
+    fmts = (only,) if only else made
     cover, frames, screens, imgs, used = Cover(P, brand), {}, {}, [], {}
     panel = None
     for vi, v in enumerate(variants(S)):
@@ -603,32 +679,37 @@ def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=
         for fmt in fmts:
             o = auto(resolve(S, v, fmt, time, face_x), (faces or {}).get(expression_of(S, v, P)), vi)
             t = float(o["time_s"])
-            used.setdefault(v.get("name", ""), {})[fmt] = {"time_s": t, "face_x": o["face_x"]}
+            used.setdefault(v.get("name", ""), {})[fmt] = {"time_s": t, "face_x": o["face_x"], "file": FILES[fmt] % suf}
             if t not in frames: frames[t] = tune(frame(video, t, region), P["image"])
             screen = None
             if o["layout"] and "screen" in P["layouts"][o["layout"]][PRESET_FMT[fmt]]:
                 panel = panel or facestrip.slide(layout, captions=os.path.basename(video) != workspace.CLEAN) or {}
                 if panel and t not in screens: screens[t] = tune(frame(video, t, panel), P["image"])
                 screen = screens.get(t)
-            imgs.append((FILES[fmt] % suf, cover.draw(fmt, frames[t], o, screen)))
+            imgs.append((FILES[fmt] % suf, fmt, cover.draw(fmt, frames[t], o, screen)))
             print("%s%s: frame %gs%s" % (fmt, " " + v["name"] if v else "", t,
                                          " face_x %s" % o["face_x"] if fmt == "youtube" else ""))
-    valid = {FILES[f] % ("_" + v["name"] if v else "") for v in variants(S) for f in FORMATS}
+    if kind == "long": distinct(imgs)
+    data = png_bytes(imgs, limits or thumbnail_limits())
+    valid = {FILES[f] % ("_" + v["name"] if v else "") for v in variants(S) for f in made}
     os.makedirs(out, exist_ok=True)
     for p in sorted(glob.glob(os.path.join(out, "cover_*.png"))):
         if os.path.basename(p) not in valid: os.remove(p); print("removed (the spec no longer generates it):", p)
-    made = {}
-    for nm, im in imgs:
-        p = os.path.join(out, nm); im.save(p); made[nm] = p; print("  ->", p)
+    written = {}
+    for nm, _, _ in imgs:
+        p = os.path.join(out, nm)
+        with open(p, "wb") as f: f.write(data[nm])
+        written[nm] = p; print("  ->", p)
     mp = os.path.join(out, "covers.json")  # frames used (publish.py reads the TikTok time from here)
     try:
         with open(mp, encoding="utf-8") as f: prev = json.load(f)
     except (OSError, ValueError): prev = {}
-    if only:  # --only: keep the other format from the previous record
+    if only:  # --only: keep the other format from the previous record, while the spec still makes its file
         for name, fs in prev.items():
-            for f, val in fs.items(): used.setdefault(name, {}).setdefault(f, val)
+            for f, val in fs.items():
+                if isinstance(val, dict) and val.get("file") in valid: used.setdefault(name, {}).setdefault(f, val)
     with open(mp, "w", encoding="utf-8") as f: json.dump(used, f, ensure_ascii=False, indent=1, sort_keys=True)
-    return made
+    return written
 
 
 def main(argv=None):
@@ -638,7 +719,7 @@ def main(argv=None):
     ap.add_argument("--spec", help="default: videos/<name>/thumb.json")
     ap.add_argument("--out", default=None, help="covers folder (default: <spec folder>/covers)")
     ap.add_argument("--preset", default="presets/thumbnail.json")
-    ap.add_argument("--only", choices=FORMATS, default=None, help="generate only one format")
+    ap.add_argument("--only", choices=FORMATS, default=None, help="generate only one of the formats the spec makes")
     ap.add_argument("--time", type=float, default=None, help="overrides time_s of every cover")
     ap.add_argument("--face-x", type=float, default=None, help="overrides face_x (fraction 0-1; only changes the 16:9)")
     ap.add_argument("--face", default=None, help="face.json from face.py (default: the one in the spec folder)")
@@ -663,14 +744,13 @@ def main(argv=None):
     region = facestrip.for_cli(P, a.layout, v, a.video, a.spec)
     if a.sheet:
         ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
-    validate(S, P)
-    need = auto_expressions(S, P) | ({"neutral"} if a.face else set())
+    VP = preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET))
+    validate(S, P, preset.kind(VP))
+    need = auto_expressions(S, P, preset.kind(VP)) | ({"neutral"} if a.face else set())
     here = os.path.dirname(os.path.abspath(a.spec))
     faces = {e: read_face(a.face if a.face and e == "neutral" else os.path.join(here, face_files(e)[0]), a.video,
                           region, e) for e in sorted(need)}
-    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region,
-               preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)),
-               cover_brand(v, a.author))
+    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region, VP, cover_brand(v, a.author))
 
 
 def cover_brand(v, author):

@@ -154,6 +154,8 @@ python3 src/vtk/face.py --name <name> --expression reaction   # -> face_reaction
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
 python3 src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
 #    a variant's "layout" (reaction, screen_banner, boxed: presets/thumbnail.json "layouts") changes its arrangement
+#    a long video (preset "kind": "long") makes only the 16:9, its primary cover: 3 variants for YouTube Test & Compare;
+#    "formats": ["youtube", "vertical"] in thumb.json adds the 9:16
 python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 # 6. publishing: checks platform limits and generates videos/<name>/publish.md (titles, description, caption, hashtags, cover)
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover
