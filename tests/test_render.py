@@ -1,8 +1,9 @@
-"""render.py: frame grid, resume by hash, captions, crops, blur and a real render (if ffmpeg is available).
+"""render.py: frame grid, resume by hash (and that clip_hash sees every input clip_cmd draws), captions, crops, blur
+and a real render (if ffmpeg is available).
 
     python3 -m unittest discover tests
 """
-import array, contextlib, io, os, shutil, sys, tempfile, unittest
+import array, ast, builtins, contextlib, functools, inspect, io, os, shutil, sys, tempfile, textwrap, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -144,6 +145,8 @@ class Resume(unittest.TestCase):
         base = self.h()
         self.assertEqual(base, self.h())
         self.assertNotEqual(base, render.clip_hash(SEG, 1.0, P, "", 1.0, "20", self.video, (self.video, 2.0)))
+        # #122's inputs: the captions shown are ev and wt, the caption style per view the subtitles block, and the
+        # bare clip hashes as the clean one (test_clean_clip_hash_leaves_the_captions_out)
         changes = [self.h(c=dict(SEG, ev=[[0.1, 1.2, "other"]])), self.h(c=dict(SEG, wt=[[0.1, 0.5, 0.9]])), self.h(c=dict(SEG, e=2.6)), self.h(z=1.1),
                     self.h(c=dict(SEG, blur=[[0, 1, 0, 0, 10, 10]])), self.h(cam=",eq"), self.h(scale=0.5),
                     self.h(crf="30"), self.h(P=preset.merge(P, {"subtitles": {"size": 70}})),
@@ -206,6 +209,175 @@ class Resume(unittest.TestCase):
               for x in ({}, {"view": "pip", "frame": fr}, {"view": "pip", "frame": dict(fr, color="#FFFFFF")},
                         {"view": "camera"}, {"view": "screen"})}
         self.assertEqual(len(hs), 5)
+
+
+# clip_cmd's parameters that clip_hash does not take by name, each with where the hash sees it instead. Parameters
+# only: every segment key and preset block clip_cmd reads must be one clip_hash reads, with no exception.
+NOT_HASHED = {
+    "nq": "the clip's frames: (e - s) * canvas.fps, and e, s and canvas are hashed (clips() writes e = s + nq / fps)",
+    "size": "the recording's frame size: hashed through the recording's path, size and mtime",
+    "caption": "the caption PNGs: drawn from c's ev/wt, P's subtitles, scale and lang, hashed while captions is True",
+    "out": "the file written: its name, never its pixels",
+}
+READERS = ("get", "setdefault", "pop")  # dict methods that read the one key they are given
+PROJECT = tuple(os.path.join(ROOT, d) + os.sep for d in ("src", "tests"))  # code whose reads are followed
+
+
+class Unreadable(AssertionError):
+    """A read of a tracked dict the scanner cannot name a key for: the message names the function and the code."""
+
+
+@functools.lru_cache(maxsize=None)
+def syntax(fn):
+    """fn's FunctionDef (or Lambda) node, parsed from its source."""
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    except SyntaxError:
+        raise Unreadable(f"{fn.__qualname__}: its source does not parse on its own") from None
+    nodes = [n for n in ast.walk(tree) if isinstance(n, ast.Lambda)] if fn.__name__ == "<lambda>" else tree.body[:1]
+    if len(nodes) != 1: raise Unreadable(f"{fn.__qualname__}: not the only lambda on its line")
+    return nodes[0]
+
+
+def project(obj):
+    """(plain function, how many leading parameters the call fills itself) if obj is project code (src/, tests/),
+    else None: builtins, the standard library, classes. They can't know the preset's blocks or the segment's keys."""
+    fn, skip = (obj.__func__, 1) if inspect.ismethod(obj) else (obj, 0)
+    if not inspect.isfunction(fn): return None
+    try: path = os.path.abspath(inspect.getsourcefile(fn) or "")
+    except TypeError: return None
+    return (fn, skip) if path.startswith(PROJECT) else None
+
+
+def keys_read(fn, param):
+    """The keys fn reads off its dict parameter `param`: name["k"] and name.get("k" (or setdefault, pop) on the
+    parameter and on its plain aliases (Q = P; a, b = P, c), and, followed with the same rules, in every project
+    function or local lambda/def that gets one of them as an argument (any position, or by keyword). Read on the
+    syntax tree: comments, strings and spacing don't count. Raises Unreadable on a read it can't name: a key that is
+    not a string literal (P[k]), the whole dict spread or walked (**P, P.items()), or a call it can't resolve to code."""
+    return scan(syntax(fn), {param}, fn.__globals__, fn.__qualname__, set())
+
+
+def scan(node, names, glb, where, seen):
+    if (id(node), frozenset(names)) in seen: return set()
+    seen.add((id(node), frozenset(names)))
+    tracked, local = set(names), {}
+    while True:  # aliases of aliases, to a fixpoint
+        size = len(tracked)
+        for n in ast.walk(node):
+            if isinstance(n, ast.Assign):
+                for target in n.targets:
+                    pairs = (zip(target.elts, n.value.elts) if isinstance(target, (ast.Tuple, ast.List))
+                             and isinstance(n.value, (ast.Tuple, ast.List)) else [(target, n.value)])
+                    for t, v in pairs:
+                        if isinstance(t, ast.Name) and isinstance(v, ast.Name) and v.id in tracked: tracked.add(t.id)
+                        if isinstance(t, ast.Name) and isinstance(v, ast.Lambda): local[t.id] = v
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n is not node:
+                local[n.name] = n
+        if len(tracked) == size: break
+    is_tracked = lambda x: isinstance(x, ast.Name) and x.id in tracked
+    code = lambda n: f"{where}: `{ast.unparse(n)}`"
+
+    def literal(key, n):
+        if isinstance(key, ast.Constant) and isinstance(key.value, str): return key.value
+        raise Unreadable(f"{code(n)} reads a key the test can't name: use a string literal")
+
+    keys = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Subscript) and is_tracked(n.value):
+            keys.add(literal(n.slice, n))
+        elif isinstance(n, ast.Attribute) and is_tracked(n.value) and n.attr not in READERS:
+            raise Unreadable(f"{code(n)} reads the dict another way than a key at a time: read each key by name")
+        elif isinstance(n, ast.Call):
+            if isinstance(n.func, ast.Attribute) and is_tracked(n.func.value) and n.func.attr in READERS:
+                keys.add(literal(n.args[0] if n.args else None, n))
+            handed = [(i, a.id) for i, a in enumerate(n.args) if is_tracked(a)]
+            handed += [(k.arg, k.value.id) for k in n.keywords if is_tracked(k.value)]
+            if any(arg is None for arg, _ in handed): raise Unreadable(f"{code(n)} spreads the dict: read each key by name")
+            if handed: keys |= scan_call(n, handed, local, glb, where, seen)
+    return keys
+
+
+def scan_call(call, handed, local, glb, where, seen):
+    """The keys read by the function `call` calls, off the tracked dicts it hands it ([(position or keyword, name)])."""
+    f, unresolved = call.func, Unreadable(f"{where}: `{ast.unparse(call)}` hands the dict to code the test can't find")
+    if isinstance(f, ast.Name) and f.id in local:
+        node, callee_glb, name, skip = local[f.id], glb, f"{where}.{f.id}", 0
+    else:
+        chain = []
+        while isinstance(f, ast.Attribute): chain.insert(0, f.attr); f = f.value
+        if isinstance(f, ast.Constant): return set()  # a method of a literal: ", ".join(P)
+        if not isinstance(f, ast.Name): raise unresolved
+        obj = glb[f.id] if f.id in glb else getattr(builtins, f.id) if hasattr(builtins, f.id) else None
+        if obj is None: raise unresolved  # a local variable holding a callable
+        for attr in chain:
+            if not hasattr(obj, attr): raise unresolved
+            obj = getattr(obj, attr)
+        found = project(obj)
+        if found is None: return set()
+        fn, skip = found
+        node, callee_glb, name = syntax(fn), fn.__globals__, fn.__qualname__
+    a = node.args
+    positional, named = [p.arg for p in a.posonlyargs + a.args][skip:], {p.arg for p in a.args + a.kwonlyargs}
+    params = set()
+    for arg, _ in handed:
+        if isinstance(arg, int) and arg < len(positional): params.add(positional[arg])
+        elif isinstance(arg, str) and arg in named: params.add(arg)
+        else: raise Unreadable(f"{where}: `{ast.unparse(call)}` hands the dict to *args or **kwargs")
+    return scan(node, params, callee_glb, name, seen)
+
+
+def _grade(P): return P["grade"]
+def _via(x, preset_): return _grade(preset_)  # a helper calling a helper, handed the preset second
+def _tilt(seg): return seg.get( "tilt")  # noqa: E201 (the spacing is the test)
+
+
+def _draws(c, P):
+    # P["comment"] and c["comment"] are no reads
+    Q, seg = P, c
+    pick = lambda d: d["pick"]
+    P = dict(P, extra=1)
+    return (Q["alias"], seg["seg_alias"], _via(1, preset_=P), _tilt(c), pick(P), len(P), preset.camera_box(P),
+            c.get("pan", 0), ", ".join(P))
+
+
+class HashCoverage(unittest.TestCase):
+    """clip_hash must see every input clip_cmd draws: one it misses reuses a stale clip without a word (#132). Each
+    check fails naming the input; add it to clip_hash (or, a parameter only, to NOT_HASHED with where the hash sees
+    it). keys_read reads the code, so the comparison has limits:
+    - it fails, rather than guesses, on a read it can't name a key for (P[k], **P, P.items(), a call it can't find);
+    - what escapes it: a dict that flows through a container or an expression (f([P]), d = {"p": P}, P if x else Q),
+      an alias other than a plain assignment, a dict method handed on uncalled (map(c.get, keys)), and code
+      outside src/ and tests/ (json.dumps(P) is not followed). An input clip_cmd reads that way must be added to
+      clip_hash by hand, like a key that escapes tests/test_edit_keys.py (CODING_STANDARDS rule 3);
+    - it compares what clip_hash reads, not what it hashes or when: a key read only under a condition (c's view and
+      frame only when there is a view, P's hook only with a hook and captions) passes whatever condition clip_cmd
+      reads it under. The behaviour tests in Resume cover those conditions."""
+    def test_every_parameter_is_hashed(self):
+        cmd, hashed = (set(inspect.signature(f).parameters) for f in (render.clip_cmd, render.clip_hash))
+        self.assertEqual(sorted(cmd - hashed - set(NOT_HASHED)), [], "clip_cmd parameter clip_hash does not take")
+        self.assertEqual(sorted(set(NOT_HASHED) - cmd), [], "NOT_HASHED names no clip_cmd parameter: drop it")
+
+    def test_every_segment_key_is_hashed(self):
+        cmd, hashed = (keys_read(f, "c") for f in (render.clip_cmd, render.clip_hash))
+        self.assertLessEqual({"s", "ss", "blur", "view"}, cmd)  # the scanner still finds clip_cmd's reads
+        self.assertEqual(sorted(cmd - hashed), [], "segment key clip_cmd reads, clip_hash does not")
+
+    def test_every_preset_block_is_hashed(self):
+        cmd, hashed = (keys_read(f, "P") for f in (render.clip_cmd, render.clip_hash))
+        self.assertLessEqual({"canvas", "layout", "source"}, cmd)  # the scanner still finds clip_cmd's reads
+        self.assertEqual(sorted(cmd - hashed), [], "preset block clip_cmd reads, clip_hash does not")
+
+    def test_the_scanner_catches_a_new_read(self):
+        self.assertEqual(keys_read(_draws, "P"), {"alias", "grade", "pick", "layout", "canvas"})
+        self.assertEqual(keys_read(_draws, "c"), {"seg_alias", "tilt", "pan"})
+        def var(P, k): return P[k]
+        def walk(P): return P.items()
+        def spread(P): return dict(**P)
+        def handed(P, f): return f(P)
+        for fn, code in ((var, r"P\[k\]"), (walk, r"P\.items"), (spread, r"dict\(\*\*P\)"), (handed, r"f\(P\)")):
+            with self.subTest(fn.__name__), self.assertRaisesRegex(Unreadable, rf"{fn.__name__}: `{code}"):
+                keys_read(fn, "P")
 
 
 class CaptionLang(unittest.TestCase):
