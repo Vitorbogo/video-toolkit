@@ -1,0 +1,13 @@
+#!/bin/sh
+# The project's Python, from any checkout: this checkout's .venv/, else the main checkout's (a git worktree has
+# none of its own). Never the system python3, which lacks the packages.
+#   bin/py src/vtk/<script>.py ...      bin/py -m unittest ...      bin/py -c "import numpy"
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P) || exit 1
+common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && main=$(dirname "$common")
+for dir in "$root" ${main:+"$main"}; do
+  if [ -x "$dir/.venv/bin/python" ]; then exec "$dir/.venv/bin/python" "$@"; fi
+done
+where=$root; [ -n "$main" ] && [ "$main" != "$root" ] && where="$root or $main"
+echo "bin/py: no .venv/ in $where. Create it in the main checkout:" >&2
+echo "  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2
+exit 127

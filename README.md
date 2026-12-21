@@ -17,7 +17,7 @@ authors; a video names its own); the agent creates the folder from the `profile.
 | `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
 | `.cache/` | Lucide icons for the `flat-icons` illustration style (`lucide-static`, pinned version, ISC/MIT), downloaded by `npm` the first time `illustration.py icons` runs. **Outside git.** |
 | `sfx/` | Short sound effects (whoosh, pops, click), **generated** by `src/vtk/sfx.py generate`. The only `.wav` files in git. |
-| `tests/` | Tests (`python3 -m unittest discover tests`; the ones that need ffmpeg or the model are skipped without them). Media tests run real ffmpeg on a lavfi recording (`tests/media.py`) and assert properties of the output (frames, samples, pixels), never filter text. The whole long-video flow, end to end: `tests/test_e2e_long.py`, only with `VTK_E2E=1` (slow). |
+| `tests/` | Tests (`bin/test`; the ones that need ffmpeg or the model are skipped without them). Media tests run real ffmpeg on a lavfi recording (`tests/media.py`) and assert properties of the output (frames, samples, pixels), never filter text. The whole long-video flow, end to end: `tests/test_e2e_long.py`, only with `VTK_E2E=1` (slow). |
 | `.claude/` | `skills/edit-video` (the agent's playbook: recording → `publish.md`, with the review checkpoints), `skills/publish-video` (how to write the metadata), `skills/sound-effects` (where each effect goes), `skills/illustrations` (animations in place of the slide, with HyperFrames), `skills/branding` (the author's colors, fonts and illustration styles) and `hooks/guard.py` (blocks media in git, deleting/moving a `.mov`, sending media out, paid APIs, paid or cloud HyperFrames commands and `snapshot --describe`, the third-party skill's `transcribe.py` without `--engine local`, `upload_parts.py`). |
 | `videos/<name>/` | **Everything for each video**: transcript, `edit.json`, `plan.json`, `preset.json`, clips (`render/`), final video, covers (`covers/`), `meta.json`, `publish.md`. **Outside git** (the repo is public and the content must not leak before the video is out). |
 
@@ -26,8 +26,10 @@ Runs on macOS and Linux (Windows untested). ffmpeg: `brew install ffmpeg` (Mac),
 (Debian/Ubuntu), `sudo dnf install ffmpeg` (Fedora, from RPM Fusion). The pinned Python packages have wheels for
 Linux x86_64 and ARM64. Illustrations also need Node 22+ (HyperFrames runs through `npx`).
 The Python packages live in a project environment, `.venv/` (outside git):
-`python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. In the commands below, `python3` is that
-environment's: run `source .venv/bin/activate` first, or replace `python3` with `.venv/bin/python`.
+`python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. The commands below run it through `bin/py`,
+which finds that environment from any checkout (the checkout's own `.venv/` first, else the main checkout's, so a git
+worktree without one uses the main's) and never falls back to the system `python3`; `bin/test` runs the tests with it
+(extra arguments go to `unittest`: `-k`, `-v`, `tests.<module>`).
 Optional: run the `branding` skill to set your colors, fonts and illustration styles (without it, the default
 brand in `presets/illustration/brand.json` applies).
 
@@ -54,15 +56,15 @@ flowchart LR
 
 ```bash
 # author profile: the folder the skills read for this video (edit.json "author", or the only profile)
-python3 src/vtk/authors.py which --name <name>
-python3 src/vtk/authors.py new --author <slug>       # a new author: profile/<slug>/ from profile.example/
-python3 src/vtk/authors.py migrate --author <slug>   # an older clone's flat profile/ into profile/<slug>/
+bin/py src/vtk/authors.py which --name <name>
+bin/py src/vtk/authors.py new --author <slug>       # a new author: profile/<slug>/ from profile.example/
+bin/py src/vtk/authors.py migrate --author <slug>   # an older clone's flat profile/ into profile/<slug>/
 
 # 0. per-video preset, started from the recording (ffprobe: size, a phone's rotation included, duration, fps)
-python3 src/vtk/layout.py --name <name> --video RECORDING.mov
+bin/py src/vtk/layout.py --name <name> --video RECORDING.mov
 #    proposes the format and why, writes nothing: portrait -> vertical; landscape longer than a Short can be
 #    (3 min, presets/publish.json) -> horizontal; shorter landscape -> the author's choice. Confirm it, then:
-python3 src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|horizontal [--camera-only] [--force]
+bin/py src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|horizontal [--camera-only] [--force]
 #    portrait (9:16, 3:4, a phone): writes videos/<name>/preset.json, camera only (presets/camera-vertical.json or
 #    camera-horizontal.json: no slide panel, the camera fills the canvas) with the largest centered crop of the
 #    canvas's shape; move it where the face is
@@ -77,19 +79,19 @@ python3 src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|
 #    (camera only) the camera crop is not the canvas's shape (it would stretch) or (horizontal) the canvas fps is
 #    not the recording's; a camera-only preset takes no --panel
 # 1. transcribe with per-word timing (free, local): audio, silences and windows are handled inside the script
-python3 src/vtk/transcribe_words.py --video RECORDING.mov --name <name>   # videos/<name>/transcript.json + .txt
+bin/py src/vtk/transcribe_words.py --video RECORDING.mov --name <name>   # videos/<name>/transcript.json + .txt
 #    (--audio x.wav instead of --video; --out DIR instead of --name; --model-dir if the model is not in models/)
 #    transcript.json gets "lang" (spoken language detected from the words; null when it can't tell)
 #    and "clock": "pts": every time is the recording's picture time, even when its audio starts later (src/vtk/clock.py;
 #    cuts.py refuses an older transcript without it; clock.py --name <name> --video RECORDING.mov converts it once)
-python3 src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
+bin/py src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
 #    measures the noise in the pauses between words (transcript.json) and the loudness (ebur128): when the default
 #    chain's gain would lift the noise past -60 dBFS, writes the near-neutral chain into videos/<name>/preset.json
 #    (no compressor, highpass 20 Hz, a target that keeps the noise down); otherwise writes nothing. Pauses under 1 s:
 #    the device decides (a phone, from the recording's metadata). Never replaces audio keys the preset sets without --force
 # 2. cuts decided by engine.py (the language's fillers, shortened pauses, edges from the audio) -> draft
 #    plan.json + edit-plan.md. Review cuts and captions with the author.
-python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scenes] [--force]
+bin/py src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scenes] [--force]
 #    reads videos/<name>/transcript.json, edit.json and preset.json by default (if they exist)
 #    adjustments in videos/<name>/edit.json, with times of the original recording (they survive --force):
 #      cut [[a, b, "note"]]          removes the words in the range (warns if it catches none)
@@ -111,7 +113,7 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #                                    "Shots" says where each lands; drawn by render.py
 #      punch [{"at": 41.2, "punch": false}]  no change of framing on that join (src/vtk/punch.py; false: none in this video)
 #      style, pauses, extra_fillers  engine.py keys
-#      level 2                       edit level, 1 to 4 (left out: 4): python3 src/vtk/levels.py lists what each
+#      level 2                       edit level, 1 to 4 (left out: 4): bin/py src/vtk/levels.py lists what each
 #                                    adds; the later scripts skip what it leaves out and say so
 #      chapters [{"at": 0, "title": "Intro"}, ...]  a long video's chapters (src/vtk/chapters.py): edit-plan.md
 #                                    groups the removals by chapter (obvious ones collapsed, doubtful ones in full),
@@ -124,34 +126,34 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #    plan.json keeps in "wt" the start of each word: the caption highlights the spoken word (text changed by
 #    a replace with a different word count falls back to an estimate from word length)
 # 2b. sound effects (skill sound-effects): videos/<name>/sfx.json, reviewed together with the cuts
-python3 src/vtk/sfx.py marks --name <name>   # times in the final video (plan.json), to pick the moments
-python3 src/vtk/sfx.py check --name <name>   # sfx.json against plan.json
+bin/py src/vtk/sfx.py marks --name <name>   # times in the final video (plan.json), to pick the moments
+bin/py src/vtk/sfx.py check --name <name>   # sfx.json against plan.json
 # 2c. illustrations (skill illustrations), only when the video lacks visual content or when asked
-python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <final video s>
+bin/py src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <final video s>
 #    videos/<name>/illustration/ (HyperFrames project from the style's example, brand.css, fonts) + style.json;
 #    --force replaces an existing project. Styles and variants: presets/illustration/styles/*/style.md
 #    Sized from the video's preset: 882x850 vertical, 1920x1080 on 16:9 with the camera's corner reserved
-python3 src/vtk/illustration.py previews [--out work/previews] [--preset presets/youtube-horizontal.json]   # every style x variant in the author's brand:
+bin/py src/vtk/illustration.py previews [--out work/previews] [--preset presets/youtube-horizontal.json]   # every style x variant in the author's brand:
 #    lint + snapshot each, prints the contact-sheet paths (skill branding)
-python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--style S [--variant V]]
+bin/py src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--style S [--variant V]]
 #    every style x variant rendered and put through render.py --panel (stand-in gray recording): fails when the
 #    panel shows as a box against canvas.bg, comes out blank or has anything but the ground under the 16:9 camera.
 #    ~3 min for all; needs Node
-python3 src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every 0.5 s: refuses it
+bin/py src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every 0.5 s: refuses it
 #    when blank or with anything but the ground under the camera (its preset's reserved area)
 # 3. preview and final: resumes where it stopped and redoes only the clips whose piece, preset or options changed
 #    output: render/clips/<hash>.mov (picture only, cut at the picture edit points, cached by content: a cut that
 #    moves clips does not redo them), render/sound.wav (the sound track, PCM, cut at the plan's pieces),
 #    render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
-python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
-python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
-python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter 2   # a long video's chapter 2
+bin/py src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
+bin/py src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
+bin/py src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter 2   # a long video's chapter 2
 #    alone (540p): render_prev/chapter02.mov, from the clips the whole preview reuses. --jobs N: clips encoded at once
 #    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    a long video: no captions on the picture unless edit.json "burn_captions": true (then one discreet line); its
 #    final render (level 2 up) writes videos/<name>/captions.<lang>.srt first; a cue that breaks a caption-file rule
 #    skips it (cuts.py lists that cue in edit-plan.md's "Subtitles refused") and the render goes on
-python3 src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short's, on request)
+bin/py src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short's, on request)
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
 #    horizontal screen + camera: edit.json "shots" switch each stretch's view (src/vtk/shots.py); a change moves
@@ -167,11 +169,11 @@ python3 src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
 #    the ok line ends with what the final limiter did: "limiter idle" or "limiter -1.9 dB (true peak in ..., limit ...)";
 #    chain on names the pre-limiter before it ("pre-limiter -3.0 dB (peak in ..., limit ...)" or "pre-limiter off")
-python3 src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it),
+bin/py src/vtk/postaudio.py --name <name>   # render/final.mov -> final.mp4, with sfx.json when it exists (--no-sfx skips it),
                                               # effects checked against plan.json and the render's duration first
 # 5. covers. First the frames with a neutral face (eyes open, mouth closed, head straight, sharp image), in ~3 s:
-python3 src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else final.mp4) -> face.json + face_candidates.jpg
-python3 src/vtk/face.py --name <name> --expression reaction   # -> face_reaction.json, for a thumb.json "reaction" layout
+bin/py src/vtk/face.py --name <name>   # reads videos/<name>/clean.mp4 (else final.mp4) -> face.json + face_candidates.jpg
+bin/py src/vtk/face.py --name <name> --expression reaction   # -> face_reaction.json, for a thumb.json "reaction" layout
 #    in thumb.json: "time_s": "auto" (variant A = 1st candidate, B = 2nd...) or "auto:3"; "face_x": "auto" centres
 #    the 16:9 on the face. Score weights in presets/thumbnail.json ("neutral"). A fixed number in time_s still works.
 #    The face strip is the camera box of the video's layout (videos/<name>/preset.json, or --layout): whole on
@@ -180,43 +182,43 @@ python3 src/vtk/face.py --name <name> --expression reaction   # -> face_reaction
 #    by its edge, or a large share of the frames are (EDGE_SHARE in face.py).
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
-python3 src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
+bin/py src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
 #    a variant's "layout" (reaction, screen_banner, boxed: presets/thumbnail.json "layouts") changes its arrangement
 #    a long video (preset "kind": "long") makes only the 16:9, its primary cover: 3 variants for YouTube Test & Compare;
 #    "formats": ["youtube", "vertical"] in thumb.json adds the 9:16
-python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
+bin/py src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 # 6. publishing: checks platform limits and generates videos/<name>/publish.md (titles, description, caption, hashtags, cover)
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover
 #    PROVISIONAL; after thumb.py, pick the cover and update it. On ERROR nothing is generated (the old one becomes .stale)
-python3 src/vtk/publish.py --name <name>   # video videos/<name>/final.mp4, covers videos/<name>/covers
+bin/py src/vtk/publish.py --name <name>   # video videos/<name>/final.mp4, covers videos/<name>/covers
 #    a long video: edit.json "chapters" go into the YouTube description as "0:00 Title" lines (final time, from
 #    plan.json); a list YouTube's rules refuse gets no timestamps. Level 1: publish.md only if the author wants it
 # 7. after posting: the numbers the author pastes at 48 h and 7 d (Studio screenshot / Ask Studio) -> videos/<name>/stats.json
-python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 --avg-viewed 88 --drops 2.5,11
+bin/py src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 --avg-viewed 88 --drops 2.5,11
 #    a long video: --impressions N --ctr P --avg-duration 3:24 in place of --viewed (its own table in compare)
-python3 src/vtk/stats.py compare   # published videos side by side at the same age (48 h, then 7 d), missing ones listed
+bin/py src/vtk/stats.py compare   # published videos side by side at the same age (48 h, then 7 d), missing ones listed
 ```
 
 A long horizontal video, in order (the same scripts; what changes is in `edit.json` and the preset's `"kind": "long"`;
 the agent's side: `.claude/skills/edit-video/long-form.md`):
 
 ```bash
-python3 src/vtk/layout.py --name <name> --video REC.mov                          # proposes the format; then
-python3 src/vtk/layout.py --name <name> --video REC.mov --format horizontal [--camera-only]
+bin/py src/vtk/layout.py --name <name> --video REC.mov                          # proposes the format; then
+bin/py src/vtk/layout.py --name <name> --video REC.mov --format horizontal [--camera-only]
 #    screen + camera: preset.json = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": N}, "source": {...}}
-python3 src/vtk/transcribe_words.py --video REC.mov --name <name>
-python3 src/vtk/voice.py --name <name>
-python3 src/vtk/cuts.py --video REC.mov --name <name>          # edit.json: "level", "chapters", "shots", ...
+bin/py src/vtk/transcribe_words.py --video REC.mov --name <name>
+bin/py src/vtk/voice.py --name <name>
+bin/py src/vtk/cuts.py --video REC.mov --name <name>          # edit.json: "level", "chapters", "shots", ...
 #    review chapter by chapter: each approved chapter's stamp into its "approved", then cuts.py ... --force
-python3 src/vtk/render.py --name <name> --video REC.mov --preview --chapter N   # render_prev/chapterNN.mov, 540p
-python3 src/vtk/render.py --name <name> --video REC.mov --preview               # the whole preview, from those clips
-python3 src/vtk/render.py --name <name> --video REC.mov                         # render/final.mov, clean.mp4, captions.<lang>.srt
-python3 src/vtk/postaudio.py --name <name>                                      # final.mp4: one loudness pass, whole video
-python3 src/vtk/face.py --name <name> && python3 src/vtk/thumb.py --name <name> # the 16:9 covers: 3 variants
-python3 src/vtk/publish.py --name <name>                                        # publish.md: chapters in the description
+bin/py src/vtk/render.py --name <name> --video REC.mov --preview --chapter N   # render_prev/chapterNN.mov, 540p
+bin/py src/vtk/render.py --name <name> --video REC.mov --preview               # the whole preview, from those clips
+bin/py src/vtk/render.py --name <name> --video REC.mov                         # render/final.mov, clean.mp4, captions.<lang>.srt
+bin/py src/vtk/postaudio.py --name <name>                                      # final.mp4: one loudness pass, whole video
+bin/py src/vtk/face.py --name <name> && bin/py src/vtk/thumb.py --name <name>  # the 16:9 covers: 3 variants
+bin/py src/vtk/publish.py --name <name>                                        # publish.md: chapters in the description
 ```
 
-`VTK_E2E=1 python3 -m unittest tests.test_e2e_long` runs this flow end to end on a synthetic recording (about 30 s;
+`VTK_E2E=1 bin/test tests.test_e2e_long` runs this flow end to end on a synthetic recording (about 30 s;
 `VTK_E2E_HYPERFRAMES=1` adds level 4, an illustration through HyperFrames).
 
 Camera image: `camera_filter` in the preset, its `"mode"` by default (`--camera-filter <key>` in `render.py` picks
@@ -224,8 +226,8 @@ another). The base preset has `off`, `natural`, `skin` (colour back in the dull 
 git, e.g. `profile/<author>/luts/`) with a mix, a white balance and vibrance (`src/vtk/look.py`). To choose by looking:
 
 ```bash
-python3 src/vtk/look.py --name <name>   # videos/<name>/looks.jpg: the same frames under every look
-python3 src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube   # chosen times, plus a LUT
+bin/py src/vtk/look.py --name <name>   # videos/<name>/looks.jpg: the same frames under every look
+bin/py src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube   # chosen times, plus a LUT
 ```
 
 Testing a new cut technique: render one join (or a range of the recording) several ways and watch them side by side.
@@ -233,7 +235,7 @@ Every output has the same frame count and audio length (checked); `<tag>_report.
 
 ```bash
 # default variants: hard cut, punch-in 1.1, J-cut V 0.25 and 0.6 (V = voice before picture, from B's first word)
-python3 src/vtk/variants.py --name <name> --video RECORDING.mov --join 2   # out: videos/<name>/variants
+bin/py src/vtk/variants.py --name <name> --video RECORDING.mov --join 2   # out: videos/<name>/variants
 # your own list: any plan.json key set on the target piece (null removes it); a negative "j" is an L-cut
 #   --variants '[{"name": "hard", "j": null}, {"name": "L0.3", "j": [-0.3, "both"]}, {"name": "J-cam", "V": 0.4, "area": "camera"}]'
 #   the J-cut tests of #8 also had one area only: {"name": "J0.25-slide", "V": 0.25, "area": "slide", "z": null}

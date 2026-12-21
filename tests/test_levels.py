@@ -46,7 +46,7 @@ class Table(unittest.TestCase):
 
     def test_the_skill_shows_the_table_instead_of_its_own_copy(self):
         with open(SKILL, encoding="utf-8") as f: skill = f.read()
-        self.assertIn(".venv/bin/python src/vtk/levels.py", skill)
+        self.assertIn("bin/py src/vtk/levels.py", skill)
         self.assertIn("levels.py --name <name>", skill)
         self.assertIn('"level"', skill)
         para = next(l for l in skill.splitlines() if l.startswith("**Edit level.**"))
