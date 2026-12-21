@@ -47,6 +47,10 @@
     "radius": 0,
     "color": "line"
   },
+  "punch": {
+    "_note": "src/vtk/punch.py: where the camera fills the canvas (the \"camera\" view here; everywhere on camera-horizontal), its scale alternates between 1.0 and this at each join (a jump cut reads as an edit), from level 2. edit.json \"punch\": false turns it off for a video.",
+    "scale": 1.15
+  },
   "subtitles": {
     "_note": "placeholder sized for a 1080 px tall canvas (the captions of long videos are tuned in their own ticket): one short line at the bottom, left of the camera box.",
     "size": 44,

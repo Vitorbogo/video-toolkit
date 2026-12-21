@@ -40,7 +40,7 @@ class Table(unittest.TestCase):
     def test_one_line_per_level_from_the_table(self):
         self.assertEqual(levels.lines(), [
             "1 cuts: silences, mistakes and repeats removed, rendered with the recording's own sound",
-            "2 basic: + voice chain and loudness, captions",
+            "2 basic: + voice chain and loudness, captions, punch-in",
             "3 full: + zooms, sound effects, hook, cover",
             "4 animated: + illustrations"])
 

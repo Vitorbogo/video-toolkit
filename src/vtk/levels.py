@@ -27,6 +27,7 @@ BASE = "silences, mistakes and repeats removed, rendered with the recording's ow
 STEPS = {
     "chain": (2, "voice chain and loudness", "voice.py; postaudio.py below it: the recording's sound, peak-limited"),
     "captions": (2, "captions", "render.py"),
+    "punch": (2, "punch-in", "render.py: the camera's framing alternates at the joins of a camera-full stretch"),
     "zoom": (3, "zooms", "render.py: the plan's \"z\""),
     "sfx": (3, "sound effects", "sfx.py check, postaudio.py"),
     "hook": (3, "hook", "render.py: edit.json \"hook\""),
