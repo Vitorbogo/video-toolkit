@@ -126,6 +126,18 @@ class Chapters(unittest.TestCase):
         self.render("stale", plan, chapters=self.chs[:2], scale=0.5, crf="30")  # refused: no chapters any more
         self.assertFalse([f for f in os.listdir(out) if f.startswith(("chapter", "list-chapter"))])
 
+    def test_a_whole_render_keys_only_the_chapter_files_it_finds(self):
+        # a chapter's key hashes its slice of sound.wav: not worth it for a chapter file that is not there
+        opts = dict(chapters=self.chs, scale=0.5, crf="30", jobs=2)
+        with mock.patch.object(render, "chapter_key", wraps=render.chapter_key) as spy:
+            self.render("lazy", **opts)
+        self.assertEqual(spy.call_count, 0)
+        self.render("lazy", chapter=2, **opts)
+        with mock.patch.object(render, "chapter_key", wraps=render.chapter_key) as spy:
+            self.render("lazy", **opts)
+        self.assertEqual([c.args[2] for c in spy.call_args_list], [(360 * 1600, 795 * 1600)])  # chapter 2's samples
+        self.assertTrue(os.path.exists(os.path.join(self.d, "lazy", "chapter02.mov")))  # its key still matches
+
     def test_a_chapter_file_from_before_its_key_is_removed_by_a_whole_render(self):
         out = os.path.join(self.d, "old-chapter"); os.makedirs(out)
         with open(os.path.join(out, "chapter01.mov"), "w") as f: f.write("old")

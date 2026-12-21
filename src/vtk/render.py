@@ -494,9 +494,10 @@ def chapter_key(outdir, keys, samples):
     return h.hexdigest()
 
 
-def stale_chapters(outdir, now):
-    """Deletes each chapterNN.mov (and its .json, list) of outdir whose key is not now's (now: {n: key} of the plan's
-    chapters): a re-cut since it was joined, a chapter the plan no longer has, or one written before the key."""
+def stale_chapters(outdir, count, key_of):
+    """Deletes each chapterNN.mov (and its .json, list) of outdir whose key is not key_of(n)'s (the plan's chapters
+    1..count): a re-cut since it was joined, a chapter the plan no longer has, or one written before the key. key_of
+    runs only for a chapter file found (it reads that chapter's slice of sound.wav)."""
     for f in sorted(os.listdir(outdir)):
         m = re.fullmatch(r"chapter(\d{2,})\.mov", f)
         if not m: continue
@@ -505,11 +506,11 @@ def stale_chapters(outdir, now):
             with open(os.path.join(outdir, chapter_files(n)[1]), encoding="utf-8") as fh: key = json.load(fh).get("key")
         except (OSError, ValueError):
             key = None
-        if key is None or key != now.get(n):
+        if key is None or not 1 <= n <= count or key != key_of(n):
             for g in chapter_files(n):
                 if os.path.exists(os.path.join(outdir, g)): os.remove(os.path.join(outdir, g))
             print(f"{f}: removed, its cut is no longer the plan's (render --chapter {n} again to watch it alone)"
-                  if n in now else f"{f}: removed, the video has no chapter {n} now")
+                  if 1 <= n <= count else f"{f}: removed, the video has no chapter {n} now")
 
 
 def concat(outdir, keys, dest, name, audio=None):
@@ -690,7 +691,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     samples = lambda k: (round(parts[k][1] * AR / fps), round(parts[k][2] * AR / fps))  # chapter k's (from 0)
     keys_of = lambda k: [clip_key(hashes[""][n]) for n in range(len(pics)) if part_of(n) == k]
     if chapter is None:  # the chapter files of an older cut: gone, so none shows what the plan no longer has
-        stale_chapters(out, {k + 1: chapter_key(out, keys_of(k), samples(k)) for k in range(len(parts))})
+        stale_chapters(out, len(parts), lambda n: chapter_key(out, keys_of(n - 1), samples(n - 1)))
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
                        lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines,
