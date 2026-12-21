@@ -4,3 +4,5 @@ sherpa-onnx==2.0.1
 numpy==2.5.4
 pillow==13.0.0
 mediapipe==1.2.2
+# mediapipe requires it unpinned; 5.0.0.93 ships no Haar cascades (thumb.py's face fallback). Test: tests/test_thumb.py
+opencv-contrib-python==5.1.0.95

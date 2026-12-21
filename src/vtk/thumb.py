@@ -425,18 +425,20 @@ def face_center(im, face_x=None, face_y=None):
 
 @functools.lru_cache(None)
 def cascade():
-    """(OpenCV's frontal-face Haar cascade, None), or (None, why there is none): OpenCV comes with mediapipe, not
-    requirements.txt, and the opencv-contrib-python 5.0 wheel it installs (mediapipe 1.2.2) ships no cascade file
-    (cv2/data holds none)."""
+    """(OpenCV's frontal-face Haar cascade, None), or (None, why there is none and the fix). requirements.txt pins
+    opencv-contrib-python 5.1.0.95, the OpenCV wheel mediapipe needs; unpinned, mediapipe 1.2.2 pulled in 5.0.0.93,
+    which ships no cascade file (cv2/data holds none). A cascade that loads empty is no detector either."""
     try:
         import cv2
-        if not hasattr(cv2, "CascadeClassifier"): raise RuntimeError("this OpenCV build has no CascadeClassifier")
+        v = getattr(cv2, "__version__", "?")
+        if not hasattr(cv2, "CascadeClassifier"): raise RuntimeError("OpenCV %s has no CascadeClassifier" % v)
         path = os.path.join(getattr(getattr(cv2, "data", None), "haarcascades", ""), "haarcascade_frontalface_default.xml")
-        if not os.path.isfile(path):
-            raise RuntimeError("OpenCV %s has no Haar cascade file (%s)" % (getattr(cv2, "__version__", "?"), path))
-        return cv2.CascadeClassifier(path), None
+        if not os.path.isfile(path): raise RuntimeError("OpenCV %s has no Haar cascade file (%s)" % (v, path))
+        cas = cv2.CascadeClassifier(path)
+        if cas.empty(): raise RuntimeError("OpenCV %s could not load %s" % (v, path))
+        return cas, None
     except Exception as e:
-        return None, str(e)
+        return None, "%s; install the pinned OpenCV: pip install -r requirements.txt, in the project's .venv" % e
 
 
 @functools.lru_cache(None)
