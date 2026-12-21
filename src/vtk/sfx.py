@@ -28,13 +28,14 @@ SFX_DIR = os.path.join(ROOT, "sfx")
 SR = 48000
 MIN_GAP_S = 3.5  # less than this between effects feels cluttered (skill rule; was 5, lowered in the illustration test)
 
-# hit = seconds from the start of the file to where the sound "hits"; vol = default gain in the mix
+# hit = seconds from the start of the file to where the sound "hits"; vol = default gain in the mix. When to use each:
+# the sound-effects skill's table (tests/test_sfx.py keeps one row per sound)
 CATALOG = {
-    "whoosh-short": {"hit": 0.11, "vol": 0.28, "use": "transition: change of topic or slide"},
-    "pop-bubble":   {"hit": 0.02, "vol": 0.30, "use": "soft highlight: text or idea appearing"},
-    "pop-wood":     {"hit": 0.0,  "vol": 0.30, "use": "dry highlight: punchline"},
-    "pop-blip":     {"hit": 0.01, "vol": 0.25, "use": "light highlight: list item, number"},
-    "click":        {"hit": 0.0,  "vol": 0.35, "use": "on-screen action: click, button, sending a prompt"},
+    "whoosh-short": {"hit": 0.11, "vol": 0.28},
+    "pop-bubble":   {"hit": 0.02, "vol": 0.30},
+    "pop-wood":     {"hit": 0.0,  "vol": 0.30},
+    "pop-blip":     {"hit": 0.01, "vol": 0.25},
+    "click":        {"hit": 0.0,  "vol": 0.35},
 }
 
 OLD_SOUNDS = {"whoosh-curto": "whoosh-short", "pop-bolha": "pop-bubble", "pop-madeira": "pop-wood", "clique": "click"}
