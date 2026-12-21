@@ -79,7 +79,7 @@ Where the recording goes on the format's canvas, set by the video's preset. Two:
 _Avoid_: template, format
 
 **View**:
-How one stretch of a horizontal screen + camera video shows the recording: **pip** (the screen, the camera framed in its corner box), **camera** (the camera fills the canvas) or **screen** (no camera). The preset's `"views"` block gives the default view and the pip's frame; `src/vtk/shots.py`.
+How one stretch of a horizontal screen + camera video shows the recording: **pip** (the screen, the camera in its corner box, framed only when the author's brand asks for it), **camera** (the camera fills the canvas) or **screen** (no camera). The preset's `"views"` block gives the default view and the pip's frame; `src/vtk/shots.py`.
 _Avoid_: layout (that is the whole video's), mode
 
 **Shot**:

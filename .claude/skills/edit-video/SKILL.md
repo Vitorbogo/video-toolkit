@@ -49,12 +49,18 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
    - **Views** (horizontal screen + camera only, `youtube-horizontal`): every stretch is the pip (the screen, the
-     camera in its framed corner box) unless `"shots"` says otherwise. At Review 1 propose a shot where the screen
-     shows nothing worth seeing (an intro, a talking stretch: `"camera"`) or the camera box hides what the screen
-     shows (`"screen"`), each with its recording times and why; write only the approved ones:
-     `"shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]` (recording time). `render.py` moves a change onto a join
-     within 0.5 s (else a hard cut) and prints where each shot landed. The frame's border, radius and brand color slot
-     are the preset's `views`: the author's own (`profile/<author>/brand.md`, "Look") goes in the video's `preset.json`.
+     camera in its corner box) unless `"shots"` says otherwise. At Review 1 propose a `"camera"` shot where the screen
+     shows nothing worth seeing (an intro, a talking stretch), each with its recording times and why; write only the
+     approved ones: `"shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]` (recording time). `"screen"` (no camera)
+     only fits a recording whose `slide_crop` leaves the camera window out: when the window is inside it (the
+     shipped geometry: the camera recorded in a corner of the screen) the screen view would show that window, so
+     `cuts.py` and `render.py` refuse it. A change moves onto a join within 0.5 s (else a hard cut), and no stretch
+     between two changes is under 0.5 s: `edit-plan.md`'s "Shots" says where each shot lands, or why it is not in
+     the video (cut away, under 0.5 s once on the joins, too short); show it at Review 1.
+     **The pip's frame** (border, radius, brand color slot: the preset's `views`) is none by default. If
+     `profile/<author>/brand.md` ("Look") gives the author's frame, write it into `views` of the video's
+     `preset.json`. A radius is refused while the recording's camera window sits under the pip box's corners (they
+     would uncover its square corners): there, a border only.
    - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
    - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/<author>/brand.md` ("Cuts")
      wants them: in the same review, propose a few pauses to hold, each with its sentence and why: after a question
@@ -73,7 +79,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      `profile/<author>/brand.md` uses them: same way, from "L-cut candidates", into `"lcut"`.
    **Done when** cuts and captions are approved.
 
-5. **Preview** (`render.py --name <name> --video RECORDING.mov --preview`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J/L-cut lead, a closed mouth; the hook, if any, readable and gone by its `until`; each shot's view where `render.py` says it landed). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one. **Done when** the preview is approved; changes go back to `edit.json` (step 4).
+5. **Preview** (`render.py --name <name> --video RECORDING.mov --preview`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J/L-cut lead, a closed mouth; the hook, if any, readable and gone by its `until`; each shot's view where `edit-plan.md`'s "Shots" says it landed). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one. **Done when** the preview is approved; changes go back to `edit.json` (step 4).
 
 6. **Final.** `render.py --name <name> --video RECORDING.mov` (no `--preview`), into `videos/<name>/render`, plus `clean.mp4` (no captions, for the covers). Then `postaudio.py --name <name>`: it reads `render/final.mov`, writes `final.mp4` and mixes `sfx.json` when it exists (`--no-sfx` to skip it), after checking it against `plan.json` (a refusal names the cue to fix in `sfx.json`; a duration refusal means `final.mov` came from another plan: render again). **Done when** `postaudio.py` ends with `ok (chain on)` (the preset's `loudnorm.I`: -14 LUFS, or the lower target `voice.py` wrote for a noisy recording, e.g. -16.2; peak ≤ -1.5 dBTP, `normalization_type=linear`), or with `ok (chain off)` (peak ≤ -1.5 dBTP; the loudness is the recording's own, no target). The ok line ends with what the final limiter did: `limiter idle`, or `limiter -1.9 dB (true peak in -0.6 dBTP, limit -2.5)`, the most it took off the loudest peak. In chain on the pre-limiter comes before it: `pre-limiter -3.0 dB (peak in -0.5 dBTP, limit -3.5)` (`pre-limiter off` when linear gain needed none; `pre-limiter limit ... (peak in not measured)` for a fixed `pre_limiter`). In chain on the final limiter is usually idle because the pre-limiter already took the peaks down: the total peak reduction is pre-limiter + final limiter, and that total is what compares with chain off, where the final limiter is the only one. In chain off on a phone recording a cut of about 2 dB is normal (it peaks near 0 dBFS); tell the author the figure. A `chain off: ignoring ...` line lists chain settings the preset carries (usually from its base) that off does not use: not an error. Never mix the final by hand: it skips the effects check and the peak check.
 
