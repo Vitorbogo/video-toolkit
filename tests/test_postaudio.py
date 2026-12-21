@@ -527,6 +527,15 @@ class PlanCheck(unittest.TestCase):
         fake_ffprobe(self.bin, 8.02)  # within one frame
         self.assertIsInstance(self.main("--sfx", sfx_json)[0], Mixed)
 
+    def test_without_effects_an_in_that_is_not_the_whole_plan_exits(self):
+        fake_ffprobe(self.bin, 3.0)  # one chapter's chapterNN.mov: its loudness alone would differ from its neighbours'
+        for argv in (("--name", "clip", "--no-sfx"), ("--plan", os.path.join(self.dir, "plan.json"))):
+            with self.subTest(argv=argv):
+                msg, _ = self.main(*argv)
+                self.assertIn("3.00 s but plan.json gives 8.00 s", msg); self.assertIn("chapterNN.mov", msg)
+        fake_ffprobe(self.bin, 8.0)
+        self.assertIsInstance(self.main("--name", "clip", "--no-sfx")[0], Mixed)
+
     def test_a_plan_newer_than_sfx_json_warns_and_still_mixes(self):
         sfx_json = self.write("sfx.json", [{"t": 2.0, "sound": "click"}])
         plan = os.path.join(self.dir, "plan.json")

@@ -140,10 +140,13 @@ python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--st
 python3 src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every 0.5 s: refuses it
 #    when blank or with anything but the ground under the camera (its preset's reserved area)
 # 3. preview and final: resumes where it stopped and redoes only the clips whose piece, preset or options changed
-#    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
-#    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
+#    output: render/clips/<hash>.mov (picture only, cut at the picture edit points, cached by content: a cut that
+#    moves clips does not redo them), render/sound.wav (the sound track, PCM, cut at the plan's pieces),
+#    render/list.txt and, when all are ready, render/final.mov (no drift at the joins)
 python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview   # render_prev/, --scale 0.5 --crf 30
 python3 src/vtk/render.py --name <name> --video RECORDING.mov             # render/ + clean.mp4 (no captions)
+python3 src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter 2   # a long video's chapter 2
+#    alone (540p): render_prev/chapter02.mov, from the clips the whole preview reuses. --jobs N: clips encoded at once
 #    the final render also writes videos/<name>/clean.mp4: the same frames without the captions, for face.py/thumb.py
 #    a long video: no captions on the picture unless edit.json "burn_captions": true (then one discreet line); its
 #    final render (level 2 up) writes videos/<name>/captions.<lang>.srt first; a cue that breaks a caption-file rule
@@ -215,6 +218,29 @@ python3 src/vtk/variants.py --name <name> --video RECORDING.mov --join 2   # out
 # --range T0,T1 (recording seconds) instead of --join: each variant then names its "piece" (index in plan.json);
 #   a variant with only a name renders the range as the plan has it
 ```
+
+## Long videos: render times
+
+`tests/bench_long.py` runs the whole flow on a synthetic recording (testsrc2 at 1920x1080, 30 fps, speech from macOS
+`say`, 5 chapters). On an Apple M4 (10 cores), a 14.6-minute recording cut to 12.2 minutes (87 pieces):
+
+| Step | Time |
+|---|---|
+| transcribe | 27 s |
+| cuts | 53 s |
+| 540p preview of one chapter (`--chapter N`) | 8.4-11.1 s each |
+| whole 540p preview, every chapter already previewed | 0.5 s |
+| final render (1080p, with `clean.mp4`) | 113 s |
+| final render again, nothing changed | 3.3 s |
+| postaudio | 49 s |
+
+The final render encodes each clip once: a long video's captions are not burned in by default (they go to the
+`.srt`), so its captioned clip is the clean picture and `clean.mp4` shares its clips.
+
+**Ceiling:** on such a machine, a chapter's 540p preview stays under 30 s and the final render under half the final
+video's length. Above that, something in `render.py` got slower: run the benchmark again before merging.
+`--jobs` (clips encoded at once) defaults to 4 on it: before #122 and #111, the whole preview from scratch took 57 s with 1, 44 s with 4, 48 s with 8,
+the same bytes each time (x264 already threads each encode).
 
 ## Languages
 

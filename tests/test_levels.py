@@ -230,12 +230,12 @@ class RenderAtEachLevel(Folder):
         return self.run_main(render.main, ["--name", "clip", "--video", self.rec, "--panel", self.panel])
 
     def files(self, pattern):
-        return sorted(f for f in os.listdir(os.path.join(self.dir, "render")) if re.match(pattern, f))
+        return sorted(f for f in os.listdir(os.path.join(self.dir, "render", "clips")) if re.search(pattern, f))
 
-    def zooms(self):
-        def z(n):
-            with open(os.path.join(self.dir, "render", f"c{n:02d}.json"), encoding="utf-8") as f: return json.load(f)["z"]
-        return [z(0), z(1)]
+    def zooms(self, r):
+        def z(path):
+            with open(path[:-4] + ".json", encoding="utf-8") as f: return json.load(f)["z"]
+        return [z(p) for p in r.files]
 
     def test_each_level_adds_its_steps_and_the_plan_stays(self):
         with open(os.path.join(self.dir, "plan.json"), "rb") as f: plan = f.read()
@@ -243,21 +243,21 @@ class RenderAtEachLevel(Folder):
 
         r, out = self.render(1)
         self.assertTrue(r.final)
-        self.assertEqual(self.files(r"c\d\d-cap"), [])  # no captions
-        self.assertEqual(self.zooms(), [1.0, 1.0])
-        self.assertEqual(self.files(r"c\d\d-hook"), [])
+        self.assertEqual(self.files(r"-cap"), [])  # no captions
+        self.assertEqual(self.zooms(r), [1.0, 1.0])
+        self.assertEqual(self.files(r"-hook"), [])
         self.assertFalse(os.path.exists(clean))
         self.assertEqual([x.split(":")[0] for x in r.skipped], ["captions", "zooms", "hook", "illustrations", "cover"])
         self.assertIn("captions: skipped: level 1 (cuts); from level 2 (basic)", out)
 
         r, _ = self.render(2)
-        self.assertTrue(self.files(r"c\d\d-cap"))
-        self.assertEqual((r.rendered, self.zooms()), ([0, 1], [1.0, 1.0]))  # the captions redo every clip
+        self.assertTrue(self.files(r"-cap"))
+        self.assertEqual((r.rendered, self.zooms(r)), ([0, 1], [1.0, 1.0]))  # the captions redo every clip
         self.assertEqual([x.split(":")[0] for x in r.skipped], ["zooms", "hook", "illustrations", "cover"])
 
         r, _ = self.render(3)
-        self.assertEqual(self.zooms(), [1.0, 1.1])
-        self.assertEqual(self.files(r"c\d\d-hook"), ["c00-hook.png"])
+        self.assertEqual(self.zooms(r), [1.0, 1.1])
+        self.assertEqual(self.files(r"-hook"), [os.path.basename(r.files[0])[:-4] + "-hook.png"])  # clip 0's
         self.assertEqual(r.clean, clean)
         self.assertEqual([x.split(":")[0] for x in r.skipped], ["illustrations"])
 

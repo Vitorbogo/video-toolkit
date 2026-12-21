@@ -144,7 +144,7 @@ class RenderWithLut(Base):
         with self.assertRaises(render.RenderError) as e:
             self.render({"lut": os.path.join(self.d, "gone.cube")})
         self.assertIn("camera_filter lut: LUT not found", str(e.exception))
-        self.assertFalse(os.path.exists(os.path.join(self.d, "out", "c00.mov")))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "out", "clips")))
 
 
 if __name__ == "__main__":

@@ -18,6 +18,11 @@ def read(path):
         return f.read()
 
 
+def listed(out, name):
+    """The clip files <out>/<name>.txt joins, in order."""
+    return [os.path.join(out, line[len("file '"):-1]) for line in read(os.path.join(out, name + ".txt")).splitlines()]
+
+
 SEG = {"s": 1.0, "e": 2.5, "ev": [[0.1, 1.2, "Oi, tudo bem?"]]}
 
 
@@ -160,27 +165,40 @@ class Resume(unittest.TestCase):
                                   h(P=preset.merge(P, {"subtitles": {"size": 70}}))})
         self.assertNotEqual(base, h(z=1.1))
 
-    def test_cleans_leftovers_and_old_clips(self):
-        d = self.d.name
-        for f in ["c00.mov", "c00.json", "c00.mov.part", "c01.mp4", "c01.z", "c03.mov", "c03.json", "c12.ass",
-                  "final.mov", "list.txt", "c00-clean.mov", "c00-clean.json", "c01-clean.mov.part", "c03-clean.mov",
-                  "c03-clean.json"]:
+    def test_cleans_leftovers_and_clips_left_out(self):
+        d = os.path.join(self.d.name, "clips"); os.makedirs(d)
+        a, b = "a" * 16, "b" * 16
+        for f in [f"{a}.mov", f"{a}.json", f"{a}-cap-000.png", f"{a}-cap.txt", f"{a}-hook.png", f"{a}.mov.part",
+                  f"{b}.mov", f"{b}.json", f"{b}-cap-empty.png", "stray.txt"]:
             open(os.path.join(d, f), "w").close()
-        render.clean(d, 3)
-        self.assertEqual(sorted(os.listdir(d)), ["c00-clean.json", "c00-clean.mov", "c00.json", "c00.mov",
-                                                 "final.mov", "g.mov", "list.txt"])
+        render.clean(d, {a})
+        self.assertEqual(sorted(os.listdir(d)), [f"{a}-cap-000.png", f"{a}-cap.txt", f"{a}-hook.png", f"{a}.json",
+                                                 f"{a}.mov"])
+
+    def test_an_older_renders_positional_clips_move_under_their_hash(self):
+        d = self.d.name; os.makedirs(os.path.join(d, "clips"))
+        h, k = "c" * 64, "c" * 16
+        for f in ["c00.mov", "c00-clean.mov", "c03.mov", "c00.mov.part", "c01.mp4", "c01.z", "c12.ass",
+                  "c00-cap-000.png", "c00-cap.txt", "c00-hook.png", "final.mov", "list.txt", "chapter01.mov"]:
+            open(os.path.join(d, f), "w").close()
+        dump({"hash": h, "frames": 12, "z": 1.0}, os.path.join(d, "c00.json"))
+        dump({"hash": "d" * 64}, os.path.join(d, "c00-clean.json"))
+        dump({"hash": "e" * 64}, os.path.join(d, "c02.json"))  # its .mov is gone: not a clip
+        render.adopt(d)
+        self.assertEqual(sorted(os.listdir(d)), ["chapter01.mov", "clips", "final.mov", "g.mov", "list.txt"])
+        self.assertEqual(sorted(os.listdir(os.path.join(d, "clips"))),
+                         [f"{k}.json", f"{k}.mov", f"{'d' * 16}.json", f"{'d' * 16}.mov"])
+        self.assertTrue(render.ready(os.path.join(d, "clips"), h))
 
     def test_ready_only_with_the_same_hash(self):
         d = self.d.name
-        self.assertFalse(render.ready(d, 0, "abc"))
-        open(os.path.join(d, "c00.mov"), "w").close()
-        self.assertFalse(render.ready(d, 0, "abc"))  # no sidecar = not finished
-        dump({"hash": "abc"}, os.path.join(d, "c00.json"))
-        self.assertTrue(render.ready(d, 0, "abc"))
-        self.assertFalse(render.ready(d, 0, "other"))
-        self.assertFalse(render.ready(d, 0, "abc", "-clean"))  # the clean clip has its own files
-        open(os.path.join(d, "c00-clean.mov"), "w").close(); dump({"hash": "abc"}, os.path.join(d, "c00-clean.json"))
-        self.assertTrue(render.ready(d, 0, "abc", "-clean"))
+        h = "f" * 64
+        self.assertFalse(render.ready(d, h))
+        open(os.path.join(d, "f" * 16 + ".mov"), "w").close()
+        self.assertFalse(render.ready(d, h))  # no sidecar = not finished
+        dump({"hash": h}, os.path.join(d, "f" * 16 + ".json"))
+        self.assertTrue(render.ready(d, h))
+        self.assertFalse(render.ready(d, "f" * 16 + "0" * 48))  # the same key, another hash
 
     def test_the_view_and_its_frame_change_the_clip(self):
         fr = {"border": 4, "radius": 16, "color": "#2C3757"}
@@ -282,13 +300,14 @@ class RealRender(Rendered):
         self.assertEqual(len(fr), sum(self.N))
         self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
         self.assertEqual(ff.measure(self.path("final.mov")), (41, 41 * 1600))  # audio = video, nothing at the joins
-        self.assertEqual(read(self.path("list.txt")), "file 'c00.mov'\nfile 'c01.mov'\nfile 'c02.mov'\n")
+        self.assertEqual(listed(self.out, "list"), self.result.files)
+        self.assertTrue(all(os.path.dirname(f) == self.path("clips") for f in self.result.files))
         self.assertFalse(os.path.exists(self.path("views.json")))  # a preset without views: no view timeline
 
     def test_clips_are_picture_only_with_exact_frames(self):
-        self.assertEqual([len(ff.frames(self.path(f"c{n:02d}.mov"))) for n in range(3)], self.N)
+        self.assertEqual([len(ff.frames(f)) for f in self.result.files], self.N)
         with self.assertRaises(ff.FFmpegError):  # no audio stream: the sound is sound.wav
-            ff.pcm(self.path("c00.mov"), 8000)
+            ff.pcm(self.result.files[0], 8000)
 
     def test_sound_track_pieces_fade_at_their_edges(self):
         x = array.array("h", ff.pcm(self.path("sound.wav"), render.AR))
@@ -309,7 +328,8 @@ class RealRender(Rendered):
         self.assertGreater(detail(final, 0.75, CAMERA), SHARP)
 
     def test_caption_drawn_in_the_frame(self):
-        self.assertTrue(any(f.startswith("c00-cap-") and f.endswith(".png") for f in os.listdir(self.out)))
+        key = os.path.basename(self.result.files[0])[:-4]
+        self.assertTrue(any(f.startswith(key + "-cap-") and f.endswith(".png") for f in os.listdir(self.path("clips"))))
 
 
 @media.skip_without_ffmpeg
@@ -344,7 +364,7 @@ class ResumeAndPreview(Rendered):
         self.assertEqual(self.render(self.PLAN).rendered, [])
         r = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]])])
         self.assertEqual((r.clips, r.rendered), (2, [1]))
-        self.assertFalse(any(f.startswith("c02") for f in os.listdir(self.out)))  # segments that left are deleted
+        self.assertFalse(any(os.path.exists(f) for f in self.result.files[1:]))  # clips that left are deleted
         self.assertEqual(ff.measure(r.final), (24, 24 * 1600))
         # a preview (scale 0.5) redoes every clip, at half the size
         r = self.render(self.PLAN[:2], scale=0.5, crf="30")
@@ -448,8 +468,9 @@ class Clean(CleanRendered):
         clean = os.path.join(self.d, "clean.mp4")
         self.assertEqual(self.result.clean, clean)
         self.assertEqual([f.pts for f in ff.frames(clean)], [f.pts for f in ff.frames(self.path("final.mov"))])
-        self.assertEqual(read(self.path("list-clean.txt")),
-                         "file 'c00-clean.mov'\nfile 'c01-clean.mov'\nfile 'c02-clean.mov'\n")
+        clean_clips = listed(self.out, "list-clean")
+        self.assertEqual(len(clean_clips), 3)
+        self.assertFalse(set(clean_clips) & set(self.result.files))  # their own files
         with self.assertRaises(ff.FFmpegError):  # picture only
             ff.pcm(clean, 8000)
 
@@ -464,7 +485,7 @@ class Clean(CleanRendered):
 @media.skip_without_ffmpeg
 class CleanResume(CleanRendered):
     def test_a_caption_change_leaves_the_clean_clips_alone(self):
-        clip = self.path("c01-clean.mov"); before = os.stat(clip).st_mtime_ns
+        clip = listed(self.out, "list-clean")[1]; before = os.stat(clip).st_mtime_ns
         r = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]]), self.PLAN[2]])
         self.assertEqual((r.rendered, os.stat(clip).st_mtime_ns), ([1], before))
         self.assertTrue(os.path.exists(r.clean))
@@ -561,7 +582,7 @@ class Hook(HookRendered):
 @media.skip_without_ffmpeg
 class HookResume(HookRendered):
     def test_a_hook_change_redoes_only_the_clip_it_is_on(self):
-        clean = self.path("c00-clean.mov"); before = os.stat(clean).st_mtime_ns
+        clean = listed(self.out, "list-clean")[0]; before = os.stat(clean).st_mtime_ns
         r = self.render(self.PLAN, hook=dict(HOOK, text="Other"))
         self.assertEqual((r.rendered, os.stat(clean).st_mtime_ns), ([0], before))  # never the clean clips
         self.assertGreater(self.white(r.final, 0.3), 0.5)

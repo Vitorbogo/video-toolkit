@@ -162,10 +162,9 @@ class Rendered(unittest.TestCase):
     def test_a_long_video_has_no_captions_on_the_picture_by_default(self):
         self.assertEqual(self.band(self.res[None].final), [])
         out = self.res[None].out
-        for f in ("c00.mov", "c00-clean.mov"):
-            self.assertTrue(os.path.exists(os.path.join(out, f)))
-        with open(os.path.join(out, "c00.mov"), "rb") as a, open(os.path.join(out, "c00-clean.mov"), "rb") as b:
-            self.assertEqual(a.read(), b.read())  # copied, not encoded twice
+        with open(os.path.join(out, "list-clean.txt"), encoding="utf-8") as f:
+            cleans = [os.path.join(out, line.split("'")[1]) for line in f]
+        self.assertEqual(self.res[None].files, cleans)  # the clean picture: the same clips, encoded once
         self.assertTrue(os.path.exists(self.res[None].clean))
 
     def test_burned_in_the_line_sits_left_of_the_camera_box(self):
@@ -218,7 +217,7 @@ class ShownOrBare(unittest.TestCase):
     """render_plan's clip loop, every case: short/long x level 1 (no captions step) / 3 (captions and clean.mp4) x
     burn True/False/None (by kind). Captions are drawn only at the captions' level and when burn (or, absent, the
     kind) says so; a long video's camera-view clip gets the centered area; a clip that draws nothing is the clean
-    picture, so its clean clip is a byte copy."""
+    picture, so its clean clip is the same file (the same hash: encoded once)."""
     PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]},
             {"s": 1.0, "e": 1.9, "ev": [[0.0, 0.9, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
 
@@ -256,7 +255,9 @@ class ShownOrBare(unittest.TestCase):
                                                      scale=0.5 if kind == "long" else 1.0,
                                                      clean_video=os.path.join(out, "clean.mp4"))
                         draw = level >= 2 and (burn if burn is not None else kind == "short")
-                        self.assertEqual([p for p, _ in drawn], ["c00-cap", "c01-cap"] if draw else [])
+                        keys = [os.path.basename(f)[:-len(".mov")] for f in res.files]
+                        self.assertEqual(len(keys), 2)
+                        self.assertEqual([p for p, _ in drawn], [k + "-cap" for k in keys] if draw else [])
                         if draw and kind == "long":  # pip: the preset's area; camera: centered on the canvas
                             sub = P["subtitles"]
                             self.assertEqual([(s["x"], s["w"]) for _, s in drawn],
@@ -265,10 +266,12 @@ class ShownOrBare(unittest.TestCase):
                         if level < 3:
                             self.assertIsNone(res.clean)
                             continue
-                        for n in (0, 1):
-                            with open(os.path.join(out, f"c{n:02d}.mov"), "rb") as a, \
-                                    open(os.path.join(out, f"c{n:02d}-clean.mov"), "rb") as b:
+                        with open(os.path.join(out, "list-clean.txt"), encoding="utf-8") as f:
+                            cleans = [os.path.join(out, line.split("'")[1]) for line in f]
+                        for n, (clip, clean) in enumerate(zip(res.files, cleans)):
+                            with open(clip, "rb") as a, open(clean, "rb") as b:
                                 self.assertEqual(a.read() == b.read(), not draw, n)
+                            self.assertEqual(clip == clean, not draw, n)
 
 
 if __name__ == "__main__":

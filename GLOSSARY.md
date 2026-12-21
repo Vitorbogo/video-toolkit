@@ -124,6 +124,7 @@ Recording the picture shows that no piece's sound covers: what a J-cut or an L-c
 
 **Clip**:
 One stretch of the picture timeline, rendered as one file.
+Cached under the hash of what it shows, not its place in the timeline.
 _Avoid_: segment
 
 **Punch-in**:
@@ -138,6 +139,7 @@ _Avoid_: variant (alone)
 
 **Chapter**:
 One stretch of a long video, from its `"at"` (recording time) to the next chapter's, with a title: `"chapters"` in edit.json. The unit of the cut review, and the video's YouTube timestamps (`src/vtk/chapters.py`). A short has none.
+Also the unit of the 540p preview (`render.py --chapter N`): its clips are cut where it starts, so a change in one chapter re-renders only that chapter. The recording itself is never split.
 _Avoid_: section, part
 
 **Obvious cut**:
