@@ -1,6 +1,6 @@
 # video-toolkit
 
-Local tools (ffmpeg + Python) for short vertical videos, spoken in Portuguese or English. The author runs nothing by hand: the agent runs the whole flow and stops at the review checkpoints with them.
+Local tools (ffmpeg + Python) for vertical shorts and horizontal (16:9) videos, spoken in Portuguese or English. The author runs nothing by hand: the agent runs the whole flow and stops at the review checkpoints with them.
 
 - **Edit a video** (new recording, cuts, captions, preview, audio, cover, resuming an edit): skill `edit-video`. It has the order, the review checkpoints and the gotchas.
 - **Publishing metadata** (title, description, hashtags, cover): skill `publish-video`.

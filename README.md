@@ -1,7 +1,7 @@
 # video-toolkit
 
 A local, free toolkit (ffmpeg + Python) that turns a screen + camera recording into a captioned vertical short
-(TikTok, YouTube Shorts): cuts fillers and pauses, draws word-by-word captions, levels the audio, makes covers and
+(TikTok, YouTube Shorts) or a horizontal 16:9 video (YouTube): cuts fillers and pauses, draws word-by-word captions, levels the audio, makes covers and
 writes the publishing metadata. A Claude Code agent runs the whole flow and stops at review checkpoints with the
 author. Works for videos spoken in Portuguese or English. Nothing leaves the machine and no paid API is used. Each
 author's preferences, setup and folders live in `profile/`, outside git; the agent
@@ -11,9 +11,9 @@ creates it from the `profile.example/` template on the first video.
 
 | Folder | What it holds |
 |--------|---------------|
-| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `pauses.py` (pauses inside the talking kept whole or held: the hesitation rule, its face-jump check, edit.json's `pause`), `tails.py` (a hard cut's kept tail ends before the mouth opens), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `look.py` (camera looks: filters and LUTs, and a sheet to compare them), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `facestrip.py` (where the face is in the final video, from its layout: read by `face.py` and `thumb.py`), `thumb.py`, `publish.py` (publishing metadata), `stats.py` (performance log: a video's numbers at 48 h and 7 d, compared across videos), `preset.py` (loads a preset with inheritance), `layout.py` (the starting `preset.json` picked from the recording's format: portrait → camera only, landscape → a choice), `ff.py` (the one place that runs ffmpeg/ffprobe: `run`, `probe`, frame and audio reads; filter graphs stay in their modules), `clock.py` (one timeline: the picture's pts, even when the audio starts later; converts an older transcript and its edit.json onto it, once), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`), `models.py` (where `models/` is: a git worktree without one uses the main checkout's). |
+| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `pauses.py` (pauses inside the talking kept whole or held: the hesitation rule, its face-jump check, edit.json's `pause`), `tails.py` (a hard cut's kept tail ends before the mouth opens), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `look.py` (camera looks: filters and LUTs, and a sheet to compare them), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `facestrip.py` (where the face is in the final video, from its layout: read by `face.py` and `thumb.py`), `thumb.py`, `publish.py` (publishing metadata), `stats.py` (performance log: a video's numbers at 48 h and 7 d, compared across videos), `preset.py` (loads a preset with inheritance), `layout.py` (proposes the format from the recording: portrait → vertical, landscape past 3 min → horizontal, else ask; then writes the starting `preset.json`: portrait → camera only, landscape → a choice), `ff.py` (the one place that runs ffmpeg/ffprobe: `run`, `probe`, frame and audio reads; filter graphs stay in their modules), `clock.py` (one timeline: the picture's pts, even when the audio starts later; converts an older transcript and its edit.json onto it, once), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`), `models.py` (where `models/` is: a git worktree without one uses the main checkout's). |
 | `models/` | Transcription (487 MB) and face (3.7 MB) models, **outside git**. See below. |
-| `presets/` | Per-format parameters (layout, cuts, captions, audio, image): `tiktok-vertical.json` (screen + camera: camera on top, slide panel in the middle) and `camera-vertical.json` (camera only: no slide panel, the camera fills the canvas), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration styles (`illustration/styles/<style>/`: `style.md`, `example.html`, assets) with the default brand (`illustration/brand.json`). |
+| `presets/` | Per-format parameters (kind, layout, cuts, captions, audio, image): vertical (`"kind": "short"`) `tiktok-vertical.json` (screen + camera: camera on top, slide panel in the middle) and `camera-vertical.json` (camera only: no slide panel, the camera fills the canvas); horizontal 16:9 (`"kind": "long"`) `youtube-horizontal.json` (the screen fills the canvas, the camera a picture-in-picture in the bottom-right corner) and `camera-horizontal.json` (camera only), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration styles (`illustration/styles/<style>/`: `style.md`, `example.html`, assets) with the default brand (`illustration/brand.json`). |
 | `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
 | `.cache/` | Lucide icons for the `flat-icons` illustration style (`lucide-static`, pinned version, ISC/MIT), downloaded by `npm` the first time `illustration.py icons` runs. **Outside git.** |
 | `sfx/` | Short sound effects (whoosh, pops, click), **generated** by `src/vtk/sfx.py generate`. The only `.wav` files in git. |
@@ -53,17 +53,24 @@ flowchart LR
 ```
 
 ```bash
-# 0. per-video preset, started from the recording's format (ffprobe: size, a phone's rotation included)
-python3 src/vtk/layout.py --name <name> --video RECORDING.mov [--camera-only] [--force]
-#    portrait (9:16, 3:4, a phone): writes videos/<name>/preset.json, camera only (presets/camera-vertical.json:
-#    no slide panel, the camera fills the canvas) with the largest centered 9:16 crop; move it where the face is
+# 0. per-video preset, started from the recording (ffprobe: size, a phone's rotation included, duration, fps)
+python3 src/vtk/layout.py --name <name> --video RECORDING.mov
+#    proposes the format and why, writes nothing: portrait -> vertical; landscape longer than a Short can be
+#    (3 min, presets/publish.json) -> horizontal; shorter landscape -> the author's choice. Confirm it, then:
+python3 src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|horizontal [--camera-only] [--force]
+#    portrait (9:16, 3:4, a phone): writes videos/<name>/preset.json, camera only (presets/camera-vertical.json or
+#    camera-horizontal.json: no slide panel, the camera fills the canvas) with the largest centered crop of the
+#    canvas's shape; move it where the face is
 #    landscape: writes nothing and says to choose. Camera only (no screen to show): run again with --camera-only
-#    (full-height 9:16 crop). Screen + camera: measure the crops on frames and write only what changes:
+#    (full-height crop). Screen + camera: measure the crops on frames and write only what changes:
 #    videos/<name>/preset.json = {"base": "presets/tiktok-vertical.json",
 #                                 "source": {"w": 2940, "h": 1612, "camera_crop": [...], "slide_crop": [...]}}
+#    horizontal: base presets/youtube-horizontal.json (slide_crop 16:9: it fills the canvas) plus
+#    "canvas": {"fps": N}, the recording's rate; --format horizontal writes it into a camera-only preset
 #    never replaces an existing preset.json without --force
-#    render.py stops with an error if the recording has another resolution, a crop falls outside the frame or
-#    (camera only) the camera crop is not 9:16 (it would stretch); a camera-only preset takes no --panel
+#    render.py stops with an error if the recording has another resolution, a crop falls outside the frame,
+#    (camera only) the camera crop is not the canvas's shape (it would stretch) or (horizontal) the canvas fps is
+#    not the recording's; a camera-only preset takes no --panel
 # 1. transcribe with per-word timing (free, local): audio, silences and windows are handled inside the script
 python3 src/vtk/transcribe_words.py --video RECORDING.mov --name <name>   # videos/<name>/transcript.json + .txt
 #    (--audio x.wav instead of --video; --out DIR instead of --name; --model-dir if the model is not in models/)
