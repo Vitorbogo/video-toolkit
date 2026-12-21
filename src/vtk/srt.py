@@ -4,7 +4,7 @@ from plan.json's caption text and word starts in final time (src/vtk/timeline.py
 captions use, on the video render.py makes. A long video's final render writes it (render.py); for any other video,
 a short included, run this on request.
 
-    python3 src/vtk/srt.py --name <name> [--plan P] [--preset P]
+    bin/py src/vtk/srt.py --name <name> [--plan P] [--preset P]
 
 In code: cues(plan, fps, lang_preset) -> [Cue]; problems(cues, joins) -> [str]; check(plan, fps, lang_preset) -> (the
 cues, their problems), what cuts.py reports in edit-plan.md; text(cues) -> the file's text;

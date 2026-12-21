@@ -3,8 +3,8 @@
 videos/<name>/preset.json.
 
 Usage:
-  python3 src/vtk/layout.py --name <name> --video RECORDING.mov                       # proposes, writes nothing
-  python3 src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|horizontal [--camera-only] [--force]
+  bin/py src/vtk/layout.py --name <name> --video RECORDING.mov                       # proposes, writes nothing
+  bin/py src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|horizontal [--camera-only] [--force]
 
 Probes the recording (ff.probe: its upright size, a phone file stored landscape with a 90/270 rotation included, its
 duration and frame rate). Without --format it prints the proposed format and the reason, and writes nothing: the

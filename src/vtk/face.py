@@ -31,7 +31,7 @@ In thumb.json: "time_s": "auto" uses the candidate at the variant's position (A 
 "face_x": "auto" centres the 16:9 on the face in that frame (face_y: where a tall strip is cut). Same video + same
 weights = same result.
 
-  python3 src/vtk/face.py --name <name>     # reads videos/<name>/clean.mp4, else final.mp4 (or --video)
+  bin/py src/vtk/face.py --name <name>     # reads videos/<name>/clean.mp4, else final.mp4 (or --video)
 With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it reads nothing and says
 it skipped.
 Requires: pip install mediapipe numpy Pillow, and the model at models/face_landmarker.task (see README).

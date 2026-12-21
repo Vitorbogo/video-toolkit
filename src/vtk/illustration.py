@@ -1,11 +1,11 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
-  python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
-  python3 src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
-  python3 src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
-  python3 src/vtk/illustration.py check --name N
-  python3 src/vtk/illustration.py icons find <word>...
-  python3 src/vtk/illustration.py icons add --name N <icon>...
+  bin/py src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
+  bin/py src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
+  bin/py src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
+  bin/py src/vtk/illustration.py check --name N
+  bin/py src/vtk/illustration.py icons find <word>...
+  bin/py src/vtk/illustration.py icons add --name N <icon>...
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
