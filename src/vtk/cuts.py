@@ -96,6 +96,12 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             Left out: 4 (every step, as before levels). cuts.py only checks it (anything but 1-4 is
                             refused, before the slow part): the plan is the same at every level, so raising it never
                             re-runs the cuts; render.py and the later scripts skip what the level leaves out
+  "shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]  the view of a stretch of a horizontal screen + camera
+                            video, drawn by render.py (src/vtk/shots.py; cuts.py never reads it): "pip" (the screen,
+                            the camera framed in its corner box), "camera" (the camera fills the canvas) or "screen"
+                            (no camera). The rest takes the preset's views.default. A change within 0.5 s of a join
+                            moves onto it, else it is a hard cut. Refused: overlapping shots, one past the recording,
+                            any on a preset without views (vertical, camera only)
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -164,6 +170,7 @@ EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", 
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validates it; the scripts after the cuts use it
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
+EDIT_KEYS += ("shots",)  # read by render.py (src/vtk/shots.py), not here
 
 
 def inside(w, a, b):

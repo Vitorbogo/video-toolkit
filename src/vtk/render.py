@@ -65,7 +65,7 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 (src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
-crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, or an explicit box).
+crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the views drawn).
 
 In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=) -> RenderResult
 (what was rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
