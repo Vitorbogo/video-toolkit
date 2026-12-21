@@ -1,8 +1,9 @@
 # Author profile (template)
 
-`profile/` holds one author's **preferences**: choices that are right for them and could be wrong for another
-author. It lives outside git, one per clone. This folder is its template: the same four files, each saying what
-goes in it.
+`profile/<author>/` holds one author's **preferences**: choices that are right for them and could be wrong for
+another author. It lives outside git, one folder per author (`<author>` a slug: lowercase letters, digits, `-`), so
+one clone can edit videos for several people. This folder is its template: the same four files, each saying what goes
+in it.
 
 | File | Part |
 |------|------|
@@ -13,14 +14,30 @@ goes in it.
 
 The spoken language is not a preference: the toolkit supports Portuguese and English and detects it per video.
 
-## Creating it (no `profile/` yet)
+## Which profile a video uses
 
-1. Copy this folder to `profile/` and drop this README from the copy.
+The video's `edit.json` `"author"` names it. Left out, the only profile is used; with several, `"author"` is required.
+`.venv/bin/python src/vtk/profile.py which --name <name>` prints the folder (and refuses an unknown or missing
+author); `src/vtk/profile.py` is the only code that finds it.
+
+## Creating it (a new author)
+
+1. `.venv/bin/python src/vtk/profile.py new --author <slug>`: copies this folder, without this README, to
+   `profile/<slug>/`. It refuses a folder that exists.
 2. Ask the author only what the first video needs: where the recording is and where the finished files go, and who
    the channel is for. Write the answers in `recording.md` and `channel.md`.
-3. Leave every other section empty. An empty section means the toolkit's **default** applies.
+3. Leave every other section empty. An empty section, or a missing file, means the toolkit's **default** applies.
 
-**Done when** `profile/` exists with those answers, before step 2 of the `edit-video` skill.
+**Done when** `profile/<slug>/` exists with those answers, before step 2 of the `edit-video` skill.
+
+## An older clone's flat `profile/`
+
+A clone from before several authors keeps its files straight in `profile/`. It keeps working as the only profile;
+`which` says so. To move it into its author's folder, confirm the name with the author, then run
+`.venv/bin/python src/vtk/profile.py migrate --author <slug>`. It moves every file into `profile/<slug>/` and deletes
+none, refuses when that folder exists, points `brand.json`'s font paths at the new folder, and lists the lines that
+still name an old `profile/...` path (in the profile's notes and the videos' `preset.json` LUTs): update them with the
+author. A new author can only be added after the migration.
 
 ## Filling it over time
 
@@ -55,8 +72,8 @@ it was seen: `seen <YYYY-MM-DD>, video "<name>"`.
 
 ## Brand file (optional)
 
-`profile/brand.json` holds the values of the illustrations' brand slots (colors and fonts) and the whiteboard's
+`profile/<author>/brand.json` holds the values of the illustrations' brand slots (colors and fonts) and the whiteboard's
 own board color. It is **partial**: only the slots that differ from `presets/illustration/brand.json`, merged over
 it slot by slot; an unknown slot is an error. No file means the default applies. The author's font files go in
-`profile/fonts/`. This template has no `brand.json` on purpose: a copy would freeze today's default into the
-profile. The `branding` skill writes it with the author.
+`profile/<author>/fonts/` (its `file` paths name that folder). This template has no `brand.json` on purpose: a copy
+would freeze today's default into the profile. The `branding` skill writes it with the author.

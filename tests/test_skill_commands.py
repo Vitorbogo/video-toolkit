@@ -1,5 +1,6 @@
 """The skills run the toolkit with the project's environment: `.venv/bin/python src/vtk/...`, never the system
-`python3`, which lacks the packages (each agent shell starts without `.venv` activated).
+`python3`, which lacks the packages (each agent shell starts without `.venv` activated). They name a profile file in
+the video's author's folder, `profile/<author>/...`.
 
     .venv/bin/python -m unittest discover tests
 """
@@ -9,6 +10,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = sorted(glob.glob(os.path.join(ROOT, ".claude", "skills", "**", "*.md"), recursive=True))
 # python3 running a toolkit script or module; `python3 -m venv` (creating .venv) is allowed
 BARE = re.compile(r"(?<![\w/.-])python3?\s+(?:src/|-m\s+(?!venv\b))")
+# a file or folder under profile/ that skips the author's folder (src/vtk/profile.py)
+OLD_PROFILE = re.compile(r"(?<![\w.-])profile/(?!<author>/)[\w.-]")
 
 
 class SkillCommands(unittest.TestCase):
@@ -22,6 +25,19 @@ class SkillCommands(unittest.TestCase):
                 for n, line in enumerate(f, 1):
                     if BARE.search(line): bad.append(f"{os.path.relpath(path, ROOT)}:{n}: {line.strip()[:100]}")
         self.assertEqual(bad, [], "use .venv/bin/python, not python3:\n" + "\n".join(bad))
+
+    def test_profile_files_are_the_authors(self):
+        """A skill names a profile file in the video's author's folder, profile/<author>/..., never profile/x."""
+        bad = []
+        for path in SKILLS:
+            with open(path, encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    if OLD_PROFILE.search(line): bad.append(f"{os.path.relpath(path, ROOT)}:{n}: {line.strip()[:100]}")
+        self.assertEqual(bad, [], "write profile/<author>/<file> (src/vtk/profile.py):\n" + "\n".join(bad))
+
+    def test_the_profile_check_catches_a_flat_path(self):
+        self.assertTrue(OLD_PROFILE.search("read `profile/brand.md`"))
+        self.assertFalse(OLD_PROFILE.search("read `profile/<author>/brand.md`; no `profile/` yet"))
 
 
 if __name__ == "__main__":

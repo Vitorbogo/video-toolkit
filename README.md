@@ -4,14 +4,14 @@ A local, free toolkit (ffmpeg + Python) that turns a screen + camera recording i
 (TikTok, YouTube Shorts): cuts fillers and pauses, draws word-by-word captions, levels the audio, makes covers and
 writes the publishing metadata. A Claude Code agent runs the whole flow and stops at review checkpoints with the
 author. Works for videos spoken in Portuguese or English. Nothing leaves the machine and no paid API is used. Each
-author's preferences, setup and folders live in `profile/`, outside git; the agent
-creates it from the `profile.example/` template on the first video.
+author's preferences, setup and folders live in `profile/<author>/`, outside git (one clone can serve several
+authors; a video names its own); the agent creates the folder from the `profile.example/` template on their first video.
 
 ## Layout
 
 | Folder | What it holds |
 |--------|---------------|
-| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `pauses.py` (pauses inside the talking kept whole or held: the hesitation rule, its face-jump check, edit.json's `pause`), `tails.py` (a hard cut's kept tail ends before the mouth opens), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `look.py` (camera looks: filters and LUTs, and a sheet to compare them), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `facestrip.py` (where the face is in the final video, from its layout: read by `face.py` and `thumb.py`), `thumb.py`, `publish.py` (publishing metadata), `stats.py` (performance log: a video's numbers at 48 h and 7 d, compared across videos), `preset.py` (loads a preset with inheritance), `layout.py` (the starting `preset.json` picked from the recording's format: portrait → camera only, landscape → a choice), `ff.py` (the one place that runs ffmpeg/ffprobe: `run`, `probe`, frame and audio reads; filter graphs stay in their modules), `clock.py` (one timeline: the picture's pts, even when the audio starts later; converts an older transcript and its edit.json onto it, once), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/brand.json`, written as `brand.css`), `models.py` (where `models/` is: a git worktree without one uses the main checkout's). |
+| `src/vtk/` | Our scripts: `engine.py` (cut engine: fillers, stutters, retakes, pauses, punch-ins, from per-word timing and the audio; decides only, renders nothing; started as a copy of the dev-video-editing skill, MIT, see `THIRD_PARTY_LICENSES.md`), `transcribe_words.py` (per-word timing, free), `cuts.py` (cuts through `engine.py` → `plan.json`), `caption_text.py` (what a caption says and where a sentence breaks into captions), `lang.py` (spoken language: presets and detection), `jcut.py` (J-cuts and L-cuts: picture timeline, rules, mouth check), `pauses.py` (pauses inside the talking kept whole or held: the hesitation rule, its face-jump check, edit.json's `pause`), `tails.py` (a hard cut's kept tail ends before the mouth opens), `variants.py` (one join or range rendered N ways, to compare a new cut technique side by side), `render.py` (captions drawn by `captions.py`: how a caption looks), `look.py` (camera looks: filters and LUTs, and a sheet to compare them), `postaudio.py` (sound effects with `--sfx`), `sfx.py` (sound effect library and per-video list), `face.py` (frames with a neutral face for the cover), `facestrip.py` (where the face is in the final video, from its layout: read by `face.py` and `thumb.py`), `thumb.py`, `publish.py` (publishing metadata), `stats.py` (performance log: a video's numbers at 48 h and 7 d, compared across videos), `preset.py` (loads a preset with inheritance), `layout.py` (the starting `preset.json` picked from the recording's format: portrait → camera only, landscape → a choice), `ff.py` (the one place that runs ffmpeg/ffprobe: `run`, `probe`, frame and audio reads; filter graphs stay in their modules), `clock.py` (one timeline: the picture's pts, even when the audio starts later; converts an older transcript and its edit.json onto it, once), `illustration.py` (scaffolds a video's illustration from a style: `init`; contact sheets of every style in the author's brand: `previews`; every style through `render.py --panel`, failing when the panel shows as a box: `check`; Lucide icons for `flat-icons`: `icons find|add`, through `lucide.py`), `brand.py` (brand slots: the default merged with `profile/<author>/brand.json`, written as `brand.css`), `profile.py` (where each author's profile is: `profile/<author>/`, the video's `edit.json` `"author"`; creates one, migrates an older flat `profile/`), `models.py` (where `models/` is: a git worktree without one uses the main checkout's). |
 | `models/` | Transcription (487 MB) and face (3.7 MB) models, **outside git**. See below. |
 | `presets/` | Per-format parameters (layout, cuts, captions, audio, image): `tiktok-vertical.json` (screen + camera: camera on top, slide panel in the middle) and `camera-vertical.json` (camera only: no slide panel, the camera fills the canvas), covers (`thumbnail.json`), fillers per language (`fillers-pt.json`, `fillers-en.json`), platform limits (`publish.json`) and the illustration styles (`illustration/styles/<style>/`: `style.md`, `example.html`, assets) with the default brand (`illustration/brand.json`). |
 | `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
@@ -53,6 +53,11 @@ flowchart LR
 ```
 
 ```bash
+# author profile: the folder the skills read for this video (edit.json "author", or the only profile)
+python3 src/vtk/profile.py which --name <name>
+python3 src/vtk/profile.py new --author <slug>       # a new author: profile/<slug>/ from profile.example/
+python3 src/vtk/profile.py migrate --author <slug>   # an older clone's flat profile/ into profile/<slug>/
+
 # 0. per-video preset, started from the recording's format (ffprobe: size, a phone's rotation included)
 python3 src/vtk/layout.py --name <name> --video RECORDING.mov [--camera-only] [--force]
 #    portrait (9:16, 3:4, a phone): writes videos/<name>/preset.json, camera only (presets/camera-vertical.json:
@@ -152,11 +157,11 @@ python3 src/vtk/stats.py compare   # published videos side by side at the same a
 
 Camera image: `camera_filter` in the preset, its `"mode"` by default (`--camera-filter <key>` in `render.py` picks
 another). The base preset has `off`, `natural`, `skin` (colour back in the dull tones, the skin above all, nothing warmed), `warm` (warmer midtones, whites left neutral) and `cool`; a look can also be a 3D LUT (`.cube`, kept outside
-git, e.g. `profile/luts/`) with a mix, a white balance and vibrance (`src/vtk/look.py`). To choose by looking:
+git, e.g. `profile/<author>/luts/`) with a mix, a white balance and vibrance (`src/vtk/look.py`). To choose by looking:
 
 ```bash
 python3 src/vtk/look.py --name <name>   # videos/<name>/looks.jpg: the same frames under every look
-python3 src/vtk/look.py --name <name> --at 5,30 --lut profile/luts/a.cube   # chosen times, plus a LUT
+python3 src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube   # chosen times, plus a LUT
 ```
 
 Testing a new cut technique: render one join (or a range of the recording) several ways and watch them side by side.

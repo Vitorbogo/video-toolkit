@@ -43,7 +43,7 @@ stroke, with a slight hand-drawn wobble. The board color and its ink come from `
 
 - `white`: white board (`#FFFFFF`), near-black ink. The default.
 - `black`: black board (`#161616`), near-white ink, a chalkboard.
-- `brand`: the board color set in `profile/brand.json` (`"styles": {"whiteboard": {"board": "#…"}}`); ink is
+- `brand`: the board color set in `profile/<author>/brand.json` (`"styles": {"whiteboard": {"board": "#…"}}`); ink is
   picked from its luminance. Only available when that color is set.
 
 ## Assets
