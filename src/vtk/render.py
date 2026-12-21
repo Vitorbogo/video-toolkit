@@ -50,8 +50,8 @@ illustrations read too.
 Resumes where it stopped: each clip is cached under the hash of everything that affects it (piece, preset blocks,
 camera filter, --scale, --crf, recording file): clips/<key>.mov, key = the hash's first 16 hex digits, and <key>.json
 with the whole hash. The cache is keyed by content, not position: a cut that adds or removes clips leaves every other
-clip's file in place, and a clip whose hash changed is redone. Clips no longer in the plan are deleted. An older
-render's positional clips (c00.mov + c00.json...) are moved into clips/ under their hash, so they still count.
+clip's file in place, and a clip whose hash changed is redone. A whole render deletes the clips no longer in the plan.
+An older render's positional clips (c00.mov + c00.json...) are moved into clips/ under their hash: they still count.
 --budget limits the time per run (s): no clip starts after it. --jobs N encodes N clips at once (each an ffmpeg).
 
 Chapters (a long video, edit.json "chapters" that keep their craft rules, src/vtk/chapters.py; main() passes them):
