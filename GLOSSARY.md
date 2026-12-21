@@ -114,6 +114,19 @@ _Avoid_: segment
 One excerpt of a plan rendered one of N ways by `variants.py` (hard cut, punch-in, a J-cut length), to compare side by side. Not a style variant.
 _Avoid_: variant (alone)
 
+## Review
+
+**Chapter**:
+One stretch of a long video, from its `"at"` (recording time) to the next chapter's, with a title: `"chapters"` in edit.json. The unit of the cut review, and the video's YouTube timestamps (`src/vtk/chapters.py`). A short has none.
+_Avoid_: section, part
+
+**Obvious cut**:
+A removal accepted without review: every reason it has is a silence, a filler, a stutter or a retake the engine confirmed. `edit-plan.md` lists them collapsed, with a count. Any other removal (a hand `cut` or `trim`, a piece too short to keep) is a **doubtful cut**, shown in full.
+_Avoid_: safe cut, automatic cut
+
+**Approved chapter**:
+A chapter the author has reviewed: its `"approved"` holds the stamp of its cuts that `edit-plan.md` gave. A change to the chapter's cuts changes the stamp, and it is reviewed again.
+
 ## Edit level
 
 **Edit level**:
