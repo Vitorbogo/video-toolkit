@@ -1,8 +1,10 @@
 """The commands and edit.json examples an agent copies from the skills and the docs, checked against the code.
 
 - They run the toolkit through `bin/py src/vtk/...` (the suite: `bin/test`), the one spelling: never the system
-  `python3`, which lacks the packages, nor `.venv/bin/python`, which a git worktree does not have. So do the tools'
-  own usage (`--help`) and messages: every docstring and string literal of src/vtk/ (comments are not read).
+  `python3`, which lacks the packages, nor a venv's python by path (in `.venv/bin/`), which a git worktree does not
+  have. So do the tools' own usage (`--help`) and messages, and the tests' run lines (`bin/test tests.<module>`):
+  every docstring and string literal of src/vtk/ and tests/ (comments are not read), but for the samples a test
+  feeds a check (FIXTURES).
 - The skills name a profile file in the video's author's folder, `profile/<author>/...`.
 - Every `--flag` the docs give a `src/vtk/<x>.py` is one of its options, read off its `--help`:
   - in a command (a code span, which may wrap across the lines of its paragraph, or a code-block line with its `\`
@@ -32,6 +34,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import authors, brand, captions, chapters, cuts, hook, illustration, lang, levels, preset, punch, shots
 
 SRC = os.path.join(ROOT, "src", "vtk")
+TESTS = os.path.join(ROOT, "tests")
 SKILLS = sorted(glob.glob(os.path.join(ROOT, ".claude", "skills", "**", "*.md"), recursive=True))
 # commands an agent copies: the skills, the README, CLAUDE.md, the profile template and the illustration styles
 DOCS = SKILLS + [os.path.join(ROOT, f) for f in ("README.md", "CLAUDE.md", "profile.example/README.md")] + sorted(
@@ -41,6 +44,15 @@ DOCS = SKILLS + [os.path.join(ROOT, f) for f in ("README.md", "CLAUDE.md", "prof
 BARE = re.compile(r"(?<![\w/.~-])(?:[\w.~-]*/)*python[\d.]*\s+(?:-\S+\s+)*(?:\./)?(?:src/|tests/|-[mc]\s+(?!venv\b))")
 # a venv's python by path, whichever venv (.venv/, venv/, another checkout's)
 VENV = re.compile(r"bin/python")
+# strings of tests/ written with python3 or a venv's python on purpose, the samples a test feeds a check: by file, the
+# defs, classes and assignments that hold them (test_every_fixture_holds_a_sample keeps the list to those)
+FIXTURES = {
+    "test_skill_commands.py": {  # this check's own patterns, samples and messages
+        "VENV", "test_python_runs_through_bin_py", "test_the_python_check_catches_both_spellings",
+        "test_the_tools_print_bin_py", "test_the_tools_check_reads_strings_not_comments",
+        "test_the_tests_check_skips_only_the_fixtures"},
+    "test_guard.py": {"ALLOWED"},  # commands as an agent types them, which the hook lets through
+}
 # a file or folder under profile/ that skips the author's folder (src/vtk/authors.py)
 OLD_PROFILE = re.compile(r"(?<![\w.-])profile/(?!<author>/)[\w.-]")
 
@@ -373,20 +385,35 @@ def read(path):
     with open(path, encoding="utf-8") as f: return f.readlines()
 
 
-def text_lines(source):
+def names_of(node):
+    """The names a def, class or assignment gives (to a bare name), none for any other node."""
+    if isinstance(node, (ast.FunctionDef, ast.ClassDef)): return {node.name}
+    if isinstance(node, ast.Assign): return {t.id for t in node.targets if isinstance(t, ast.Name)}
+    return set()
+
+
+def text_lines(source, fixtures=()):
     """(line number, line) of every docstring and string literal of a Python source (an f-string's literal parts
     too), in source order: what the tool prints, in its --help or a message. Comments are not strings. A string
-    concatenated over several lines counts from its first."""
-    return sorted((node.lineno + i, line) for node in ast.walk(ast.parse(source))
-                  if isinstance(node, ast.Constant) and isinstance(node.value, str)
+    concatenated over several lines counts from its first. The strings inside the defs, classes and assignments named
+    in fixtures are left out."""
+    tree, fixtures = ast.parse(source), set(fixtures)
+    skip = {id(n) for node in ast.walk(tree) if names_of(node) & fixtures for n in ast.walk(node)}
+    return sorted((node.lineno + i, line) for node in ast.walk(tree)
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip
                   for i, line in enumerate(node.value.splitlines()))
 
 
-def old_pythons(path):
-    """Where a src/vtk/ script tells its reader to run python3 or a venv's python, "file:line: text"."""
+def pythons_in(source, fixtures=()):
+    """(line number, line) of the strings of a Python source that run python3 or a venv's python, but for those
+    inside the defs, classes and assignments named in fixtures."""
+    return [(n, line) for n, line in text_lines(source, fixtures) if BARE.search(line) or VENV.search(line)]
+
+
+def old_pythons(path, fixtures=()):
+    """Where a script tells its reader to run python3 or a venv's python, "file:line: text"."""
     with open(path, encoding="utf-8") as f: source = f.read()
-    return [f"{rel(path)}:{n}: {line.strip()[:100]}" for n, line in text_lines(source)
-            if BARE.search(line) or VENV.search(line)]
+    return [f"{rel(path)}:{n}: {line.strip()[:100]}" for n, line in pythons_in(source, fixtures)]
 
 
 class SkillCommands(unittest.TestCase):
@@ -425,8 +452,31 @@ class SkillCommands(unittest.TestCase):
                   '# python3 src/vtk/x.py: a comment, not read\n'
                   'run = "Convert it: " f"python3 src/vtk/clock.py --video {v}"\n'
                   'use = ".venv/bin/python src/vtk/authors.py which"\n')
-        found = [(n, line) for n, line in text_lines(source) if BARE.search(line) or VENV.search(line)]
+        found = pythons_in(source)
         self.assertEqual([n for n, _ in found], [3, 6, 7], found)
+
+    def test_the_tests_say_bin_test(self):
+        """An agent runs one test module the way its docstring says."""
+        bad = [b for path in sorted(glob.glob(os.path.join(TESTS, "*.py")))
+               for b in old_pythons(path, FIXTURES.get(os.path.basename(path), ()))]
+        self.assertEqual(bad, [], "a test module's run line says bin/test tests.<module> (or bin/py), not python3 or "
+                                  "a venv's python:\n" + "\n".join(bad))
+
+    def test_every_fixture_holds_a_sample(self):
+        """FIXTURES names only what holds a sample, so it skips no run line."""
+        for name, names in FIXTURES.items():
+            with open(os.path.join(TESTS, name), encoding="utf-8") as f: source = f.read()
+            for scope in sorted(names):
+                self.assertNotEqual(pythons_in(source), pythons_in(source, {scope}), f"{name}: {scope}")
+
+    def test_the_tests_check_skips_only_the_fixtures(self):
+        source = ('"""Run it:\n\n    python3 -m unittest tests.test_x\n"""\n'
+                  'SAMPLES = ["python3 src/vtk/x.py"]\n'
+                  'class Check:\n'
+                  '    def test_samples(self):\n        return ".venv/bin/python -c x"\n'
+                  '    def test_run(self):\n        return "VTK_E2E=1 .venv/bin/python -m unittest tests.test_x"\n')
+        self.assertEqual([n for n, _ in pythons_in(source, {"SAMPLES", "test_samples"})], [3, 10])
+        self.assertEqual([n for n, _ in pythons_in(source)], [3, 5, 8, 10])
 
     def test_authors_files_are_the_authors(self):
         """A skill names a profile file in the video's author's folder, profile/<author>/..., never profile/x."""
