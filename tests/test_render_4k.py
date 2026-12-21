@@ -28,14 +28,16 @@ class Scale(unittest.TestCase):
         dump({"base": "presets/youtube-horizontal.json"}, os.path.join(self.dir, "preset.json"))
         p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
 
-    def main(self, argv, size=UHD, resolution="4k"):
-        dump({} if resolution is None else {"resolution": resolution}, os.path.join(self.dir, "edit.json"))
+    def main(self, argv, size=UHD, resolution="4k", panel=(1920, 1080), level=None):
+        edit = {} if resolution is None else {"resolution": resolution}
+        if level is not None: edit["level"] = level
+        dump(edit, os.path.join(self.dir, "edit.json"))
         calls = []
         def fake(plan, P, vid, out, **kw):
             calls.append(kw)
             return render.RenderResult(out=out, final=None, clips=1)
-        with mock.patch.object(render, "render_plan", fake), \
-                mock.patch.object(ff, "probe", lambda path: ff.Probe(*size, 1.0, 30.0)), \
+        probe = lambda path: ff.Probe(*(panel if path == "ill.mp4" else size), 1.0, 30.0)
+        with mock.patch.object(render, "render_plan", fake), mock.patch.object(ff, "probe", probe), \
                 contextlib.redirect_stdout(io.StringIO()):
             render.main(["--name", "clip", "--video", "rec.mov", *argv])
         return calls[0]["scale"]
@@ -57,6 +59,18 @@ class Scale(unittest.TestCase):
             self.main([], size=(1920, 1080))
         self.assertIn("1920x1080", str(e.exception.code))
         self.assertIn("3840x2160", str(e.exception.code))
+
+    def test_an_illustration_under_the_4k_slide_box_is_refused(self):
+        # craft rule: upscaling the 1080p panel x2 adds pixels, not detail (as for a recording under 4K)
+        with self.assertRaises(SystemExit) as e:
+            self.main(["--panel", "ill.mp4"])
+        msg = str(e.exception.code)
+        self.assertIn("1920x1080", msg); self.assertIn("3840x2160", msg); self.assertIn("--panel", msg)
+
+    def test_an_illustration_at_the_4k_slide_box_or_left_out_by_the_level_renders(self):
+        self.assertEqual(self.main(["--panel", "ill.mp4"], panel=UHD), 2.0)
+        self.assertEqual(self.main(["--panel", "ill.mp4"], level=1), 2.0)  # the level drops the panel
+        self.assertEqual(self.main(["--panel", "ill.mp4", "--preview"]), 0.5)
 
 
 def frame(path, size, t):

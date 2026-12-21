@@ -7,7 +7,9 @@ there. -->
 
 ## Setup
 
-<!-- How the author records: screen + camera window or camera only, where the windows usually sit, the mic. -->
+<!-- How the author records: screen + camera window or camera only, where the windows usually sit, the mic, the
+recording's size, and whether a 4K recording gets a 4K upload by default (the edit-video skill then writes
+edit.json "resolution": "4k"). -->
 
 ## On camera
 

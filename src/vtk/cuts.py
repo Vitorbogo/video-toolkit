@@ -122,7 +122,8 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             "Shots" lists where each one lands in the final video, or why it is not in it
   "resolution": "4k"        a horizontal video's final render at 3840x2160 instead of the preset's 1920x1080, only
                             when the author asks (it renders several times slower). Refused here and by render.py for
-                            a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale). The
+                            a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale), and
+                            by render.py with an illustration (--panel, drawn at 1920x1080: no upscaling). The
                             preview stays light; the covers stay 1280x720. Left out: the preset's canvas
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
