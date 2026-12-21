@@ -28,7 +28,7 @@ ffmpeg, a headless Chrome it downloads itself) and doesn't send the video out. T
 `npx hyperframes@0.9.16 telemetry disable`. Offline docs: `npx hyperframes@0.9.16 docs <topic>`
 (data-attributes, gsap, compositions, rendering).
 
-**Use only the local commands:** `init`, `lint`, `snapshot` (without `--describe`), `render`, `preview`, `docs`.
+**Use only the local commands:** `init`, `lint`, `snapshot` (never `snapshot --describe`), `render`, `preview`, `docs`.
 The rest is paid or sends things out, and `guard.py` blocks it; the HyperFrames Studio app is not part of the flow
 either. Keep the pinned version, `illustration.HF` (the commands here copy it, and `tests/test_skill_commands.py`
 keeps them equal): its Apache 2.0 license can't be withdrawn.

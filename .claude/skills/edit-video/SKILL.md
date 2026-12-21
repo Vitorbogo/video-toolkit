@@ -32,7 +32,7 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
    - **Landscape**: it writes nothing and asks for a choice. A screen to show (screen recording with the camera window): measure the camera window and the slide/screen panel (`width, height, x, y` in recording pixels) and write `videos/<name>/preset.json` with only what changes:
      `{"base": "presets/tiktok-vertical.json", "source": {"w": .., "h": .., "camera_crop": [..], "slide_crop": [..]}}`.
      Horizontal: base `presets/youtube-horizontal.json` (`long-form.md`, step 2).
-     Only the camera (nothing on screen worth showing): run it again with `--camera-only` (full-height crop of the canvas's shape), unless the video will get an illustration: `--panel` needs the slide panel, so keep the screen + camera base (`tiktok-vertical`, `youtube-horizontal`) with `camera_crop` around the face.
+     Only the camera (nothing on screen worth showing): run it again with `--camera-only` (full-height crop of the canvas's shape), unless the video will get an illustration: `render.py --panel` needs the slide panel, so keep the screen + camera base (`tiktok-vertical`, `youtube-horizontal`) with `camera_crop` around the face.
    An old preset copied whole (with `fontsdir` `/usr/share/...`) no longer runs: rewrite it as a `"base"` plus only what changes, as above. A camera-only preset made by hand before `camera-vertical.json` (an off-canvas 2x2 slide): redo it with `layout.py --format vertical --force`.
    **Camera look** (`profile/<author>/brand.md` "Look" gives one for this setup, or the picture looks pale, too warm or too cold): `look.py --name <name>` (`--lut` for each `.cube` the author keeps, `--video` for the SDR copy of an HDR recording) draws the same frames under every `camera_filter` look into `looks.jpg`. Show it, then set the chosen key as `camera_filter.mode` in the video's preset (a new look, or a stronger `temperature`, goes in as a new key: format in `src/vtk/look.py`).
    **Done when** a 1-piece preview (step 5) shows face and screen whole (camera only: the face, edge to edge), with no black border or crop.
@@ -102,7 +102,7 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
 - **Redoing is running the same command.** `render.py` resumes where it stopped and redoes only the clips whose piece, preset or option changed. If the shell kills long processes, run in stages with `--budget`.
 - **The clips are cached by content** (`render/clips/<hash>.mov`, not by their place): a cut that moves later clips in the timeline does not redo them, and an older render's `c00.mov`... are moved there, not redone. `--jobs N` encodes N clips at once.
 - **The original `.mov` stays until the video is published** (the hook blocks deleting it or moving it to the trash). Your own test files: use `.mp4` or `.mkv`.
-- **`plan.json` is generated.** Hand edits to it are lost on the next `--force` (the previous one goes to `plan.json.bak`). Every decision goes in `edit.json`.
+- **`plan.json` is generated.** Hand edits to it are lost on the next `cuts.py --force` (the previous one goes to `plan.json.bak`). Every decision goes in `edit.json`.
 - **A short hesitation inside a sentence stays whole** (craft rule, `src/vtk/pauses.py`): `cuts.py` doesn't cut a
   pause of up to 1.6 s that removes no words and doesn't end a sentence when the cut would leave a piece under 1.5 s
   or the face jumps visibly across it. The voice runs on there, so the cut only shows as a jump in the face ("E" |
