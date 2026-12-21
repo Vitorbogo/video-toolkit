@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, copy, io, json, os, re, sys, tempfile, unicodedata, unittest
+import contextlib, copy, io, json, os, re, shutil, sys, tempfile, unicodedata, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -432,6 +432,38 @@ class Main(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             publish.main(["--name", "../x"])
         self.assertIn("--name must be a plain folder name", err.getvalue())
+
+    def test_below_the_cover_level_publish_needs_no_cover(self):
+        # level 2 makes no cover (src/vtk/levels.py): no covers/, no thumb.json, no "cover" in meta.json
+        shutil.rmtree(os.path.join(self.vdir, "covers")); os.remove(os.path.join(self.vdir, "thumb.json"))
+        self.write("meta.json", {k: v for k, v in META.items() if k != "cover"})
+        self.write("edit.json", {"level": 2})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("cover: skipped: level 2 (basic); from level 3 (full)", out)
+        self.assert_no_cover()
+        self.write("meta.json", META)  # a "cover" left in meta.json is ignored, and said so
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("WARNING: \"cover\" in meta.json ignored", out)
+        self.assert_no_cover()
+
+    def assert_no_cover(self):
+        txt = self.read().decode("utf-8")
+        for x in ("## Cover", "cover_", "variant", "Cover chosen"): self.assertNotIn(x, txt)
+
+    def test_from_the_cover_level_the_cover_is_required(self):
+        self.write("edit.json", {"level": 3})
+        shutil.rmtree(os.path.join(self.vdir, "covers"))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: covers folder not found", out)
+
+    def test_an_invalid_level_is_an_error(self):
+        self.write("edit.json", {"level": 9})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("1 (cuts), 2 (basic), 3 (full), 4 (animated), not 9", out)
 
     def test_missing_video_without_traceback(self):
         rc, out = self.run_main(video=os.path.join(self.vdir, "no.mp4"))

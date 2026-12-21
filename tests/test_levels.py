@@ -23,7 +23,7 @@ class Table(unittest.TestCase):
         for n in (1, 2, 3, 4): self.assertEqual(levels.of({"level": n}), n)
 
     def test_an_invalid_level_is_refused_with_the_valid_values(self):
-        for bad in (0, 5, "2", 2.5, True, None):
+        for bad in (0, 5, "2", 2.5, 3.0, True, None):
             with self.assertRaises(levels.LevelError) as e: levels.of({"level": bad})
             self.assertIn("1 (cuts), 2 (basic), 3 (full), 4 (animated)", str(e.exception))
             self.assertIn(repr(bad), str(e.exception))
@@ -47,7 +47,10 @@ class Table(unittest.TestCase):
     def test_the_skill_shows_the_table_instead_of_its_own_copy(self):
         with open(SKILL, encoding="utf-8") as f: skill = f.read()
         self.assertIn(".venv/bin/python src/vtk/levels.py", skill)
+        self.assertIn("levels.py --name <name>", skill)
         self.assertIn('"level"', skill)
+        para = next(l for l in skill.splitlines() if l.startswith("**Edit level.**"))
+        self.assertNotRegex(para, r"\b(below|from|level) [1-4]\b")  # which step drops where: levels.py's to say
 
 
 class Folder(unittest.TestCase):
@@ -253,6 +256,25 @@ class RenderAtEachLevel(Folder):
         r, _ = self.render(4)
         self.assertEqual((r.skipped, r.rendered), ([], [0, 1]))  # the panel goes in
         with open(os.path.join(self.dir, "plan.json"), "rb") as f: self.assertEqual(f.read(), plan)
+
+    def test_postaudio_on_the_render_level_1_has_no_voice_chain_and_level_3_mixes_the_effects(self):
+        dump([{"t": 0.3, "sound": "click"}], os.path.join(self.dir, "sfx.json"))
+        target = postaudio.preset.load(os.path.join(self.dir, "preset.json"))["audio"]["loudnorm"]["I"]
+        got = {}
+        for n in (1, 3):
+            self.render(n)
+            got[n] = self.run_main(postaudio.main, ["--name", "clip"])
+        r, out = got[1]
+        self.assertEqual(r["mode"], "off")
+        self.assertIn("(no loudness target", out)
+        self.assertNotIn("mixed", out)
+        self.assertIn("voice chain and loudness: skipped: level 1 (cuts)", out)
+        self.assertIn("sound effects: skipped: level 1 (cuts)", out)
+        r3, out = got[3]
+        self.assertEqual(r3["mode"], "on")
+        self.assertIn("sound effects: 1 mixed", out)
+        self.assertAlmostEqual(r3["I"], target, delta=postaudio.TOL_I)
+        self.assertNotIn("skipped", out)
 
     def test_lowering_the_level_removes_a_clean_mp4_that_no_longer_matches(self):
         self.render(3)

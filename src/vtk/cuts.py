@@ -88,9 +88,8 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             "boxed" or "quote" (brand colors and title font), gone at "until" s of final time
                             (default 1.5). Left out: no overlay. Refused: an empty text, an unknown style or key, an
                             "until" past the first piece. Never on clean.mp4 (the covers)
-  "level": 2                how much editing the video gets, 1 to 4, each adding to the one below: 1 cuts, 2 basic
-                            (+ voice chain and loudness, captions), 3 full (+ zooms, sound effects, hook, cover), 4
-                            animated (+ illustrations). The table and the lines the skill shows: src/vtk/levels.py.
+  "level": 2                how much editing the video gets, 1 to 4, each adding to the one below. Which steps each
+                            level runs: the table in src/vtk/levels.py (`levels.py` prints the lines the skill shows).
                             Left out: 4 (every step, as before levels). cuts.py only checks it (anything but 1-4 is
                             refused, before the slow part): the plan is the same at every level, so raising it never
                             re-runs the cuts; render.py and the later scripts skip what the level leaves out
@@ -155,7 +154,7 @@ REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edi
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
-EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): read by the scripts after the cuts, never here
+EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validates it; the scripts after the cuts use it
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 
 

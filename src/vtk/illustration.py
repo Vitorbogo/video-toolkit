@@ -11,8 +11,8 @@ style x variant in the author's brand, one contact sheet each) renders them for 
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box) or the panel is
 blank; `icons` finds Lucide icons by name or tag and copies them into a video's illustration/assets/
-(flat-icons style). `init` below edit level 4 (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it
-skipped.
+(flat-icons style). `init` below the "illustration" step's edit level (edit.json "level", src/vtk/levels.py) scaffolds
+nothing and says it skipped.
 """
 import argparse, datetime, json, os, re, shutil, subprocess, sys
 

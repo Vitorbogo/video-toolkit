@@ -100,8 +100,8 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      lcut [[t]]                    L-cut, the mirror: the next piece's picture comes in under the last words
 #                                    of the one before (same form; "L-cut candidates" in edit-plan.md)
 #      style, pauses, extra_fillers  engine.py keys
-#      level 2                       edit level, 1 cuts / 2 basic / 3 full / 4 animated (left out: 4); the later
-#                                    scripts skip what it leaves out and say so. python3 src/vtk/levels.py lists them
+#      level 2                       edit level, 1 to 4 (left out: 4): python3 src/vtk/levels.py lists what each
+#                                    adds; the later scripts skip what it leaves out and say so
 #    zoom is optional and off: only if the jump cuts feel abrupt (--zoom suggests, edit.json decides)
 #    --no-scenes ignores slide changes when placing cuts
 #    --force rebuilds plan.json (the previous one goes to plan.json.bak); captions edited directly in plan.json are lost

@@ -5,8 +5,9 @@
   python3 src/vtk/sfx.py marks --name <name>   # times in the final video (videos/<name>/plan.json): pieces, captions, J/L-cuts
   python3 src/vtk/sfx.py check --name <name>   # videos/<name>/sfx.json against videos/<name>/plan.json (required)
   --plan and --sfx override the files of --name. Without --name, check's --plan is optional (no plan: no plan checks).
-  check --name below edit level 3 (edit.json "level", src/vtk/levels.py) checks nothing and says it skipped: no
-  effects at that level (postaudio.py mixes none). marks runs at every level (the J/L-cut times for the preview).
+  check --name below the "sfx" step's edit level (edit.json "level", src/vtk/levels.py) checks nothing and says it
+  skipped: no effects at that level (postaudio.py mixes none). marks runs at every level (the J/L-cut times for the
+  preview).
   --preset: its canvas fps puts the times on the frame grid (default: preset.json next to the plan, if it exists,
   else presets/tiktok-vertical.json, as cuts.py). The times are render.py's, from src/vtk/timeline.py.
 

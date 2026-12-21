@@ -109,5 +109,5 @@ _Avoid_: variant (alone)
 ## Edit level
 
 **Edit level**:
-How much editing one video gets, `"level"` in its edit.json, 1 to 4, each adding to the one below: cuts, basic (voice chain, loudness, captions), full (zooms, sound effects, hook, cover), animated (illustrations). Left out: 4. Any layout takes any level. The table: `src/vtk/levels.py`.
+How much editing one video gets, `"level"` in its edit.json, 1 to 4, each adding to the one below. Left out: 4. Any layout takes any level. Which steps each level runs: the one table in `src/vtk/levels.py` (`levels.py` prints it).
 _Avoid_: tier, mode, quality

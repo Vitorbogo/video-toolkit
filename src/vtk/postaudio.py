@@ -50,9 +50,9 @@ next to --sfx. With cues and no plan found it refuses (--no-plan, only when ther
 plan's by more than one frame (a render made from another plan), and warns when plan.json is newer than sfx.json
 (the effect times may be stale after a re-cut).
 
-Edit level (edit.json "level" with --name, src/vtk/levels.py): below level 2 the chain is "off" whatever the preset
-says (the recording's sound, peak-limited), and below level 3 sfx.json is not mixed; each says so ("sound effects:
-skipped: level 2 (basic); from level 3 (full)"). Without --name: level 4, everything as above.
+Edit level (edit.json "level" with --name, src/vtk/levels.py): below the "chain" step's level the chain is "off"
+whatever the preset says (the recording's sound, peak-limited), and below the "sfx" step's level sfx.json is not
+mixed; each says so (levels.skipped()'s line). Without --name: levels.DEFAULT, everything as above.
 
 Usage:
   python3 src/vtk/postaudio.py --name <name>   # videos/<name>/render/final.mov -> videos/<name>/final.mp4

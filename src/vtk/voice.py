@@ -30,8 +30,8 @@ Craft rules (also in the edit-video skill's gotchas):
     from the recording's metadata (a phone: com.apple.quicktime.model "iPhone...", or Android's com.android.model):
     a phone gets the near-neutral chain at its own level (the phone that A/B was on), anything else keeps the default.
   - A preset with "chain": "off" ignores these keys (postaudio): nothing is written.
-  - Below edit level 2 (edit.json "level", src/vtk/levels.py) there is no voice chain: it measures nothing, writes
-    nothing and says it skipped.
+  - Below the "chain" step's edit level (edit.json "level", src/vtk/levels.py) there is no voice chain: it measures
+    nothing, writes nothing and says it skipped.
 The pick only starts the chain: the author's voice treatment (profile/<author>/voice.md, which the skill reads) overrides
 it. What voice.py wrote is marked in "_voice" ({"wrote": ..., "why": ...}): a re-run may replace those values, and
 measures against the target the preset has without them. Any other value of highpass_hz, compressor.ratio or

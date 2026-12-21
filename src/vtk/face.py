@@ -28,7 +28,8 @@ In thumb.json: "time_s": "auto" uses the candidate at the variant's position (A 
 weights = same result.
 
   python3 src/vtk/face.py --name <name>     # reads videos/<name>/clean.mp4, else final.mp4 (or --video)
-With --name below edit level 3 (edit.json "level", src/vtk/levels.py: no cover) it reads nothing and says it skipped.
+With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it reads nothing and says
+it skipped.
 Requires: pip install mediapipe numpy Pillow, and the model at models/face_landmarker.task (see README).
 """
 import argparse, json, math, os, subprocess, sys

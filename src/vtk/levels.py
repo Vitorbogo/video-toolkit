@@ -46,7 +46,7 @@ def valid():
 def of(edit):
     """edit.json's "level" (edit: its dict) -> 1..4; absent: DEFAULT. Raises LevelError naming the valid values."""
     n = edit.get("level", DEFAULT)
-    if isinstance(n, bool) or n not in NAMES:
+    if type(n) is not int or n not in NAMES:  # not a bool, nor 3.0 (== 3)
         raise LevelError(f"\"level\" in edit.json must be one of {valid()}, not {n!r}")
     return n
 

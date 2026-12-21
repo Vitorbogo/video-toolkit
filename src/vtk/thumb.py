@@ -62,7 +62,8 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   The face strip comes from thumb.json's "face_region", else the video's layout (src/vtk/facestrip.py):
   videos/<name>/preset.json, or --layout.
   --face <face.json> (default: the one next to the spec) for the "auto" values.
-  With --name below edit level 3 (edit.json "level", src/vtk/levels.py: no cover) it draws nothing and says it skipped.
+  With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it draws nothing and says
+  it skipped.
 """
 import argparse, functools, glob, json, os, re, sys, unicodedata
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont

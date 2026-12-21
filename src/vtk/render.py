@@ -59,10 +59,10 @@ Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoke
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file. A caption's
 line break follows the spoken language (lang.break_cost): main() resolves it as cuts.py does (caption_lang).
 
-Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, level 4): level 1 draws no captions,
-below level 3 the plan's zooms, the hook and clean.mp4 are left out, below level 4 --panel. Each prints its line
-("captions: skipped: level 1 (cuts); from level 2 (basic)"). The plan is the same at every level: raising the level
-re-renders, it never re-cuts.
+Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
+level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
+"illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every level: raising the
+level re-renders, it never re-cuts.
 """
 import argparse, hashlib, json, math, os, re, sys, time
 from dataclasses import dataclass, field
@@ -532,7 +532,7 @@ def main(argv=None):
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
                         clean_video=clean if final else None, hook=hook,
-                        brand=brand_mod.for_author(authors.author_of(v)) if hook is not None and levels.runs("hook", level) else None,
+                        brand=brand_mod.for_author(authors.author_of(v)) if hook is not None else None,
                         level=level)
     except RenderError as e:
         raise SystemExit(str(e))
