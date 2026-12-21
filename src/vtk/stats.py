@@ -17,10 +17,14 @@ stats.json:
   title_pattern: the publish-video skill's pattern the posted title follows (TITLE_PATTERNS, given with
   --title-pattern; "other" when none fits). A value the files don't have is null.
 - snapshots: at most one per AGES. date: the day the numbers were read (YYYY-MM-DD, required). views: whole number
-  >= 0. viewed_pct: "Viewed (vs. swiped away)" %, 0-100. avg_viewed_pct: average percentage viewed, >= 0
+  >= 0. viewed_pct: "Viewed (vs. swiped away)" %, 0-100, a short's only (below). avg_viewed_pct: average percentage viewed, >= 0
   (a Short replayed in a loop shows more than 100 in Studio: kept as shown). drops_s: the second(s) of the final
   video where the retention curve drops. Any metric may be null (not legible).
 Every write is validated (validate()); an invalid one exits and the file is left as it was.
+
+The video's kind is its preset's "kind" (preset.kind, read from the folder, not stored). "Viewed (vs. swiped away)" is
+the Shorts feed's metric: a long video (kind "long") has none, so `set` refuses one, and `compare` lists long videos
+in their own table without that column (a short's numbers and a long video's don't compare).
 
     python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 \\
         --avg-viewed 88 --drops 2.5,11 --title-pattern comparison
@@ -30,6 +34,7 @@ Every write is validated (validate()); an invalid one exits and the file is left
 import argparse, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from vtk import preset
 from vtk import publish
 from vtk import video as workspace
 
@@ -45,8 +50,8 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def snapshot_errors(age, s):
-    """Errors of one snapshot (each message starts with its age)."""
+def snapshot_errors(age, s, kind="short"):
+    """Errors of one snapshot (each message starts with its age). kind: the video's; a long one has no viewed_pct."""
     if not isinstance(s, dict):
         return [f"{age}: must be an object"]
     errors = []
@@ -58,6 +63,9 @@ def snapshot_errors(age, s):
     p = s.get("viewed_pct")
     if p is not None and not (_number(p) and 0 <= p <= 100):
         errors.append(f"{age}.viewed_pct must be a percentage 0-100 or null (got {p!r})")
+    if p is not None and kind != "short":
+        errors.append(f"{age}.viewed_pct: a {kind} video has no \"Viewed (vs. swiped away)\" (the Shorts feed's "
+                      "metric): leave it out")
     p = s.get("avg_viewed_pct")
     if p is not None and not (_number(p) and p >= 0):
         errors.append(f"{age}.avg_viewed_pct must be a percentage >= 0 or null (got {p!r})")
@@ -69,8 +77,8 @@ def snapshot_errors(age, s):
     return errors
 
 
-def validate(S):
-    """Errors of a whole stats.json (empty list = valid)."""
+def validate(S, kind="short"):
+    """Errors of a whole stats.json (empty list = valid). kind: the video's (preset.kind)."""
     if not isinstance(S, dict):
         return ['stats.json must be {"used": {...}, "snapshots": {...}}']
     errors = []
@@ -93,7 +101,7 @@ def validate(S):
             if age not in AGES:
                 errors.append(f"snapshot age '{age}' must be one of {', '.join(AGES)}")
             else:
-                errors += snapshot_errors(age, s)
+                errors += snapshot_errors(age, s, kind)
     for k in sorted(set(S) - {"used", "snapshots"}):
         errors.append(f"unknown key '{k}'")
     return errors
@@ -102,6 +110,7 @@ def validate(S):
 COLUMNS = (("video", None), ("hook", "hook"), ("cover", "cover"), ("title", "title_pattern"), ("length s", "duration_s"),
            ("views", "views"), ("viewed %", "viewed_pct"), ("avg viewed %", "avg_viewed_pct"),
            ("drops at s", "drops_s"), ("read on", "date"))
+LONG_COLUMNS = tuple(c for c in COLUMNS if c[1] != "viewed_pct")  # a long video has no swiped metric
 
 
 def _cell(v):
@@ -111,21 +120,32 @@ def _cell(v):
     return str(v)
 
 
-def compare(logs, age):
+def _table(title, logs, names, age, columns):
+    rows = [[h for h, _ in columns]]
+    for n in names:
+        used, s = logs[n].get("used", {}), logs[n]["snapshots"][age]
+        rows.append([n] + [_cell(used.get(k) if k in USED else s.get(k)) for _, k in columns[1:]])
+    widths = [max(len(r[i]) for r in rows) for i in range(len(columns))]
+    return [title] + ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows]
+
+
+def compare(logs, age, kinds=None):
     """The comparison at one age: one row per video that has that snapshot (what it used, then its numbers), then
     the videos that don't, listed by name. logs: {video name: stats.json content, or None (no stats.json)}.
+    kinds: {video name: preset kind}, "short" when absent; long videos get their own table, without "viewed %".
     A value not legible (null) or not known shows as "?"."""
+    kinds = kinds or {}
     have = sorted(n for n, S in logs.items() if S and age in S.get("snapshots", {}))
     missing = sorted(n for n in logs if n not in have)
+    short = [n for n in have if kinds.get(n, "short") == "short"]
+    long = [n for n in have if n not in short]
     if not have:
         out = [f"No video has a {age} snapshot."]
     else:
-        rows = [[h for h, _ in COLUMNS]]
-        for n in have:
-            used, s = logs[n].get("used", {}), logs[n]["snapshots"][age]
-            rows.append([n] + [_cell(used.get(k) if k in USED else s.get(k)) for _, k in COLUMNS[1:]])
-        widths = [max(len(r[i]) for r in rows) for i in range(len(COLUMNS))]
-        out = [f"At {age}:"] + ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows]
+        out = _table(f"At {age}:", logs, short, age, COLUMNS) if short else []
+        if long:
+            out += ([""] if out else []) + _table(f"At {age}, long videos (no \"viewed %\": the Shorts feed's metric):",
+                                                  logs, long, age, LONG_COLUMNS)
     if missing:
         out.append(f"Missing the {age} snapshot: {', '.join(missing)}")
     return "\n".join(out)
@@ -147,6 +167,11 @@ def used_by(v, previous=None, title_pattern=None):
             "title": titles[0] if isinstance(titles, list) and titles else None,
             "title_pattern": title_pattern or (previous or {}).get("title_pattern"),
             "duration_s": dur}
+
+
+def kinds_of(names):
+    """{name: the preset kind of videos/<name>/} (preset.kind; a folder without preset.json is a short)."""
+    return {n: preset.kind(workspace.Video(n).preset()) for n in names}
 
 
 def published():
@@ -175,7 +200,7 @@ def main(argv=None):
     s.add_argument("--age", required=True, choices=AGES)
     s.add_argument("--date", required=True, help="the day the numbers were read, YYYY-MM-DD")
     s.add_argument("--views", type=int)
-    s.add_argument("--viewed", type=float, help='"Viewed (vs. swiped away)" %%')
+    s.add_argument("--viewed", type=float, help='"Viewed (vs. swiped away)" %% (a short only; refused for a long video)')
     s.add_argument("--avg-viewed", type=float, help="average percentage viewed")
     s.add_argument("--drops", type=_drops, help="second(s) where retention drops, comma separated")
     s.add_argument("--title-pattern", choices=TITLE_PATTERNS)
@@ -185,7 +210,8 @@ def main(argv=None):
 
     if a.cmd == "compare":
         logs = published()
-        print("\n\n".join(compare(logs, age) for age in ((a.age,) if a.age else AGES)))
+        k = kinds_of(logs)
+        print("\n\n".join(compare(logs, age, k) for age in ((a.age,) if a.age else AGES)))
         return 0
 
     v = workspace.named(ap, a.name).require()
@@ -194,7 +220,7 @@ def main(argv=None):
     S["used"] = used_by(v, S.get("used"), a.title_pattern)
     S.setdefault("snapshots", {})[a.age] = {"date": a.date, "views": a.views, "viewed_pct": a.viewed,
                                             "avg_viewed_pct": a.avg_viewed, "drops_s": a.drops}
-    errors = validate(S)
+    errors = validate(S, preset.kind(v.preset()))
     if errors:
         print("\n".join("ERROR: " + e for e in errors) + f"\n{FILE} not written")
         return 1
