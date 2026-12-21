@@ -1,10 +1,11 @@
 #!/bin/sh
-# The test suite with the project's Python (bin/py), from any checkout and any folder.
-#   bin/test                          the whole suite
-#   bin/test -v -k caption            the whole suite, with unittest's own options
-#   bin/test tests.test_render -v     one or more modules (tests.<module>, or tests/<file>.py)
+# The test suite with the project's Python (bin/py), from any checkout and any folder. tests/runner.py runs it: its
+# modules in parallel worker processes, half the cores by default, one combined summary (the details: its docstring).
+#   bin/test                          the whole suite in parallel
+#   bin/test -j 1                     the whole suite in one process (unittest discover)
+#   bin/test -j 8 -v -k caption       unittest's own options go to every worker: -v, -q, -k, -b, --locals and
+#                                     --durations combine; -f stops each module at its first failure, and no new one
+#                                     starts after it
+#   bin/test tests.test_render -v     one or more modules (tests.<module>, or tests/<file>.py), serially, as unittest
 CDPATH= cd -- "$(dirname -- "$0")/.." || exit 1
-for arg in "$@"; do
-  case $arg in tests.*|tests/*) exec bin/py -m unittest "$@" ;; esac
-done
-exec bin/py -m unittest discover tests "$@"
+exec bin/py tests/runner.py "$@"
