@@ -12,16 +12,19 @@ write(v, plan, P) -> its path, raising SrtError (nothing written) when a cue bre
 Craft rules (a caption file's; checked by problems(), and a cue that breaks one is refused, never written):
 - at most MAX_LINES (2) lines of MAX_LINE (42) characters: what a subtitle line holds and is read at a glance;
 - each cue stays MIN_CUE (1 s) to MAX_CUE (7 s) on screen: shorter can't be read, longer hangs past its speech;
-- no cue straddles a join (where one piece's sound ends and the next begins: the picture jumps there), unless a
-  piece's words can't stay MIN_CUE on screen inside it: then the floor wins and the cue carries them across that
-  join, with under MIN_CUE on one side of it (a cue with MIN_CUE on both sides could have been two).
+- no cue straddles a join (where one piece's sound ends and the next one's begins; captions follow the sound, so with
+  a J/L-cut this is not where the picture switches), unless a piece's words can't stay MIN_CUE on screen inside it:
+  then the floor wins and the cue carries them across that join, with under MIN_CUE on one side of it (a cue with
+  MIN_CUE on both sides could have been two).
 How the cues are chosen (cues()): every caption word goes in the piece its start falls in, and one search splits the
-words into cues, ranked in this order: fewest cues that can't stay MIN_CUE before the next cue or the join; fewest
-joins crossed; fewest breaks lang.break_cost forbids (between cues and between the two lines); fewest plan captions
-run together in one cue; fewest cues; then balanced, weighed against the natural breaks (as caption_text.py). A cue
-starts at its first word and ends when its last word does, held to MIN_CUE where there is room before the next cue
-and the join (else it starts earlier, in the silence before it), cut at MAX_CUE. Lines: captions.wrap at MAX_LINE
-characters. Times in whole milliseconds.
+words into cues and places each one after the previous, ranked in this order: fewest rules above broken (as placed);
+fewest joins crossed; fewest breaks lang.break_cost forbids (between cues and between the two lines); fewest plan
+captions run together in one cue; fewest cues; then balanced, weighed against the natural breaks (as caption_text.py).
+A cue starts at its first word and ends when its last word does. One shorter than MIN_CUE first starts earlier, in
+the silence after the previous cue (not before its piece's start), and only then holds past its last word, up to the
+next word and the join, since a held end takes the next cue's silence; it is cut at MAX_CUE. The search keeps, for
+each word, every split that ends earlier than a better-ranked one, so when these placements allow cues that keep
+every rule, it finds them. Lines: captions.wrap at MAX_LINE characters. Times in whole milliseconds.
 """
 import argparse, os, sys
 from typing import NamedTuple
@@ -83,50 +86,53 @@ def words(plan, fps):
 
 
 def cues(plan, fps, lang_preset=None):
-    """plan.json at fps -> [Cue], chosen as the docstring says. lang_preset: the spoken language's (lang.load), for
-    the breaks; None: punctuation and balance only."""
+    """plan.json at fps -> [Cue], chosen and placed as the docstring says. lang_preset: the spoken language's
+    (lang.load), for the breaks; None: punctuation and balance only."""
     ws, bounds = words(plan, fps)
-    n = len(ws)
+    n, joins = len(ws), bounds[1:-1]
     if not n:
         return []
 
-    def earliest(i):  # where cue i..: may start: its piece's start, or the previous word's end in the same piece
-        p = ws[i].piece
-        return max(bounds[p], ws[i - 1].end if i and ws[i - 1].piece == p else bounds[p])
+    def place(i, j, prev):  # cue i..j-1 after a cue that ends at prev: (start, end), the earliest end the rules allow
+        last, lim = ws[j - 1].end, min(ws[j].start if j < n else bounds[-1], bounds[ws[j - 1].piece + 1])
+        start = min(ws[i].start, max(prev, bounds[ws[i].piece], last - MIN_CUE))
+        return start, min(lim, max(last, start + MIN_CUE), start + MAX_CUE)
 
-    def limit(i, j):  # where cue i..j-1 must end: the next word's start or its last piece's end
-        return min(ws[j].start if j < n else bounds[-1], bounds[ws[j - 1].piece + 1])
+    def broken(lines, start, end):  # the rules problems() checks that this cue breaks
+        return (int(len(lines) > MAX_LINES or any(len(x) > MAX_LINE for x in lines))
+                + int(not MIN_CUE <= end - start <= MAX_CUE)
+                + sum(start < x < end and min(x - start, end - x) >= MIN_CUE for x in joins))
 
-    def cost(i, j):
-        text = " ".join(w.text for w in ws[i:j])
-        lines = captions.wrap(text, MAX_LINE, lang_preset)
+    def cost(i, j, lines):  # the ranks after the broken rules, which depend on where the previous cue ends
         if j - i > 1 and (len(lines) > MAX_LINES or ws[j - 1].start - ws[i].start >= MAX_CUE):
             return None
         b = lng.break_cost(ws[j - 1].text, ws[j].text, lang_preset) if j < n else 0.0
-        return (int(limit(i, j) - earliest(i) < MIN_CUE), ws[j - 1].piece - ws[i].piece,
+        return (ws[j - 1].piece - ws[i].piece,
                 int(b >= lng.NEVER) + captions.forbidden_breaks(lines, lang_preset), ws[j - 1].caption - ws[i].caption,
-                1, len(text) ** 2 + b * MAX_LINE ** 2 / 4)
+                1, len(" ".join(lines)) ** 2 + b * MAX_LINE ** 2 / 4)
 
-    best = [((), 0)] + [(None, None)] * n  # (total cost, start of the last cue)
+    # front[j]: the splits of words 0..j-1 worth keeping, (total cost, end of the last cue, its start, i, index in
+    # front[i]), each ending earlier than every better-ranked one: an earlier end never leaves the next cue less room
+    front = [[((0,) * 6, 0, 0, None, None)]] + [[] for _ in range(n)]
     for j in range(1, n + 1):
+        found = []
         for i in range(j - 1, -1, -1):
-            if j - i > 1 and len(" ".join(w.text for w in ws[i:j])) > MAX_LINE * MAX_LINES + 1:
+            text = " ".join(w.text for w in ws[i:j])
+            if j - i > 1 and len(text) > MAX_LINE * MAX_LINES + 1:
                 break  # longer runs fit no better
-            c = best[i][0] is not None and cost(i, j)
-            if not c: continue
-            tot = tuple(x + y for x, y in zip(best[i][0], c)) if best[i][0] else c
-            if best[j][0] is None or tot < best[j][0]: best[j] = (tot, i)
-    spans, j = [], n
-    while j: spans.insert(0, (best[j][1], j)); j = best[j][1]
-
-    out, prev = [], 0
-    for i, j in spans:
-        start, lim = ws[i].start, limit(i, j)
-        end = min(lim, max(ws[j - 1].end, start + MIN_CUE), start + MAX_CUE)
-        if end - start < MIN_CUE:  # into the silence before it
-            start = max(prev, bounds[ws[i].piece], end - MIN_CUE)
-        out.append(Cue(start, end, captions.wrap(" ".join(w.text for w in ws[i:j]), MAX_LINE, lang_preset)))
-        prev = end
+            lines = captions.wrap(text, MAX_LINE, lang_preset)
+            c = cost(i, j, lines)
+            if c is None: continue
+            for k, (tot, prev, *_) in enumerate(front[i]):
+                start, end = place(i, j, prev)
+                found.append((tuple(x + y for x, y in zip(tot, (broken(lines, start, end),) + c)), end, start, i, k))
+        for f in sorted(found, key=lambda f: f[:2]):
+            if not front[j] or f[1] < front[j][-1][1]: front[j].append(f)
+    out, j, k = [], n, 0
+    while j:
+        _, end, start, i, k = front[j][k]
+        out.insert(0, Cue(start, end, captions.wrap(" ".join(w.text for w in ws[i:j]), MAX_LINE, lang_preset)))
+        j = i
     return out
 
 

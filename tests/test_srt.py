@@ -3,7 +3,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, io, os, re, shutil, sys, tempfile, unittest
+import contextlib, io, os, random, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -96,6 +96,61 @@ class Cues(unittest.TestCase):
 
     def test_no_captions_no_cues(self):
         self.assertEqual(srt.cues([{"s": 0, "e": 2, "ev": []}], 30), [])
+
+
+class Search(unittest.TestCase):
+    """cues() finds a split problems() accepts whenever its placements allow one: the search places each cue after
+    the previous one and ranks every rule problems() checks first."""
+
+    def test_a_short_cue_starts_earlier_before_it_holds_past_its_last_word(self):
+        # "Deploy de código." (0.806 s) held to 10.416 left "Ver deploy." 0.960 s; it starts earlier instead
+        plan = [{"s": 0.0, "e": 14.0, "ev": [[5.858, 8.010, "Hoje vemos como o código funciona e isso"],
+                                             [9.510, 10.316, "Deploy de código."], [10.416, 11.276, "Ver deploy."],
+                                             [11.376, 12.782, "No fim terminamos isso."]],
+                 "wt": [[5.858, 6.045, 6.238, 6.538, 6.799, 7.214, 7.382, 7.804], [9.51, 9.792, 10.178],
+                        [10.416, 10.836], [11.376, 11.739, 11.979, 12.382]]}]
+        cs = srt.cues(plan, 30, PT)
+        self.assertEqual(srt.problems(cs, []), [])
+        self.assertEqual([" ".join(c.lines) for c in cs],
+                         ["Hoje vemos como o código funciona e isso", "Deploy de código.", "Ver deploy.",
+                          "No fim terminamos isso."])
+        self.assertEqual([(c.start, c.end) for c in cs][1:3], [(9316, 10316), (10316, 11316)])
+
+    def test_a_cue_carried_across_a_join_keeps_under_a_second_on_one_side(self):
+        # "Fim." sits in a 0.6 s piece after two empty ones: its cue crosses 5.133, so it starts after 4.133
+        plan = [piece(0.0, 1.167, [(0.1, "Primeiro"), (0.5, "isso.")]),
+                piece(10.0, 10.6, [(10.05, "Então.")]),
+                piece(20.0, 23.366, [(20.1, "Agora"), (20.5, "a"), (20.8, "gente"), (21.3, "vê"), (21.9, "como"),
+                                     (22.672, "funciona"), (23.0, "tudo.")]),
+                {"s": 30.0, "e": 30.4, "ev": []}, {"s": 40.0, "e": 40.3, "ev": []},
+                piece(50.0, 50.6, [(50.05, "Fim.")])]
+        cs = srt.cues(plan, 30, PT)
+        self.assertEqual(srt.problems(cs, joins(plan)), [])
+        self.assertGreater(cs[-1].start, 5133 - srt.MIN_CUE)
+        self.assertEqual(" ".join(" ".join(c.lines) for c in cs), "Primeiro isso. Então. Agora a gente vê como funciona tudo. Fim.")
+
+    def test_random_plans_with_a_valid_split_get_one(self):
+        # pieces of 1.1 s or more, each with at most 8 words of at most 8 characters: one cue per piece always
+        # keeps the rules, so problems() must find nothing in what cues() returns. Short captions close together.
+        rnd = random.Random(106)
+        vocab = "a o e de que isso aqui vídeo código deploy agora então tudo bem funciona gente mostro corta".split()
+        for n in range(600):
+            plan, t = [], 0.0
+            for _ in range(rnd.randint(1, 6)):
+                s = round(t, 3); e = round(s + rnd.uniform(1.1, 4.0), 3); t = e + rnd.uniform(0.2, 3.0)
+                ev, wt, x = [], [], rnd.uniform(0.0, 0.6)
+                for _ in range(rnd.choice([0, 1, 2, 3])):
+                    ws = []
+                    for _ in range(rnd.randint(1, 3)):
+                        if x < e - s - 0.06 and sum(map(len, wt)) + len(ws) < 8: ws.append(round(x, 3))
+                        x += rnd.uniform(0.1, 0.4)
+                    if not ws: break
+                    end = round(min(ws[-1] + rnd.uniform(0.05, 0.5), e - s - 0.01), 3)
+                    ev.append([ws[0], end, " ".join(rnd.choice(vocab) for _ in ws)]); wt.append(ws)
+                    x = max(x, end) + rnd.uniform(0.0, 0.6)
+                plan.append({"s": s, "e": e, "ev": ev, "wt": wt} if ev else {"s": s, "e": e, "ev": []})
+            cs = srt.cues(plan, 30, PT)
+            self.assertEqual(srt.problems(cs, joins(plan)), [], f"plan {n}: {plan}")
 
 
 class Problems(unittest.TestCase):
