@@ -1,6 +1,6 @@
 """The language filler lists (presets/fillers-pt.json, presets/fillers-en.json) applied by the third-party engine.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_fillers
 """
 import json, os, sys, unittest
 

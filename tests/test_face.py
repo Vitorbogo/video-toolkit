@@ -1,6 +1,6 @@
 """face.py (neutral-face score) and the "auto" in thumb.py/publish.py.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_face
 """
 import contextlib, io, json, math, os, shutil, sys, tempfile, types, unittest
 from unittest import mock

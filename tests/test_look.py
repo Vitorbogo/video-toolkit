@@ -1,7 +1,7 @@
 """look.py: camera_filter entries -> ffmpeg filters, the .cube reader and blend, and a real LUT through ffmpeg and
 render.py (if ffmpeg is available).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_look
 """
 import contextlib, io, os, shutil, sys, tempfile, unittest
 

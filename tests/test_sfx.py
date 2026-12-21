@@ -1,6 +1,6 @@
 """Sound effects: times in the final video, sfx.json validation and the mix in postaudio.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_sfx
 """
 import contextlib, io, json, os, re, sys, tempfile, unittest
 from unittest import mock

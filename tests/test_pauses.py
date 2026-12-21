@@ -1,7 +1,7 @@
 """Pauses inside the talking (src/vtk/pauses.py): the craft rule that keeps a short hesitation inside a sentence
 whole instead of jump-cutting it, and edit.json's "pause" (silence the author holds on purpose).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_pauses
 """
 import os, sys, unittest
 from unittest import mock

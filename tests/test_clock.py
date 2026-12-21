@@ -1,6 +1,6 @@
 """clock: every time on the recording's picture timeline (pts), even when its audio stream starts later.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_clock
 The real-clip tests build a clip whose audio starts 0.1 s after its picture (ffmpeg); skipped without ffmpeg.
 """
 import contextlib, io, json, os, shutil, subprocess, sys, tempfile, unittest

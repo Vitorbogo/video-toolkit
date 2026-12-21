@@ -1,6 +1,6 @@
 """Hook guard.py: sfx/*.wav is the only media allowed in git.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_guard_sfx
 """
 import importlib.util, os, unittest
 

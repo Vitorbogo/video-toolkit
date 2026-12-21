@@ -1,7 +1,7 @@
 """punch.py: the camera's scale alternates at each join of a camera-full stretch, except where the join already hides
 the jump; and a real render whose frames show it (render.py), with level 1 and "punch": false leaving it out.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_punch
 """
 import contextlib, io, json, os, shutil, sys, tempfile, unittest
 

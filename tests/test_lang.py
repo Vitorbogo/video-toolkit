@@ -1,6 +1,6 @@
 """Spoken language: presets per language and detection from the transcript (src/vtk/lang.py).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_lang
 """
 import os, sys, unittest
 

@@ -1,7 +1,7 @@
 """render.py's 4K output: edit.json "resolution": "4k" (preset.output_scale) on the final render only, refused for a
 recording under 4K, and a real 4K render whose captions and picture-in-picture sit at twice the 1080p positions.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_render_4k
 """
 import contextlib, io, os, shutil, sys, tempfile, unittest
 from unittest import mock

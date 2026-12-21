@@ -1,7 +1,7 @@
 """cuts.decide: Parakeet words -> render.py's plan.json, with engine.py deciding the cuts. Caption text and line
 breaks on their own: test_caption_text.py.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_cuts
 """
 import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock

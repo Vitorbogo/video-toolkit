@@ -1,7 +1,7 @@
 """srt.py: a long video's captions as a SubRip file: cues inside the caption-file rules (2 lines of 42 characters,
 1-7 s, no cue across a join), refused when broken, and timed on the video render.py makes.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_srt
 """
 import contextlib, io, os, random, re, shutil, sys, tempfile, unittest
 from unittest import mock

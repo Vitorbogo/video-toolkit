@@ -1,7 +1,7 @@
 """Author profiles (src/vtk/authors.py): profile/<author>/, edit.json "author", the flat legacy profile/ and its
 migration. Every test works in a temp profile/ (authors.PROFILES patched), never the real one.
 
-    .venv/bin/python -m unittest discover tests
+    bin/test tests.test_authors
 """
 import ast, contextlib, glob, io, json, os, re, sys, tempfile, unittest
 

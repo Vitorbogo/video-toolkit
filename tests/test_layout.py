@@ -2,7 +2,7 @@
 (portrait -> camera only, landscape -> a choice), the largest centered crop of the camera box's shape, and the CLI
 that proposes, then writes videos/<name>/preset.json once the format is given.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_layout
 """
 import contextlib, io, json, os, subprocess, sys, tempfile, unittest
 from unittest import mock

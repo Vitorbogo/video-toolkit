@@ -1,6 +1,6 @@
 """variants.py: an excerpt of the plan rendered N ways (hard cut, punch-in, J-cut...) to watch side by side.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_variants
 """
 import contextlib, io, json, os, shutil, sys, tempfile, unittest
 from unittest import mock

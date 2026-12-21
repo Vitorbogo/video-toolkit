@@ -2,7 +2,7 @@
 chapter re-renders only its clips), --chapter's preview of one chapter, and one sound track and one loudness pass for
 the whole video.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_render_chapters
 """
 import contextlib, io, os, shutil, sys, tempfile, threading, time, unittest
 from unittest import mock
