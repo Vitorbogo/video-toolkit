@@ -308,8 +308,9 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
 
     texts = [(f"title {i}", t) for i, t in enumerate(M["titles"], 1)] + [("description", M["description"]), ("tiktok_caption", M["tiktok_caption"])]
     if stamps: texts.append(("chapters", "\n".join(stamps)))
-    if kind == "long" and RX_STAMP_LINE.search(M["description"]):
-        errors.append(f"description has a timestamp line ({RX_STAMP_LINE.search(M['description']).group(0)!r}...): the "
+    stamp = kind == "long" and RX_STAMP_LINE.search(M["description"])
+    if stamp:
+        errors.append(f"description has a timestamp line ({stamp.group(0)!r}...): the "
                       "chapter timestamps come from edit.json \"chapters\" (publish.py adds them); remove it")
     for name, s in texts:
         found = RX_HASH_IN_TEXT.findall(s)
