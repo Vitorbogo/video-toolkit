@@ -86,6 +86,14 @@ _Avoid_: type, length
 Where the recording goes on the format's canvas, set by the video's preset. Two: **screen + camera** (vertical: camera window on top, slide panel in the middle, `presets/tiktok-vertical.json`; horizontal: the screen fills the canvas and the camera is a picture-in-picture in a corner, `presets/youtube-horizontal.json`) and **camera only** (no slide panel, the camera fills the canvas: `presets/camera-vertical.json`, `presets/camera-horizontal.json`, `"layout": {"slide": null}`). The starting one comes from the recording (`src/vtk/layout.py`). A property of the recording, not a preference.
 _Avoid_: template, format
 
+**View**:
+How one stretch of a horizontal screen + camera video shows the recording: **pip** (the screen, the camera in its corner box, framed only when the author's brand asks for it), **camera** (the camera fills the canvas) or **screen** (no camera). The preset's `"views"` block gives the default view and the pip's frame; `src/vtk/shots.py`.
+_Avoid_: layout (that is the whole video's), mode
+
+**Shot**:
+An `edit.json` `"shots"` item: a recording-time stretch and the view it takes. Whatever no shot covers takes the default view.
+_Avoid_: scene, segment
+
 **Slide panel**:
 The area of the canvas that shows the screen (the cropped slide) or, with `--panel`, an illustration. A camera-only layout has none.
 _Avoid_: screen area, slide window

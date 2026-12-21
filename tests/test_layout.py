@@ -40,7 +40,7 @@ class CenterCrop(unittest.TestCase):
         for w, h in [(720, 1280), (1440, 1920), (1080, 1440), (1170, 2532), (1920, 1080), (2518, 1726), (321, 241)]:
             cw, ch, x, y = crop = layout.center_crop(w, h, BOX)
             S = {"w": w, "h": h, "camera_crop": crop}
-            self.assertEqual(render.check_source(S, (w, h), [], fill=BOX), [], (w, h))
+            self.assertEqual(render.check_source(S, (w, h), [], [BOX], slide=False), [], (w, h))
             self.assertTrue(cw % 2 == ch % 2 == x % 2 == y % 2 == 0, crop)
             self.assertLessEqual(abs((x + cw / 2) - w / 2), 1.5)  # centered
             self.assertLessEqual(abs((y + ch / 2) - h / 2), 1.5)
