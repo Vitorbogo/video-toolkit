@@ -23,6 +23,9 @@ Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
+A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
+YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
+
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, sys, unicodedata
@@ -31,6 +34,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import ff
 from vtk import lang as lng
 from vtk import levels
+from vtk import preset
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -148,11 +152,12 @@ def duration(video):
         raise ValueError(f"could not read the duration of {video}: {e}")
 
 
-def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True):
+def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, kind="short"):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: file names in covers/ or None;
     spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None (not checked);
-    cover: False below the cover's level: "cover", thumb and covers are not checked."""
+    cover: False below the cover's level: "cover", thumb and covers are not checked;
+    kind: the video preset's (preset.kind); the Shorts length warning is a "short"'s only."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -250,7 +255,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True):
 
     if dur is not None:
         if dur <= 0: errors.append(f"video duration is {dur:.1f} s: empty or corrupted file")
-        elif dur > yt["short_max_duration_s"]:
+        elif kind == "short" and dur > yt["short_max_duration_s"]:
             warnings.append(f"video is {dur:.1f} s long: above {yt['short_max_duration_s']} s, YouTube does not treat it as a Short (it becomes a regular vertical video).")
 
     if not cover:
@@ -382,7 +387,7 @@ def main(argv=None):
     if M is not None and P is not None:
         M = nfc(M)
         e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken,
-                                cover=not skipped)
+                                cover=not skipped, kind=preset.kind(v.preset()))
         errors += e2
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")

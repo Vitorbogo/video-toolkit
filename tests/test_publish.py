@@ -32,8 +32,8 @@ def meta(**over):
     return M
 
 
-def check(M, dur=45.0, thumb=THUMB, covers=COVERS):
-    return publish.validate(publish.nfc(M), P, dur, thumb, covers)
+def check(M, dur=45.0, thumb=THUMB, covers=COVERS, **kw):
+    return publish.validate(publish.nfc(M), P, dur, thumb, covers, **kw)
 
 
 
@@ -274,6 +274,13 @@ class CoverAndDuration(unittest.TestCase):
         errors, warnings = check(META, dur=230.0)
         self.assertEqual(errors, [])
         self.assertTrue(any("230.0 s" in a for a in warnings), warnings)
+        self.assertEqual(check(META, dur=230.0, kind="short"), (errors, warnings))
+
+    def test_a_long_video_has_no_short_duration_warning(self):
+        # kind "long" (a horizontal video): the 180 s limit is the Shorts one, it never applied
+        errors, warnings = check(META, dur=600.0, kind="long")
+        self.assertEqual(errors, [])
+        self.assertFalse(any("Short" in a for a in warnings), warnings)
 
 
 def fake_ffprobe(bindir, duration):
@@ -354,6 +361,18 @@ class Main(unittest.TestCase):
         self.assertIn("cover_A_9x16_1080x1920.png", txt)
         self.assertIn("~14 s", txt)
         self.assertIn(f"the first {YT['hashtags_above_title']} hashtags", txt)
+
+    def test_the_short_warning_follows_the_video_preset_kind(self):
+        # no preset.json: the vertical base, a short, warned past 180 s; a horizontal preset (kind long) is not
+        fake_ffprobe(self.bin, "600.0")
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("does not treat it as a Short", out)
+        self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("Short", out)
+        self.assertIn("(0 warning(s))", out)
 
     def test_hashtags_shown_as_the_platform_reads_them(self):
         self.write("meta.json", meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ação"], "youtube": ["#ClaudeCode"]}))
