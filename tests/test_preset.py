@@ -37,6 +37,14 @@ class Load(unittest.TestCase):
                     preset.load(v)
                 self.assertIn("layout.camera", str(e.exception.code)); self.assertIn(v, str(e.exception.code))
 
+    def test_a_camera_box_without_y_or_h_is_refused(self):
+        for cam in ({"y": 120}, {"h": 607}):  # a preset copied whole, no base to fill in the missing key
+            with self.subTest(cam=cam), tempfile.TemporaryDirectory() as d:
+                v = self.write(d, "v.json", {"canvas": {"w": 1080, "h": 1920}, "layout": {"camera": cam}})
+                with self.assertRaises(SystemExit) as e:
+                    preset.load(v)
+                self.assertIn("layout.camera", str(e.exception.code)); self.assertIn(v, str(e.exception.code))
+
     def test_the_camera_box_defaults_to_the_canvas_width(self):
         P = preset.load("presets/tiktok-vertical.json")
         self.assertEqual(preset.camera_box(P), (0, 120, 1080, 607))

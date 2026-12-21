@@ -4,7 +4,7 @@
   "kind": "long",
   "description": "Screen recording with the camera window -> 16:9 with the screen filling the canvas and the camera as a picture-in-picture in the bottom-right corner.",
   "canvas": {
-    "_note": "fps follows the recording (30 or 60): src/vtk/layout.py writes the recording's rate into the video's preset.json, and render.py refuses a long video whose canvas fps differs from it. 1920x1080 also for a 4K recording, unless the author asks for 4K.",
+    "_note": "fps follows the recording (30 or 60): src/vtk/layout.py writes the recording's rate into the video's preset.json, and render.py refuses a long video whose canvas fps differs from it. The rate is ffprobe's, rounded (29.97 -> 30); a rate outside 23.5-60.5 (a variable-rate phone file) reads as 30. 1920x1080 also for a 4K recording, unless the author asks for 4K.",
     "w": 1920,
     "h": 1080
   },

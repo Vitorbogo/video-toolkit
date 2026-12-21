@@ -75,6 +75,10 @@ def check(P, path):
         raise SystemExit("preset %s: \"kind\": %r, expected %s" % (path, kind(P), " or ".join(map(repr, KINDS))))
     if "camera" not in (P.get("layout") or {}) or "canvas" not in P:
         return P
+    missing = [k for k in ("y", "h") if k not in P["layout"]["camera"]]
+    if missing:
+        raise SystemExit("preset %s: layout.camera has no %s (x and w are optional, y and h are not)"
+                         % (path, " or ".join(missing)))
     box = camera_box(P); W, H = P["canvas"]["w"], P["canvas"]["h"]
     x, y, w, h = box
     whole = all(isinstance(v, int) and not isinstance(v, bool) for v in box)

@@ -3,11 +3,13 @@
 joins them all. The camera is scaled into its box (layout.camera, preset.camera_box: the canvas width on the vertical
 presets, a picture-in-picture on youtube-horizontal) and drawn over the slide panel. A camera-only preset
 ("layout": {"slide": null}, src/vtk/preset.py) draws no slide panel: the camera alone fills its box (the whole
-canvas), its crop of that box's shape (checked: it would stretch), with blur, zoom, camera_filter and captions as
-always; it takes no --panel and no slide-only J/L-cut ("slide" in a piece's "j").
+canvas), with blur, zoom, camera_filter and captions as always; it takes no --panel and no slide-only J/L-cut
+("slide" in a piece's "j"). The camera crop must have its box's shape (checked: it would stretch) on a camera-only
+preset and on one whose layout.camera declares w (the picture-in-picture of youtube-horizontal); the vertical
+screen + camera presets' full-width camera is not checked.
 The frame rate is the preset's canvas.fps. A long video ("kind": "long", the horizontal presets) keeps the
 recording's rate (30 or 60, src/vtk/layout.py writes it): one whose canvas.fps differs from the recording's (rounded)
-is refused.
+is refused. The recording's rate is ff.probe's: rounded (29.97 -> 30, 59.94 -> 60), and 30 when outside 23.5-60.5.
 
 Usage:
   python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
@@ -55,7 +57,7 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 (src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
-crops/boxes inside the frame (camera only: the camera crop of its box's shape).
+crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, or an explicit box).
 
 In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=) -> RenderResult (what was
 rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
@@ -76,7 +78,7 @@ from vtk import lang as lng
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
-STRETCH_PX = 2  # camera only: a crop this many px off its box's shape still passes (even-pixel rounding)
+STRETCH_PX = 2  # a camera crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
 CLIP_RE = re.compile(r"^c(\d+)\.(mov|mov\.part|json|ass|mp4|z)$")
@@ -138,25 +140,36 @@ def check_plan(plan, fps):
     return tl, [zoom_of(c, n) for n, c in enumerate(plan)]
 
 
-def check_source(S, size, plan, fill=None):
+def camera_shape(P):
+    """check_source's camera keyword for preset P: {"fill": (w, h)} for a camera-only preset, {"box": (w, h)} for a
+    screen + camera preset whose layout.camera declares w (a picture-in-picture: youtube-horizontal), else {} (the
+    vertical screen + camera presets' full-width camera, whose crop is not checked against its box)."""
+    shape = preset.camera_box(P)[2:]
+    if not preset.has_slide(P):
+        return {"fill": shape}
+    return {"box": shape} if "w" in P["layout"]["camera"] else {}
+
+
+def check_source(S, size, plan, fill=None, box=None):
     """List of problems: resolution different from source.w/h, crop or blur box outside the frame. fill = (w, h)
     of the box a camera-only preset's camera fills (preset.has_slide false; preset.camera_box): slide_crop is then
-    not read, and a camera_crop of another shape is a problem (scaled into the box, it would stretch)."""
+    not read. box = (w, h) of a screen + camera preset's explicit camera box (camera_shape). With either, a
+    camera_crop of another shape is a problem (scaled into the box, it would stretch)."""
     W, H = size; errs = []
     if "w" in S and "h" in S and (S["w"], S["h"]) != (W, H):
         errs.append(f"the recording is {W}x{H}, but the preset expects {S['w']}x{S['h']} (source.w/h). "
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
     boxes = [("camera_crop", S["camera_crop"])]
-    if fill:
-        cw, ch = S["camera_crop"][:2]; fw, fh = fill
+    if fill or box:
+        cw, ch = S["camera_crop"][:2]; fw, fh = fill or box
         if abs(cw - ch * fw / fh) > STRETCH_PX:
-            errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box (camera only): it "
-                        f"would stretch. Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)}); "
-                        "src/vtk/layout.py writes the largest centered one.")
-    elif S.get("slide_crop") is None:
+            errs.append(f"camera_crop = {cw}x{ch} is not the shape of the camera's {fw}x{fh} box: it would stretch. "
+                        f"Crop {round(ch * fw / fh)}x{ch} (or {cw}x{round(cw * fh / fw)})"
+                        + ("; src/vtk/layout.py writes the largest centered one." if fill else "."))
+    if not fill and S.get("slide_crop") is None:
         errs.append("slide_crop is missing, and the preset draws a slide panel (layout.slide). A camera-only preset "
                     "sets \"layout\": {\"slide\": null} (presets/camera-vertical.json).")
-    else:
+    elif not fill:
         boxes.append(("slide_crop", S["slide_crop"]))
     for n, c in enumerate(plan):
         boxes += [(f"piece {n} {key} {b}", [b[4], b[5], b[2], b[3]]) for key in BLUR_KEYS for b in c.get(key, [])]
@@ -411,7 +424,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         raise RenderError(f"render: the recording runs at {p.fps:g} fps and the preset's canvas at {fps:g}: a long "
                           f"video keeps the recording's rate. Set \"canvas\": {{\"fps\": {round(p.fps)}}} in the "
                           "video's preset.json (layout.py --format horizontal writes it).")
-    errs = check_source(P["source"], size, plan, None if slide else preset.camera_box(P)[2:])
+    errs = check_source(P["source"], size, plan, **camera_shape(P))
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
     try:

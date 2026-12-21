@@ -77,6 +77,23 @@ class Crops(unittest.TestCase):
         errs = render.check_source(dict(S, camera_crop=[136, 240, 200, 0]), (320, 240), [SEG], fill=fill)
         self.assertEqual(len(errs), 1); self.assertIn("outside", errs[0])
 
+    def test_a_picture_in_picture_needs_the_boxs_shape(self):
+        # screen + camera with an explicit camera box (youtube-horizontal's PiP): the crop is scaled into the box too
+        box = (480, 270)
+        self.assertEqual(render.check_source(dict(self.S, camera_crop=[160, 90, 160, 0]), (320, 240), [SEG], box=box), [])
+        errs = render.check_source(dict(self.S, camera_crop=[120, 120, 160, 0]), (320, 240), [SEG], box=box)
+        self.assertEqual(len(errs), 1); self.assertIn("stretch", errs[0]); self.assertIn("213x120", errs[0])
+        S = {"w": 320, "h": 240, "camera_crop": [160, 90, 160, 0]}
+        errs = render.check_source(S, (320, 240), [SEG], box=box)
+        self.assertEqual(len(errs), 1); self.assertIn("slide_crop", errs[0])  # the slide panel is still drawn
+
+    def test_which_camera_box_shape_is_checked(self):
+        yt = preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json"))
+        cam = preset.load(os.path.join(ROOT, "presets/camera-vertical.json"))
+        self.assertEqual(render.camera_shape(yt), {"box": (480, 270)})  # declares w: a picture-in-picture
+        self.assertEqual(render.camera_shape(cam), {"fill": (1080, 1920)})  # camera only
+        self.assertEqual(render.camera_shape(P), {})  # vertical screen + camera: full width, unchecked as before
+
     def test_a_slide_panel_without_slide_crop_is_a_problem(self):
         S = {k: v for k, v in self.S.items() if k != "slide_crop"}
         errs = render.check_source(S, (320, 240), [SEG])
