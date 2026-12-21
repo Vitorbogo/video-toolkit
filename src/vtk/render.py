@@ -65,7 +65,8 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 (src/vtk/timeline.py).
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
-crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the views drawn).
+crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the
+views drawn).
 
 In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=) -> RenderResult
 (what was rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
@@ -514,8 +515,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                           f"video keeps the recording's rate. Set \"canvas\": {{\"fps\": {round(p.fps)}}} in the "
                           "video's preset.json (layout.py --format horizontal writes it).")
     try:  # the views of each stretch (a preset without views: None, one layout throughout)
-        switches, lines = (shots_mod.switches(tl, shots_mod.check(shots, p.duration, views), views["default"])
-                           if views else (shots_mod.check(shots, p.duration, None), []))
+        items = shots_mod.check(shots, p.duration, views)
+        switches, lines = shots_mod.switches(tl, items, views["default"]) if views else (None, [])
         used = {v for _, v in switches} if views else None
         frame = shots_mod.frame(views, brand) if views and "pip" in used else None
     except shots_mod.ShotsError as e:
@@ -536,7 +537,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     except look.LookError as e:
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
-    pics = clips(tl, zooms, switches if views else None, frame)
+    pics = clips(tl, zooms, switches, frame)
     ends = hook_ends(pics, hook and hook["until"])
     clean(out, len(pics))
     sound(out, plan, tl.frames, P, video)
