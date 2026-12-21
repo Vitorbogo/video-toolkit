@@ -221,13 +221,16 @@ python3 src/vtk/variants.py --name <name> --video RECORDING.mov --join 2   # out
 
 | Step | Time |
 |---|---|
-| transcribe | 36 s |
-| cuts | 50 s |
-| 540p preview of one chapter (`--chapter N`) | 8.5-10.4 s each |
+| transcribe | 27 s |
+| cuts | 53 s |
+| 540p preview of one chapter (`--chapter N`) | 8.4-11.1 s each |
 | whole 540p preview, every chapter already previewed | 0.5 s |
-| final render (1080p, with `clean.mp4`) | 222 s |
-| final render again, nothing changed | 1.5 s |
-| postaudio | 52 s |
+| final render (1080p, with `clean.mp4`) | 113 s |
+| final render again, nothing changed | 3.3 s |
+| postaudio | 49 s |
+
+The final render encodes each clip once: a long video's captions are not burned in by default (they go to the
+`.srt`), so its captioned clip is the clean picture and `clean.mp4` shares its clips.
 
 **Ceiling:** on such a machine, a chapter's 540p preview stays under 30 s and the final render under half the final
 video's length. Above that, something in `render.py` got slower: run the benchmark again before merging.
