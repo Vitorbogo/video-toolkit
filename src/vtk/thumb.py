@@ -69,7 +69,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, facestrip, ff, hook, preset, profile
+from vtk import authors, brand as brand_mod, facestrip, ff, hook, preset
 from vtk.face import EXPRESSIONS, files as face_files
 from vtk import video as workspace
 
@@ -643,6 +643,8 @@ def main(argv=None):
     ap.add_argument("--sheet", default=None, help="list of times (e.g. 3,20,48,75) for a candidate sheet")
     ap.add_argument("--layout", default=None, help="the video's preset, whose layout.camera gives the face strip "
                     "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json)")
+    ap.add_argument("--author", default=None, help="whose brand, without --name (a profile/<author>/ slug; with "
+                    "--name: the video's edit.json \"author\"); default: the only profile")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": facestrip.source, "spec": workspace.THUMB})
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
@@ -663,7 +665,15 @@ def main(argv=None):
                           region, e) for e in sorted(need)}
     return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region,
                preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET)),
-               brand_mod.for_author(profile.author_of(v)))
+               cover_brand(v, a.author))
+
+
+def cover_brand(v, author):
+    """The covers' brand: the video's edit.json "author" with --name, else --author (None: the only profile)."""
+    if v and author:
+        raise SystemExit(f'--author is for covers without --name: the video\'s author is its edit.json "author" '
+                         f"({v.path('edit.json')})")
+    return brand_mod.for_author(authors.author_of(v) if v else author)
 
 
 if __name__ == "__main__":

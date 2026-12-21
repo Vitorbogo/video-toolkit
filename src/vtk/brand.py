@@ -1,7 +1,7 @@
 """The illustration brand: colors and fonts that every illustration style draws with.
 
 Default: presets/illustration/brand.json. The author's own: brand.json in their profile (profile/<author>/brand.json,
-found by src/vtk/profile.py; optional, partial), merged over the default slot by slot: for_author(author). Slots are
+found by src/vtk/authors.py; optional, partial), merged over the default slot by slot: for_author(author). Slots are
 fixed, an unknown one is an error (catches typos):
 
     colors: surface line ink muted accent success danger  (#RRGGBB)
@@ -16,7 +16,7 @@ faux-bolded; a font's `weight` is metadata only.
 """
 import json, os, re, shutil
 
-from vtk import profile
+from vtk import authors
 from vtk.preset import merge, resolve
 
 DEFAULT = "presets/illustration/brand.json"
@@ -57,7 +57,7 @@ def _check_font(slot, f):
 
 def for_author(author):
     """The brand of author's profile (None: the only profile; no profile or no brand.json: the default)."""
-    return load(profile.file(author, "brand.json"))
+    return load(authors.file(author, "brand.json"))
 
 
 def load(profile_path):

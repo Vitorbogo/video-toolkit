@@ -20,7 +20,7 @@ public, and only generated or CC0 sound may go in.
 | `click` | on-screen action: clicking, sending the prompt |
 
 Which sounds the author approved or rejected, and how much they like effects at all, is in `profile/<author>/brand.md`
-("Sound effects"; the folder: `.venv/bin/python src/vtk/profile.py which --name <name>`): propose only approved sounds. With nothing there, propose few and let the author pick.
+("Sound effects"; the folder: `.venv/bin/python src/vtk/authors.py which --name <name>`): propose only approved sounds. With nothing there, propose few and let the author pick.
 
 ## How to decide
 

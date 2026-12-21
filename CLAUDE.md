@@ -7,7 +7,7 @@ Local tools (ffmpeg + Python) for short vertical videos, spoken in Portuguese or
 - **Sound effects** (whoosh, pops, click): skill `sound-effects`. **Animated illustrations** in place of the slide (HyperFrames): skill `illustrations`, when the video lacks visual content or when asked. **The author's brand** (colors, fonts, which illustration styles they like): skill `branding`.
 - **Reviewing a change** (a PR, a diff, a code review): judge it against `CODING_STANDARDS.md`.
 - Commands and tool status: `README.md`. Terms (preference, craft rule, author profile): `GLOSSARY.md`.
-- **Author profile** (an author's preferences, setup and where their files live): `profile/<author>/`, outside git, one folder per author; a video names its author in `edit.json` `"author"`. Each skill names the file it reads; `src/vtk/profile.py which --name <name>` gives the folder. No profile for this author yet: create it with `profile.example/README.md` before their first video.
+- **Author profile** (an author's preferences, setup and where their files live): `profile/<author>/`, outside git, one folder per author; a video names its author in `edit.json` `"author"`. Each skill names the file it reads; `src/vtk/authors.py which --name <name>` gives the folder. No profile for this author yet: create it with `profile.example/README.md` before their first video.
 
 ## Fixed rules
 - Everything local and free. No paid API, no sending audio/video out, without an explicit request. (The `.claude/hooks/guard.py` hook blocks the obvious.)

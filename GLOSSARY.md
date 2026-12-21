@@ -23,11 +23,11 @@ _Avoid_: standard, fallback
 ## Author profile
 
 **Author profile**:
-The private record of one author's preferences, split into four parts: voice, brand, channel and recording. One folder per author, `profile/<author>/`, outside git; `src/vtk/profile.py` is the only code that finds it. A part the folder lacks means the default.
+The private record of one author's preferences, split into four parts: voice, brand, channel and recording. One folder per author, `profile/<author>/`, outside git; `src/vtk/authors.py` is the only code that finds it. A part the folder lacks means the default.
 _Avoid_: settings, config, personal context
 
 **Flat profile**:
-An older clone's single author profile, its files straight in `profile/`. Used as the only profile until `profile.py migrate` moves it into `profile/<author>/`.
+An older clone's single author profile, its files straight in `profile/`. Used as the only profile until `authors.py migrate` moves it into `profile/<author>/`.
 _Avoid_: legacy profile, old profile
 
 **Voice profile**:

@@ -90,7 +90,7 @@ class Load(unittest.TestCase):
                 self.assertIn(key, str(c.exception))
                 self.assertIn("object", str(c.exception))
 
-    def test_profile_must_be_json_object(self):
+    def test_authors_must_be_json_object(self):
         for text in ['{"colors": {"accent": "#00AAFF",}}', "[]"]:
             with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
                 p = os.path.join(d, "brand.json")

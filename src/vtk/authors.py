@@ -9,11 +9,12 @@ A part the folder lacks is the default too (no brand.json: the default brand). A
 
 A flat profile/ (an older clone's single profile: the part files at its top, its subfolders its own fonts/ and luts/)
 still works as the only profile until it is migrated. With "author" set, or for a new author, it is refused: migrate
-it first. Hidden entries (.DS_Store) count for nothing.
+it first. Files at the top of profile/ next to author folders are refused everywhere, naming them. Hidden entries
+(.DS_Store) count for nothing. `new` of a second profile lists the videos with no "author" in edit.json: fill them in.
 
-  .venv/bin/python src/vtk/profile.py which --name <name>      # the video's profile folder (or --author <slug>)
-  .venv/bin/python src/vtk/profile.py new --author <slug>      # profile/<slug>/ from profile.example/, no README
-  .venv/bin/python src/vtk/profile.py migrate --author <slug>  # a flat profile/ into profile/<slug>/
+  .venv/bin/python src/vtk/authors.py which --name <name>      # the video's profile folder (or --author <slug>)
+  .venv/bin/python src/vtk/authors.py new --author <slug>      # profile/<slug>/ from profile.example/, no README
+  .venv/bin/python src/vtk/authors.py migrate --author <slug>  # a flat profile/ into profile/<slug>/
 
 migrate moves every entry of the flat profile/ into profile/<slug>/ and deletes nothing; refused when profile/<slug>/
 exists or profile/ is not flat. It points brand.json's font files under profile/ at the new folder, and lists the
@@ -30,8 +31,9 @@ from vtk import video as workspace  # noqa: E402
 PROFILES = os.path.join(ROOT, "profile")  # the single seam tests patch
 EXAMPLE = os.path.join(ROOT, "profile.example")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-NEW = "profile.py new --author <slug>"
-MIGRATE = "profile.py migrate --author <slug>"
+NEW = "authors.py new --author <slug>"
+MIGRATE = "authors.py migrate --author <slug>"
+FLAT_FOLDERS = ("fonts", "luts")  # a flat profile/'s own subfolders
 
 
 def _entries():
@@ -41,8 +43,15 @@ def _entries():
 
 
 def is_flat():
-    """Is profile/ an older clone's single profile (files at its top)?"""
-    return any(os.path.isfile(os.path.join(PROFILES, n)) for n in _entries())
+    """Is profile/ an older clone's single profile (files at its top, no subfolder but fonts/ and luts/)? Files at its
+    top next to author folders are refused (SystemExit naming both): neither layout can be read from it."""
+    names = _entries()
+    stray = [n for n in names if os.path.isfile(os.path.join(PROFILES, n))]
+    folders = [n for n in names if os.path.isdir(os.path.join(PROFILES, n)) and n not in FLAT_FOLDERS]
+    if stray and folders:
+        raise SystemExit(f"profile: profile/ has author folders ({', '.join(folders)}) and files at its top "
+                         f"({', '.join(stray)}): move each file into its author's folder, or out of profile/")
+    return bool(stray)
 
 
 def authors():
@@ -70,13 +79,14 @@ def root(author=None):
         d = os.path.join(PROFILES, author)
         if not os.path.isdir(d):
             raise SystemExit(f"profile: profile/{author}/ doesn't exist (profiles: {', '.join(authors()) or 'none'}): "
-                             f'fix "author" or create it with `profile.py new --author {author}`')
+                             f'fix "author" or create it with `authors.py new --author {author}`')
         return d
     if is_flat():
         return PROFILES
     names = authors()
     if len(names) > 1:
-        raise SystemExit(f'profile: several profiles ({", ".join(names)}): set "author" in the video\'s edit.json')
+        raise SystemExit(f'profile: several profiles ({", ".join(names)}): set "author" in the video\'s edit.json '
+                         f"(no video: pass --author <slug>)")
     return os.path.join(PROFILES, names[0]) if names else None
 
 
@@ -87,8 +97,19 @@ def file(author, name):
 
 
 def author_of(v):
-    """A video's edit.json "author" (None: left out, or no video)."""
-    return v.edit().get("author") if v else None
+    """A video's edit.json "author" (None: left out, or no video). Present, it must be a slug: null is refused."""
+    edit = v.edit() if v else {}
+    return check_slug(edit["author"]) if "author" in edit else None
+
+
+def unassigned():
+    """The videos/ folders whose edit.json has no "author" (or no edit.json): with several profiles, root() refuses
+    them until it is set."""
+    if not os.path.isdir(workspace.VIDEOS):
+        return []
+    names = sorted(n for n in os.listdir(workspace.VIDEOS)
+                   if not n.startswith(".") and os.path.isdir(os.path.join(workspace.VIDEOS, n)))
+    return [n for n in names if "author" not in workspace.Video(n).edit()]
 
 
 def of_video(v):
@@ -183,6 +204,11 @@ def main(argv=None):
             print(f"(flat profile/ of an older clone: confirm the author's name with them, then `{MIGRATE}`)")
     elif a.cmd == "new":
         print("created", shown(new(a.author)))
+        names = authors()
+        if len(names) > 1 and unassigned():
+            print(f'several profiles now ({", ".join(names)}): these videos have no "author" in edit.json and are '
+                  f"refused until it is set (ask the author whose each one is):")
+            for n in unassigned(): print(" ", n)
     else:
         d, lines = migrate(a.author)
         print("moved profile/ into", shown(d))

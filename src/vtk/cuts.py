@@ -34,8 +34,9 @@ edit.json (optional; times in seconds in the original recording). Every key is i
   "blur": [[t0, t1, x, y, w, h, "note"]]  blur box; x/y/w/h in pixels of the original recording
   "lang": "en"              spoken language, when detection gets it wrong or can't tell
   "author": "ana"           whose video it is: the profile/<author>/ the skills read and the brand render.py, thumb.py
-                            and the illustrations draw with (src/vtk/profile.py; cuts.py never reads it). Left out:
-                            the only profile; with several, required (refused). An unknown author is refused
+                            and the illustrations draw with (src/vtk/authors.py; cuts.py never reads it). Left out:
+                            the only profile; with several, required (refused). An unknown author or null is refused.
+                            The skill writes it on every video, so a second profile added later breaks none
   "soft_retake_cues": ["refazendo"]  a retake cue the preset lacks (cuts only when the restart is confirmed;
                             "retake_cues" cut even without one). See engine.cue_retakes
   "retake_cues": ["de novo do zero"]  a cue that only ever means "start over": with no restart found, the cue's own
@@ -147,7 +148,7 @@ REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edi
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
-EDIT_KEYS += ("author",)  # read by src/vtk/profile.py, not here
+EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 
 
 def inside(w, a, b):

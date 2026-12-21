@@ -17,10 +17,10 @@ import argparse, datetime, json, os, re, shutil, subprocess, sys
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/profile.py)"
+AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/authors.py)"
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, ff, lucide, preset, profile, video as workspace  # noqa: E402
+from vtk import authors, brand as brand_mod, ff, lucide, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -204,7 +204,7 @@ def init(name, style, variant, duration, force=False):
         raise SystemExit(f"--duration must be greater than 0 (seconds), got {duration:g}")
     project = v.path("illustration")
     ground = brand_mod.ground_from_preset(v.preset())
-    scaffold(project, style, variant, duration, brand_mod.for_author(profile.author_of(v)), ground, force)
+    scaffold(project, style, variant, duration, brand_mod.for_author(authors.author_of(v)), ground, force)
     with open(os.path.join(project, "style.json"), "w", encoding="utf-8") as f:
         json.dump({"style": style, "variant": variant,
                    "created": datetime.date.today().isoformat()}, f, indent=2)

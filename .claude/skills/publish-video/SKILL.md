@@ -7,7 +7,7 @@ description: Writes the titles, description, TikTok caption, hashtags and cover 
 
 Goal: the author reaches the end of the edit and only copies and pastes. No researching platform rules again.
 
-`profile/<author>/` below is the video's author's folder: `.venv/bin/python src/vtk/profile.py which --name <name>`.
+`profile/<author>/` below is the video's author's folder: `.venv/bin/python src/vtk/authors.py which --name <name>`.
 
 ## When
 - **Write `meta.json` right after reviewing `plan.json` with the author** (the `cuts.py` draft doesn't have the fixed captions yet; after the review the content is fresh). Don't wait for the render.

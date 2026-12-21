@@ -13,7 +13,7 @@ in `profile/<author>/brand.md` → "Illustrations".
 Not needed before the first video: without `profile/<author>/brand.json` the default applies. Run it when the author asks, or
 when they want to change their look.
 
-`profile/<author>/` is the folder of the author whose brand this is: `.venv/bin/python src/vtk/profile.py which
+`profile/<author>/` is the folder of the author whose brand this is: `.venv/bin/python src/vtk/authors.py which
 --author <slug>` prints it (with one profile, `which` alone). With several profiles, ask whose brand it is and pass
 `--author <slug>` to `illustration.py previews` too. A font path in `brand.json` names that folder.
 
