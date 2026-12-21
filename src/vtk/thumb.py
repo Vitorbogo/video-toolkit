@@ -400,18 +400,35 @@ def face_center(im, face_x=None, face_y=None):
     return (cx if face_x is None else float(face_x) * im.width), (cy if face_y is None else float(face_y) * im.height)
 
 
+@functools.lru_cache(None)
+def cascade():
+    """OpenCV's frontal-face Haar cascade, or None (said once): OpenCV comes with mediapipe, not requirements.txt, and
+    the opencv-contrib-python 5.0 wheel it installs (mediapipe 1.2.2) ships no cascade file (cv2/data holds none), so
+    there haar() finds nothing."""
+    try:
+        import cv2
+        if not hasattr(cv2, "CascadeClassifier"): raise RuntimeError("this OpenCV build has no CascadeClassifier")
+        path = os.path.join(getattr(getattr(cv2, "data", None), "haarcascades", ""), "haarcascade_frontalface_default.xml")
+        if not os.path.isfile(path):
+            raise RuntimeError("OpenCV %s has no Haar cascade file (%s)" % (getattr(cv2, "__version__", "?"), path))
+        return cv2.CascadeClassifier(path)
+    except Exception as e:
+        print("WARNING: face detection unavailable (%s): a cover without face_x is centred; run face.py and use "
+              "\"face_x\": \"auto\" (README, \"Face\")" % e)
+    return None
+
+
 def haar(im):
     """Centre (x, y) in pixels of the largest face OpenCV finds, or None."""
+    cas = cascade()
+    if cas is None: return None
     try:
         import cv2, numpy as np
-        g = cv2.cvtColor(np.array(im), cv2.COLOR_RGB2GRAY)
-        if not hasattr(cv2, "CascadeClassifier"): raise RuntimeError("this OpenCV build has no CascadeClassifier")
-        cas = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-        f = cas.detectMultiScale(g, 1.1, 5, minSize=(80, 80))
+        f = cas.detectMultiScale(cv2.cvtColor(np.array(im), cv2.COLOR_RGB2GRAY), 1.1, 5, minSize=(80, 80))
         if len(f):
             x, y, w, h = max(f, key=lambda r: r[2] * r[3]); return x + w / 2, y + h / 2
     except Exception as e:
-        print("WARNING: face detection unavailable:", e)
+        print("WARNING: face detection failed:", e)
     return None
 
 

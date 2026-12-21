@@ -285,6 +285,10 @@ Needs `sherpa-onnx` and `numpy` (in `.venv/`, from `requirements.txt`). No API k
 Face (for `face.py`): `models/face_landmarker.task` (3.7 MB, Apache 2.0, not in git), from
 `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task`.
 Needs `mediapipe` (in `.venv/`, from `requirements.txt`). Runs locally; the video never leaves the machine.
+OpenCV comes with `mediapipe` (not pinned here) and serves only `thumb.py`'s fallback for a cover with no `face_x`
+and no `face.json`. The `opencv-contrib-python` 5.0 wheel that `mediapipe` 1.2.2 installs ships no Haar cascade file
+(`cv2/data/` is empty), so `thumb.py` prints `WARNING: face detection unavailable` once and centres that cover. Nothing
+to repair in `.venv/`: the flow runs `face.py` and sets `"face_x": "auto"`, which never needs it.
 
 ## Licenses
 

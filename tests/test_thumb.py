@@ -314,5 +314,26 @@ class Cli(unittest.TestCase):
         self.assertIn("--video or --name is required", err.getvalue())
 
 
+class Haar(unittest.TestCase):
+    """The fallback face finder (no face_x, no face.json): an OpenCV without its cascade file is said once, not per
+    cover, and the cover is centred."""
+    def setUp(self):
+        thumb.cascade.cache_clear(); self.addCleanup(thumb.cascade.cache_clear)
+
+    def test_no_cascade_file_is_one_warning_and_the_centre(self):
+        import types
+        from PIL import Image
+        made, im = [], Image.new("RGB", (200, 100))
+        with tempfile.TemporaryDirectory() as d:
+            cv2 = types.SimpleNamespace(__version__="5.0.0", data=types.SimpleNamespace(haarcascades=d + os.sep),
+                                        CascadeClassifier=lambda p: made.append(p))
+            with mock.patch.dict(sys.modules, {"cv2": cv2}), quiet() as out:
+                self.assertEqual(thumb.face_center(im), (100, 50))
+                self.assertEqual(thumb.face_center(im), (100, 50))
+        self.assertEqual(made, [])  # never handed a missing file (OpenCV would print its own error)
+        self.assertEqual(out.getvalue().count("WARNING: face detection unavailable"), 1)
+        self.assertIn('use "face_x": "auto"', out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
