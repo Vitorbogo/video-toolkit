@@ -143,10 +143,12 @@ class Compare(unittest.TestCase):
                 "impressions": 15000, "ctr_pct": 4.8, "avg_view_s": 204, "avg_viewed_pct": 41, "drops_s": [30]}}}}
         out = stats.compare(logs, "48h", {"video-l": "long"})
         head = next(l for l in out.splitlines() if l.startswith("video "))
-        self.assertRegex(head, r"views\s+impressions\s+CTR %\s+avg view s\s+avg viewed %\s+drops at s")
+        self.assertRegex(head, r"views\s+impressions\s+CTR %\s+avg view\s+avg viewed %\s+drops at s")
         row = next(l for l in out.splitlines() if l.startswith("video-l"))
-        for x in ("900", "15000", "4.8", "204", "41", "30"):
+        for x in ("900", "15000", "4.8", "3:24", "41", "30"):  # the average view duration as Studio shows it
             self.assertIn(x, row)
+        self.assertNotIn("204", row)
+        self.assertEqual([stats._clock(t) for t in (204.4, 59.6, 3725.0, None)], ["3:24", "1:00", "1:02:05", "?"])
 
     def test_the_short_table_is_unchanged(self):
         head = next(l for l in stats.compare(self.LOGS, "48h").splitlines() if l.startswith("video "))

@@ -3,9 +3,10 @@
 
 Shorts have no A/B test, so a hook, cover or length is judged by comparing videos at the same age, with what each one
 used kept next to its numbers. A long video's covers have YouTube's Test & Compare (publish.py, cover.compare), which
-judges the cover inside the video; its hook, title and length are still judged against other long videos. Local only: nothing is fetched. The numbers come from what the author pastes (a
-YouTube Studio screenshot or an Ask Studio answer); the agent reads them and writes them with `set`. A value not
-legible in what was pasted is left out (null), never guessed.
+judges the cover inside the video; its hook, title and length are still judged against other long videos.
+Local only: nothing is fetched. The numbers come from what the author pastes (a YouTube Studio screenshot or an Ask
+Studio answer); the agent reads them and writes them with `set`. A value not legible in what was pasted is left out
+(null), never guessed.
 
 stats.json:
     {"used": {"hook": "boxed", "cover": "A", "title": "...", "title_pattern": "comparison", "duration_s": 42.3},
@@ -133,7 +134,7 @@ def validate(S, kind="short"):
 COLUMNS = (("video", None), ("hook", "hook"), ("cover", "cover"), ("title", "title_pattern"), ("length s", "duration_s"),
            ("views", "views"), ("viewed %", "viewed_pct"), ("avg viewed %", "avg_viewed_pct"),
            ("drops at s", "drops_s"), ("read on", "date"))
-LONG_COLUMNS = (COLUMNS[:6] + (("impressions", "impressions"), ("CTR %", "ctr_pct"), ("avg view s", "avg_view_s"))
+LONG_COLUMNS = (COLUMNS[:6] + (("impressions", "impressions"), ("CTR %", "ctr_pct"), ("avg view", "avg_view_s"))
                 + COLUMNS[7:])  # no swiped metric; the thumbnail's and the watch time's instead
 ALL_COLUMNS = COLUMNS[:7] + LONG_COLUMNS[6:9] + COLUMNS[7:]  # a video of unknown kind: every metric
 UNKNOWN = "unknown"  # the kind of a video whose preset can't be read (kinds_of)
@@ -146,11 +147,21 @@ def _cell(v):
     return str(v)
 
 
+def _clock(v):
+    """Seconds as Studio shows a duration: m:ss, h:mm:ss from an hour; "?" when None."""
+    if v is None: return "?"
+    t = int(round(v))
+    return f"{t // 3600}:{t // 60 % 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+CELLS = {"avg_view_s": _clock}  # a column shown another way than _cell's
+
+
 def _table(title, logs, names, age, columns):
     rows = [[h for h, _ in columns]]
     for n in names:
         used, s = logs[n].get("used", {}), logs[n]["snapshots"][age]
-        rows.append([n] + [_cell(used.get(k) if k in USED else s.get(k)) for _, k in columns[1:]])
+        rows.append([n] + [CELLS.get(k, _cell)(used.get(k) if k in USED else s.get(k)) for _, k in columns[1:]])
     widths = [max(len(r[i]) for r in rows) for i in range(len(columns))]
     return [title] + ["  ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows]
 
