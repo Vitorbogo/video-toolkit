@@ -4,7 +4,9 @@ chapters (each approved with its stamp, as at Review 1), render.py --preview --c
 whole preview, the final render, postaudio.py and publish.py at level 2; then the level raised to 3 without re-running
 cuts.py: the final render again, postaudio.py, thumb.py (3 variants for Test & Compare) and publish.py again.
 It checks that the outputs exist and agree: 1920x1080 at the recording's fps, the .srt inside the video's timeline,
-publish.md's chapter timestamps where the chapters start in the final video, three 1280x720 covers.
+publish.md's chapter timestamps where the chapters start in the final video (read back against the .srt cue of each
+chapter's first words and render/views.json's "camera" shot), no TikTok in a long video's publish.md, three 1280x720
+covers.
 
 The recording is lavfi: a 1920x1080 "screen" (testsrc2) with a "camera" window in the bottom-right corner, where
 presets/youtube-horizontal.json expects it. Its speech: macOS `say`, transcribed by Parakeet, when both are there;
@@ -118,9 +120,7 @@ def recording(folder, wav, total):
 META = {"titles": ["How to Edit a Long Video, Chapter by Chapter", "Cut a Long Video in Three Steps"],
         "description": "How to edit a long video chapter by chapter, from the recording to publishing.\n\n"
                        "Set up the project, cut it with a review per chapter, and publish it with its chapters.",
-        "tiktok_caption": "Editing a long video chapter by chapter.",
-        "hashtags": {"tiktok": ["#VideoEditing", "#Tutorial", "#YouTube"],
-                     "youtube": ["#VideoEditing", "#Tutorial", "#YouTube"]},
+        "hashtags": {"youtube": ["#VideoEditing", "#Tutorial", "#YouTube"]},  # no TikTok: a long video's
         "hashtags_reason": "PROPOSAL: broad audience.", "lang": "en"}
 
 
@@ -164,7 +164,7 @@ class LongVideo(unittest.TestCase):
         cam = spans[[k for k, _ in sentences()].index(2)]  # the last chapter's first sentence: on camera
         cls.shot = {"from": round(cam[0] - 0.3, 2), "to": round(cam[1] + 0.3, 2), "view": "camera"}
 
-        # opening questions: format (layout.py proposes), level 2, the author (none here: no profile)
+        # opening questions: format (layout.py proposes), the author (none here: no profile), level 2
         _, log["layout"] = run_main(layout.main, "--name", v, "--video", rec)
         cls.write("preset.json", {"base": os.path.join(ROOT, "presets/youtube-horizontal.json"), "canvas": {"fps": FPS}})
         cls.write("edit.json", {"level": 2, "chapters": cls.chapters, "shots": [cls.shot]})
@@ -248,13 +248,16 @@ class LongVideo(unittest.TestCase):
         self.assertAlmostEqual(p.duration, self.final_s(), delta=1.5 / FPS)
         for k in ("postaudio2", "postaudio3"): self.assertIn("ok (chain", self.log[k])
 
-    def test_the_srt_lies_inside_the_final_video(self):
-        lang = "en"
-        text = self.read(f"captions.{lang}.srt")
-        cues = re.findall(r"(\d+):(\d\d):(\d\d),(\d{3}) --> (\d+):(\d\d):(\d\d),(\d{3})", text)
-        self.assertTrue(cues)
+    def cues(self):
+        """captions.en.srt's cues -> [(start s, end s, text)]."""
         sec = lambda h, m, s, ms: int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
-        spans = [(sec(*c[:4]), sec(*c[4:])) for c in cues]
+        rx = r"(\d+):(\d\d):(\d\d),(\d{3}) --> (\d+):(\d\d):(\d\d),(\d{3})\n(.*?)(?:\n\n|\n?\Z)"
+        return [(sec(*c[:4]), sec(*c[4:8]), c[8]) for c in re.findall(rx, self.read("captions.en.srt"), re.S)]
+
+    def test_the_srt_lies_inside_the_final_video(self):
+        text = self.read("captions.en.srt")
+        spans = [(a, b) for a, b, _ in self.cues()]
+        self.assertTrue(spans)
         self.assertTrue(all(a < b for a, b in spans))
         self.assertTrue(all(b1 <= a2 for (_, b1), (a2, _) in zip(spans, spans[1:])))
         self.assertGreaterEqual(spans[0][0], 0)
@@ -270,6 +273,22 @@ class LongVideo(unittest.TestCase):
         for md in (self.publish2, self.publish3):
             self.assertIn("\n".join(want), md)
             self.assertIn("captions.en.srt", md)
+            self.assertNotIn("TikTok", md)  # a long video's meta.json has no TikTok fields, publish.md no section
+
+    def test_publish_md_s_chapter_times_match_the_srt_and_the_views(self):
+        # read back from publish.md, not chapters.stamps(): each chapter's time is where its first words are heard
+        # (the .srt cue that holds them) and, for the last chapter, where the "camera" shot starts (render/views.json)
+        stamps = {title: int(m) * 60 + int(s) for m, s, title in re.findall(r"^(\d+):(\d\d) (.+)$", self.publish3, re.M)}
+        self.assertEqual(sorted(stamps), sorted(t for t, _ in TOPICS))
+        words = lambda s: " ".join(re.sub(r"[^\w\s]", "", s.lower()).split())
+        cues = self.cues()
+        for title, ss in TOPICS:
+            first = " ".join(words(ss[0]).split()[:3])
+            start = next((a for a, _, text in cues if words(text).startswith(first)), None)
+            self.assertIsNotNone(start, (title, first, cues))
+            self.assertLess(abs(start - stamps[title]), 1.0, (title, start, stamps[title]))
+        camera = next(s for s in self.read(os.path.join("render", "views.json")) if s["view"] == "camera")
+        self.assertLess(abs(camera["from"] - stamps[TOPICS[-1][0]]), 1.0, (camera, stamps))
 
     def test_level_3_made_three_distinct_1280x720_covers_for_test_and_compare(self):
         names = sorted(os.path.basename(p) for p in self.covers.values())
