@@ -234,7 +234,7 @@ The final render encodes each clip once: a long video's captions are not burned 
 
 **Ceiling:** on such a machine, a chapter's 540p preview stays under 30 s and the final render under half the final
 video's length. Above that, something in `render.py` got slower: run the benchmark again before merging.
-`--jobs` (clips encoded at once) defaults to 4 on it: the whole preview took 57 s with 1, 44 s with 4, 48 s with 8,
+`--jobs` (clips encoded at once) defaults to 4 on it: before #122 and #111, the whole preview from scratch took 57 s with 1, 44 s with 4, 48 s with 8,
 the same bytes each time (x264 already threads each encode).
 
 ## Languages
