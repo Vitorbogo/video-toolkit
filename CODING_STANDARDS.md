@@ -101,8 +101,10 @@ code's explanation. Ask: "if the code changes this, what fails?"
   something the copy leaves out): the copy may stay. Step 4's key list and `cuts.EDIT_KEYS`
   (`tests/test_edit_keys.py`), the sound-effects table and `sfx.CATALOG` (`tests/test_sfx.py`), and the HyperFrames
   version in the skills' commands and `illustration.HF` (`tests/test_skill_commands.py`) are kept that way. A test
-  that checks one direction only does not count. The flags and edit.json examples the docs cite are checked against
-  the code by `tests/test_skill_commands.py` too.
+  that checks one direction only does not count. A different check, not this one: `tests/test_skill_commands.py`
+  makes every flag the docs cite an option of its script (or, for a flag alone, of the command named before it), and
+  every edit.json example one `cuts.py` accepts. It catches a wrong flag or example, not a missing one, so it does not
+  make a copied option list fine.
 
 *Examples:* in #118, `edit-video/SKILL.md` copied the step-to-level table of `src/vtk/levels.py` by hand, though #102
 said the two must never disagree, and the next ticket (the punch-in at level 2) would have made them disagree. The
