@@ -14,6 +14,10 @@ swiping. edit.json's "hook" puts a short sentence on screen there, the way a cov
   (the opening sentence), so the hook never outlives the words it comes from.
 Left out: no overlay (the default; the video as it would be without the feature).
 
+The hook is a short's (the preset's "kind" "short", preset.kind): the edit-video skill proposes one only there. A long
+video gets none unless edit.json asks for it, and then it is drawn and checked the same way (DEFAULT_UNTIL and the
+"until" rule still hold: the hook belongs to the opening sentence, whatever the kind).
+
 Craft rules: the hook is drawn over the playing video (never a frozen frame or a title card before the speech), for
 DEFAULT_UNTIL s (long enough to read a few words, short enough to be gone before the second sentence); it sits at the
 preset's "hook" block "top" and must end above the caption strip (checked: a hook over the first caption line hides

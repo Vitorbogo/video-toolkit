@@ -24,6 +24,9 @@ Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
+A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
+YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
+
 Covers: the files of cover.variant are the ones covers/covers.json names (thumb.py writes it), so a long video, whose
 thumb.py makes only the 16:9 by default, needs no 9:16; for a long video (the video's preset.json "kind") the 16:9
 is listed first. Craft rule: every 16:9 cover uploaded to YouTube (the variant and cover.compare's) is
@@ -37,9 +40,10 @@ ERROR: Test & Compare does not take Shorts.
 import argparse, json, os, re, struct, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from vtk import ff, preset
+from vtk import ff
 from vtk import lang as lng
 from vtk import levels
+from vtk import preset
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -199,7 +203,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: {file in covers/: png_info} or
     None (no folder); spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None
     (not checked); cover: False below the cover's level: "cover", thumb and covers are not checked; used:
-    covers/covers.json (thumb.py), which names the covers; kind: the video's (preset.kind)."""
+    covers/covers.json (thumb.py), which names the covers; kind: the video preset's (preset.kind):
+    the Shorts length warning is a "short"'s only, a long video takes cover.compare and lists the 16:9 first."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -299,7 +304,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
 
     if dur is not None:
         if dur <= 0: errors.append(f"video duration is {dur:.1f} s: empty or corrupted file")
-        elif dur > yt["short_max_duration_s"]:
+        elif kind == "short" and dur > yt["short_max_duration_s"]:
             warnings.append(f"video is {dur:.1f} s long: above {yt['short_max_duration_s']} s, YouTube does not treat it as a Short (it becomes a regular vertical video).")
 
     if not cover:
@@ -460,9 +465,12 @@ def main(argv=None):
             "no transcript.json and no \"lang\" in edit.json"
     except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
         errors.append(str(e))
+    kind = "short"
+    try: kind = preset.kind(v.preset())
+    except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
+        errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
     used = read_json(cj, "covers/covers.json", errors) if os.path.exists(cj) else None
-    kind = preset.kind(v.preset())
     if M is not None and P is not None:
         M = nfc(M)
         files = ({f: png_info(os.path.join(covers, f)) for f in os.listdir(covers)
