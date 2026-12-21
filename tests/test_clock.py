@@ -61,7 +61,7 @@ class Refusal(unittest.TestCase):
         why = clock.refusal(OLD, "/r.mov", "videos/x/transcript.json", offset=lambda v: 0.0837)
         self.assertIn("videos/x/transcript.json", why)
         self.assertIn("0.084", why)
-        self.assertIn("src/vtk/clock.py --name", why)
+        self.assertIn("bin/py src/vtk/clock.py --name <name> --video /r.mov", why)  # run as printed
 
     def test_a_transcript_on_the_clock_passes_without_a_probe(self):
         self.assertIsNone(clock.refusal(dict(OLD, clock=clock.CLOCK), "/r.mov", "t",
@@ -146,7 +146,7 @@ class Transcriber(unittest.TestCase):
             with open(os.path.join(d, "transcript.json"), "w", encoding="utf-8") as f: json.dump(OLD, f)
             self.assertIsNone(T.old_clock(d))  # no edit.json: nothing would be misread
             with open(os.path.join(d, "edit.json"), "w", encoding="utf-8") as f: json.dump(EDIT, f)
-            self.assertIn("clock.py", T.old_clock(d))
+            self.assertIn("(bin/py src/vtk/clock.py --name <name> --video RECORDING.mov)", T.old_clock(d))
             with open(os.path.join(d, "transcript.json"), "w", encoding="utf-8") as f: json.dump(dict(OLD, clock="pts"), f)
             self.assertIsNone(T.old_clock(d))
 
