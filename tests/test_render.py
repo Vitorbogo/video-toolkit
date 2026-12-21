@@ -283,6 +283,7 @@ class RealRender(Rendered):
         self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
         self.assertEqual(ff.measure(self.path("final.mov")), (41, 41 * 1600))  # audio = video, nothing at the joins
         self.assertEqual(read(self.path("list.txt")), "file 'c00.mov'\nfile 'c01.mov'\nfile 'c02.mov'\n")
+        self.assertFalse(os.path.exists(self.path("views.json")))  # a preset without views: no view timeline
 
     def test_clips_are_picture_only_with_exact_frames(self):
         self.assertEqual([len(ff.frames(self.path(f"c{n:02d}.mov"))) for n in range(3)], self.N)
@@ -804,7 +805,45 @@ class Zoom16x9(unittest.TestCase):
             self.assertEqual((x, y), ((1920 - w) // 2, int(render.EYE_LINE * (1080 - h))))
 
 
+class Frame(unittest.TestCase):
+    """The pip's frame (render.framed) and its scaling with --scale."""
+    FR = {"border": 4, "radius": 16, "color": "#2C3757"}
+
+    def test_a_border_alone_or_a_radius_alone(self):
+        cam, ring = render.framed(80, 46, 30, dict(self.FR, radius=0))
+        self.assertEqual(cam, "")  # square corners: no mask on the camera
+        self.assertIn("color=c=0x2C3757:s=80x46", ring); self.assertIn("[ring];", ring)
+        self.assertIn(render.rounded(0), ring)
+        cam, ring = render.framed(80, 46, 30, dict(self.FR, border=0))
+        self.assertEqual(ring, "")  # no ring
+        self.assertIn("alphamerge", cam); self.assertIn(render.rounded(16), cam)
+        self.assertEqual(render.framed(80, 46, 30, dict(self.FR, border=0, radius=0)), ("", ""))
+
+    def test_the_frame_scales_with_the_preview(self):
+        P = preset.merge(preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json")),
+                         {"source": {"slide_crop": [1376, 774, 0, 0]}})
+        def graph(fr, scale):
+            args = render.clip_cmd(dict(SEG, view="pip", frame=fr), 30, 1.0, P, (1920, 1080), "", scale, "30", "v.mov",
+                                   None, "o.mov")
+            return args[args.index("-filter_complex") + 1]
+        g = graph(self.FR, 0.5)  # 4 px / 16 px at full size -> 2 px / 8 px on the half-size preview
+        self.assertIn(render.rounded(8), g); self.assertIn(render.rounded(6, 2), g)
+        self.assertIn("s=240x136", g)  # the pip box at half size
+        self.assertNotIn(render.rounded(16), g)
+        g = graph(dict(self.FR, border=1, radius=0), 0.5)  # a 1 px border stays 1 px, not 0
+        self.assertIn(render.rounded(0, 1), g)
+        self.assertIn(render.rounded(16), graph(self.FR, 1.0))
+
+
 GREY = lambda px: all(abs(px[i] - (44, 55, 87)[i]) < 30 for i in range(3))  # the default brand's "line"
+
+
+# presets/youtube-horizontal.json as shipped, scaled to the Views recording (640x360, a third) and canvas (320x180, a
+# sixth): the camera window is inside slide_crop, and layout.camera sits right over it
+SHIPPED = preset.merge(preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json")), {
+    "canvas": {"w": 320, "h": 180, "fps": 30},
+    "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 464, 254], "slide_crop": [640, 360, 0, 0]},
+    "layout": {"camera": {"x": 232, "y": 127, "w": 80, "h": 45}, "slide": {"x": 0, "y": 0, "w": 320, "h": 180}}})
 
 
 @media.skip_without_ffmpeg
@@ -872,6 +911,21 @@ class Views(unittest.TestCase):
             with self.subTest(why), self.assertRaises(render.RenderError) as e:
                 render.render_plan(self.PLAN, P, self.rec, out, shots=sh)
             self.assertIn(why, str(e.exception))
+
+    def test_the_view_timeline_is_written_next_to_final_mov(self):
+        self.assertEqual(video.load(os.path.join(self.d, "out", "views.json")),
+                         [{"from": 0.0, "to": 0.7, "view": "pip"}, {"from": 0.7, "to": 1.2, "view": "camera"},
+                          {"from": 1.2, "to": 2.0, "view": "pip"}, {"from": 2.0, "to": 2.5, "view": "screen"}])
+
+    def test_the_shipped_geometry_refuses_the_screen_view_and_rounded_corners(self):
+        # youtube-horizontal as shipped, scaled down: slide_crop is the whole recording, so it holds the camera window
+        out = os.path.join(self.d, "shipped")
+        with self.subTest("screen"), self.assertRaises(render.RenderError) as e:
+            render.render_plan(self.PLAN, SHIPPED, self.rec, out, shots=[{"from": 1.0, "to": 2.0, "view": "screen"}])
+        self.assertIn("the recording's camera window is inside the screen crop", str(e.exception))
+        with self.subTest("radius"), self.assertRaises(render.RenderError) as e:
+            render.render_plan(self.PLAN, preset.merge(SHIPPED, {"views": {"radius": 6}}), self.rec, out)
+        self.assertIn("square corners", str(e.exception))
 
     def test_a_panel_and_a_borrowed_slide_follow_the_views(self):
         # the panel (green) in place of the screen; a slide-only J-cut on the join borrows piece 0's screen there

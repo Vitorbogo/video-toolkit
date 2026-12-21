@@ -17,7 +17,9 @@ crop fills the canvas) or "screen" (no camera). edit.json's "shots" (render_plan
 the recording, views.default the rest; a clip is cut where the view changes (shots.switches: on a join within
 shots.SNAP_S). The camera crop is checked against the shape of each box it is drawn in (the pip box, the canvas for
 "camera"), and slide_crop only when a view draws the screen. A preset without views draws as before, one layout for
-every clip.
+every clip. With views, the render that writes final.mov also writes <out>/views.json, the view of each stretch in
+final time ([{"from", "to", "view"}], seconds; frame for frame with final.mov and clean.mp4): face.py reads the camera
+where each view draws it (src/vtk/facestrip.py).
 
 Usage:
   python3 src/vtk/render.py --name <name> --video RECORDING.mov             # final: videos/<name>/render/
@@ -464,7 +466,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     edit level (src/vtk/levels.py): below it the captions, the plan's zooms, the hook, the panel and clean_video are
     left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
     (src/vtk/shots.py; None: views.default throughout), on a preset with views; the pip's frame color is a brand slot
-    too. Raises RenderError."""
+    too, and out/views.json is written with final.mov. Raises RenderError."""
     skipped = []
     def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
         line = used and levels.skipped(step, level)
@@ -515,7 +517,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                           f"video keeps the recording's rate. Set \"canvas\": {{\"fps\": {round(p.fps)}}} in the "
                           "video's preset.json (layout.py --format horizontal writes it).")
     try:  # the views of each stretch (a preset without views: None, one layout throughout)
-        items = shots_mod.check(shots, p.duration, views)
+        items = shots_mod.check(shots, p.duration, views, P)
         switches, lines = shots_mod.switches(tl, items, views["default"]) if views else (None, [])
         used = {v for _, v in switches} if views else None
         frame = shots_mod.frame(views, brand) if views and "pip" in used else None
@@ -546,6 +548,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                        lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines)
 
     if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
+    views_path = os.path.join(out, workspace.VIEWS)
+    if os.path.exists(views_path): os.remove(views_path)  # the same: written with final.mov
 
     t0 = time.time(); done = {"": 0, "-clean": 0}  # clips ready, captioned and clean
     even = lambda x: int(round(x * scale / 2)) * 2
@@ -588,6 +592,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     if done[""] == len(pics):
         concat(out, len(pics))
         res.final = os.path.join(out, "final.mov")
+        if switches:
+            ends = [f for f, _ in switches[1:]] + [sum(tl.frames)]
+            with open(views_path, "w", encoding="utf-8") as f:
+                json.dump([{"from": round(a / fps, 6), "to": round(b / fps, 6), "view": v}
+                           for (a, v), b in zip(switches, ends)], f, indent=1)
     if clean_path and done["-clean"] == len(pics):
         concat(out, len(pics), clean_path)
         res.clean = clean_path
