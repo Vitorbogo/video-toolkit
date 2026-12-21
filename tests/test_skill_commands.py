@@ -1,7 +1,8 @@
 """The commands and edit.json examples an agent copies from the skills and the docs, checked against the code.
 
 - They run the toolkit through `bin/py src/vtk/...` (the suite: `bin/test`), the one spelling: never the system
-  `python3`, which lacks the packages, nor `.venv/bin/python`, which a git worktree does not have.
+  `python3`, which lacks the packages, nor `.venv/bin/python`, which a git worktree does not have. So do the tools'
+  own usage (`--help`) and messages: every docstring and string literal of src/vtk/ (comments are not read).
 - The skills name a profile file in the video's author's folder, `profile/<author>/...`.
 - Every `--flag` the docs give a `src/vtk/<x>.py` is one of its options, read off its `--help`:
   - in a command (a code span, which may wrap across the lines of its paragraph, or a code-block line with its `\`
@@ -22,7 +23,7 @@
 
     bin/test tests.test_skill_commands
 """
-import collections, glob, json, math, os, re, subprocess, sys, unittest
+import ast, collections, glob, json, math, os, re, subprocess, sys, unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
@@ -372,6 +373,22 @@ def read(path):
     with open(path, encoding="utf-8") as f: return f.readlines()
 
 
+def text_lines(source):
+    """(line number, line) of every docstring and string literal of a Python source (an f-string's literal parts
+    too), in source order: what the tool prints, in its --help or a message. Comments are not strings. A string
+    concatenated over several lines counts from its first."""
+    return sorted((node.lineno + i, line) for node in ast.walk(ast.parse(source))
+                  if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                  for i, line in enumerate(node.value.splitlines()))
+
+
+def old_pythons(path):
+    """Where a src/vtk/ script tells its reader to run python3 or a venv's python, "file:line: text"."""
+    with open(path, encoding="utf-8") as f: source = f.read()
+    return [f"{rel(path)}:{n}: {line.strip()[:100]}" for n, line in text_lines(source)
+            if BARE.search(line) or VENV.search(line)]
+
+
 class SkillCommands(unittest.TestCase):
     def test_skills_found(self):
         self.assertTrue(SKILLS)
@@ -396,6 +413,20 @@ class SkillCommands(unittest.TestCase):
                      "sudo apt install ffmpeg python3-venv", "bin/test tests.test_render", "python3 -B -m venv .venv",
                      "Python 3.11 or newer; Python tests/ live in tests/", "bin/py -u src/vtk/render.py"):
             self.assertFalse(BARE.search(line) or VENV.search(line), line)
+
+    def test_the_tools_print_bin_py(self):
+        """An agent runs what a tool prints: its usage (--help) and its refusals ("run face.py first: ...")."""
+        bad = [b for path in sorted(glob.glob(os.path.join(SRC, "*.py"))) for b in old_pythons(path)]
+        self.assertEqual(bad, [], "a tool's docstring or message says bin/py src/vtk/..., not python3 or "
+                                  ".venv/bin/python:\n" + "\n".join(bad))
+
+    def test_the_tools_check_reads_strings_not_comments(self):
+        source = ('"""Usage:\n  bin/py src/vtk/x.py\n  python3 src/vtk/x.py --name <name>\n"""\n'
+                  '# python3 src/vtk/x.py: a comment, not read\n'
+                  'run = "Convert it: " f"python3 src/vtk/clock.py --video {v}"\n'
+                  'use = ".venv/bin/python src/vtk/authors.py which"\n')
+        found = [(n, line) for n, line in text_lines(source) if BARE.search(line) or VENV.search(line)]
+        self.assertEqual([n for n, _ in found], [3, 6, 7], found)
 
     def test_authors_files_are_the_authors(self):
         """A skill names a profile file in the video's author's folder, profile/<author>/..., never profile/x."""
