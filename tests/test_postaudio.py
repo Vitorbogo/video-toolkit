@@ -554,6 +554,13 @@ class PlanCheck(unittest.TestCase):
     def test_no_plan_while_the_plan_exists_refuses(self):
         msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 4.2, "sound": "whoosh-short"}]), "--no-plan")
         self.assertIn("--no-plan, but " + os.path.join(self.dir, "plan.json") + " exists", msg)
+        self.assertIn("Fix sfx.json", msg)
+
+    def test_no_plan_and_no_effects_while_the_plan_exists_refuses_without_naming_sfx_json(self):
+        msg, _ = self.main("--name", "clip", "--no-sfx", "--no-plan")
+        self.assertIn("--no-plan, but " + os.path.join(self.dir, "plan.json") + " exists", msg)
+        self.assertIn("--in's duration is checked against it (no effects to mix). Drop --no-plan", msg)
+        self.assertNotIn("sfx.json", msg)
 
     def test_no_plan_without_a_plan_runs_only_the_basic_check(self):
         os.remove(os.path.join(self.dir, "plan.json"))

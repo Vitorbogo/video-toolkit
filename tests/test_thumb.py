@@ -314,5 +314,41 @@ class Cli(unittest.TestCase):
         self.assertIn("--video or --name is required", err.getvalue())
 
 
+class Haar(unittest.TestCase):
+    """The fallback face finder (no face_x or face_y from the spec or face.json): an OpenCV without its cascade file
+    is no detector. No face_x then is refused; a missing face_y is the centre, said once."""
+    def setUp(self):
+        thumb.cascade.cache_clear(); self.addCleanup(thumb.cascade.cache_clear)
+        thumb.no_detector.cache_clear(); self.addCleanup(thumb.no_detector.cache_clear)
+
+    @contextlib.contextmanager
+    def no_cascade_file(self):
+        import types
+        self.made = []
+        with tempfile.TemporaryDirectory() as d:
+            cv2 = types.SimpleNamespace(__version__="5.0.0", data=types.SimpleNamespace(haarcascades=d + os.sep),
+                                        CascadeClassifier=lambda p: self.made.append(p))
+            with mock.patch.dict(sys.modules, {"cv2": cv2}):
+                yield
+
+    def test_no_face_x_and_no_detector_is_refused(self):
+        from PIL import Image
+        with self.no_cascade_file(), quiet(), self.assertRaises(SystemExit) as c:
+            thumb.face_center(Image.new("RGB", (200, 100)))
+        msg = str(c.exception.code)
+        self.assertIn('set face_x, or run face.py and use "auto"', msg)
+        self.assertIn("no Haar cascade file", msg)
+        self.assertEqual(self.made, [])  # never handed a missing file (OpenCV would print its own error)
+
+    def test_a_missing_face_y_without_a_detector_is_the_centre_said_once(self):
+        from PIL import Image
+        im = Image.new("RGB", (200, 100))
+        with self.no_cascade_file(), quiet() as out:
+            self.assertEqual(thumb.face_center(im, 0.25), (50, 50))
+            self.assertEqual(thumb.face_center(im, 0.25), (50, 50))
+        self.assertEqual(out.getvalue().count("WARNING: face detection unavailable"), 1)
+        self.assertIn('"face_x": "auto"', out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

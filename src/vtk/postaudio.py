@@ -382,8 +382,11 @@ def plan_timeline(a, v, cues):
         return None  # no effects to place: nothing needs the plan
     if a.no_plan:
         if os.path.exists(path):
-            sys.exit(f"--no-plan, but {path} exists: the effects and --in's duration are checked against it. Fix "
-                     "sfx.json (or --in) instead")
+            if cues:
+                sys.exit(f"--no-plan, but {path} exists: the effects and --in's duration are checked against it. Fix "
+                         "sfx.json (or --in) instead")
+            sys.exit(f"--no-plan, but {path} exists: --in's duration is checked against it (no effects to mix). Drop "
+                     "--no-plan; if the duration is then refused, --in came from another plan: render again")
         print("--no-plan: effects get the basic check only (no J-cut joins, no video duration)")
         return None
     if a.plan is None and not os.path.exists(path):

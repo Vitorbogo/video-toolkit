@@ -8,7 +8,9 @@ the chosen cover (thumb.json + the covers thumb.py lists in covers/covers.json) 
 final file.
 Below the cover's edit level (edit.json "level", src/vtk/levels.py) there is no cover: meta.json needs no "cover"
 (one left there is ignored, with a WARNING), thumb.json and covers/ are not checked, and publish.md says nothing about
-a cover. A checklist item {"step": ..., "text": ...} in presets/publish.json is listed only when that step runs.
+a cover. A checklist item {"text": ..., <conditions>} in presets/publish.json is listed only when each condition holds:
+"step" (that step runs at the video's level), "kind" (the video's kind), "burned_captions": true (its captions are burned
+into the picture: captions.burned, edit.json "burn_captions").
 Same inputs (meta.json, thumb.json, preset, video duration) = same publish.md, byte for byte (no date).
 Exits with code 1 on any ERROR: nothing is generated and an old publish.md becomes publish.md.stale.
 WARNINGS go at the top of publish.md.
@@ -20,7 +22,8 @@ No key = no check.
 
 Series: the optional "series" {"name", "part", "of", "previous" (part N-1's video folder), "days" ([min, max],
 default SERIES_DAYS)} adds a "Series" section: when to post (relative to the previous part, never a date), the
-Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
+Related video step (a short's: YouTube links a Short to another video that way; not on a long video), the playlist and
+the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
@@ -31,6 +34,9 @@ there are none, and none is needed: a leftover .srt there is neither listed nor 
 
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
+
+TikTok is a short's: a long video is not posted there, so its meta.json needs no "tiktok_caption" and no
+"hashtags.tiktok" (either one left there is ignored, with a WARNING) and publish.md has no TikTok section.
 
 Covers: the files of cover.variant are the ones covers/covers.json names (thumb.py writes it), and they must hold the
 kind's covers, else an ERROR: a long video (the video's preset.json "kind") its 16:9, listed first (thumb.py makes
@@ -55,6 +61,7 @@ short never reads them.
 import argparse, json, os, re, struct, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from vtk import captions
 from vtk import chapters
 from vtk import ff
 from vtk import lang as lng
@@ -70,8 +77,8 @@ PRESET = "presets/publish.json"
 FIELDS = {
     "titles": "list of 1 to 3 titles (the first is the recommended one)",
     "description": "YouTube description, without hashtags or timestamps (hook in the first 100 characters)",
-    "tiktok_caption": "TikTok caption, without hashtags",
-    "hashtags": '{"tiktok": [...], "youtube": [...]}, each with "#"',
+    "tiktok_caption": "TikTok caption, without hashtags (a short's only)",
+    "hashtags": '{"tiktok": [...] (a short\'s only), "youtube": [...]}, each with "#"',
     "hashtags_reason": "1 sentence: why these hashtags (or why none)",
     "cover": '{"variant": "A|B|C" (from thumb.json), "reason": "..."} (long video, optional: "compare": [...])',
 }
@@ -134,15 +141,16 @@ def series_errors(s):
     return errors
 
 
-def series_section(s):
-    """publish.md's "Series" block. Dates are relative to the previous part (no date from today: same input, same file)."""
+def series_section(s, kind="short"):
+    """publish.md's "Series" block. Dates are relative to the previous part (no date from today: same input, same file).
+    kind: the video's (preset.kind); the Related video step is a Short's, so a long video gets none."""
     part, of = s["part"], s["of"]
     lo, hi = s.get("days", SERIES_DAYS)
     days = f"{lo} day" if lo == hi == 1 else f"{lo} days" if lo == hi else f"{lo} to {hi} days"
     o = [f"**{s['name']}**: part {part} of {of}.\n"]
     o.append("- When: " + ("post it first; every later part waits for it." if part == 1 else
                            f"{days} after part {part - 1} is up. Never two parts the same day."))
-    if part > 1:
+    if part > 1 and kind == "short":
         prev = f"`{s['previous']}`" if s.get("previous") else f"part {part - 1}"
         o.append(f"- Related video (YouTube Shorts): YouTube Studio > Content > open this Short > Related video: "
                  f"pick {prev} > Save (needs advanced features; part {part - 1} must be public or unlisted).")
@@ -259,7 +267,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     None (no folder); spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None
     (not checked); cover: False below the cover's level: "cover", thumb and covers are not checked; used:
     covers/covers.json (thumb.py), which names the covers; kind: the video preset's (preset.kind):
-    the Shorts length warning is a "short"'s only, a long video takes cover.compare and lists the 16:9 first;
+    the Shorts length warning and the TikTok fields are a "short"'s only, a long video takes cover.compare and lists
+    the 16:9 first;
     stamps: a long video's chapter lines (chapter_stamps), counted in the description and checked like its text."""
     errors, warnings = [], []
     if not isinstance(M, dict):
@@ -268,10 +277,21 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     if old:
         return [f"meta.json uses the old Portuguese key '{k}': rename it to '{OLD_KEYS[k]}'" for k in old], []
     has = lambda k: k in M and M[k] not in ("", [], {}, None)
+    tiktok = kind != "long"
+    plats = PLATFORMS if tiktok else ("youtube",)
+    if not tiktok:
+        h = M["hashtags"] if isinstance(M.get("hashtags"), dict) else {}
+        left = [k for k, val in (("tiktok_caption", M.get("tiktok_caption")), ("hashtags.tiktok", h.get("tiktok")))
+                if val not in ("", [], {}, None)]
+        if left:
+            warnings.append(f"{', '.join(left)} in meta.json ignored: a long video is not posted to TikTok (publish.md "
+                            "has no TikTok section): remove it")
     for k in FIELDS:
         if k == "cover" and not cover: continue
+        if k == "tiktok_caption" and not tiktok: continue
         if not has(k): errors.append(f"required field missing or empty: {k} ({FIELDS[k]})")
     for k in ("description", "tiktok_caption", "hashtags_reason"):
+        if k == "tiktok_caption" and not tiktok: continue
         if has(k) and not text(M[k]): errors.append(f"{k} must be text")
     t = M.get("titles")
     if has("titles") and not (isinstance(t, list) and 1 <= len(t) <= 3 and text_list(t)):
@@ -281,7 +301,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
         if not isinstance(h, dict): errors.append('hashtags must be {"tiktok": [...], "youtube": [...]}')
         else:
             for p in sorted(set(h) - set(PLATFORMS)): errors.append(f"hashtags: unknown platform '{p}' (use {', '.join(PLATFORMS)})")
-            for p in PLATFORMS:
+            for p in plats:
                 if p not in h: errors.append(f"hashtags.{p} missing (empty list [] if there are none)")
                 elif not (isinstance(h[p], list) and all(isinstance(x, str) for x in h[p])): errors.append(f"hashtags.{p} must be a list of texts")
     c = M.get("cover")
@@ -318,7 +338,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
         elif len(t) > yt["title_visible_feed"]:
             warnings.append(f"title {i} has {len(t)} characters; the feed only shows ~{yt['title_visible_feed']}. Put the key point first.")
 
-    texts = [(f"title {i}", t) for i, t in enumerate(M["titles"], 1)] + [("description", M["description"]), ("tiktok_caption", M["tiktok_caption"])]
+    texts = [(f"title {i}", t) for i, t in enumerate(M["titles"], 1)] + [("description", M["description"])]
+    if tiktok: texts.append(("tiktok_caption", M["tiktok_caption"]))
     if stamps: texts.append(("chapters", "\n".join(stamps)))
     stamp = kind == "long" and RX_STAMP_LINE.search(M["description"])
     if stamp:
@@ -331,7 +352,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     with_emoji = [n for n, s in texts if RX_EMOJI.search(s)]
     if with_emoji: warnings.append(f"emoji in {', '.join(with_emoji)}: the platform may count differently (check the limit when pasting)")
 
-    for p in PLATFORMS:
+    for p in plats:
         hs = M["hashtags"][p]
         bad = [x for x in hs if not RX_HASHTAG.match(x)]
         if bad: errors.append(f"invalid hashtags in {p} (need '#' and no space/punctuation): {bad}")
@@ -347,7 +368,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     if len(M["hashtags"]["youtube"]) > yt["hashtags_max"]:
         errors.append(f"{len(M['hashtags']['youtube'])} hashtags on YouTube (max {yt['hashtags_max']}): above that all of them are ignored")
 
-    n = len(tiktok_caption(M))
+    n = len(tiktok_caption(M)) if tiktok else 0
     if n > tt["caption_max"]: errors.append(f"TikTok caption + hashtags has {n} characters (max {tt['caption_max']})")
     d = youtube_description(M, stamps)
     if len(d) > yt["description_max"]: errors.append(f"description + hashtags has {len(d)} characters (max {yt['description_max']})")
@@ -453,17 +474,21 @@ def long_cover_steps(M, used, var):
             "they perform alike) can take up to 2 weeks.\n")
 
 
-def checklist(P, level):
-    """The preset's checklist at this level: a {"step", "text"} item only when levels.runs(step)."""
-    return [c if isinstance(c, str) else c["text"] for c in P["checklist"]
-            if isinstance(c, str) or levels.runs(c["step"], level)]
+def checklist(P, level, kind="short", burned=True):
+    """The preset's checklist for this video: a {"text", ...} item only when each of its conditions holds: "step"
+    (levels.runs at this level), "kind" (the video's), "burned_captions": true (burned: its captions are burned in)."""
+    holds = lambda c: (("step" not in c or levels.runs(c["step"], level)) and c.get("kind", kind) == kind
+                       and (burned or not c.get("burned_captions")))
+    return [c if isinstance(c, str) else c["text"] for c in P["checklist"] if isinstance(c, str) or holds(c)]
 
 
-def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short", subs=(), stamps=()):
+def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short", subs=(), stamps=(),
+           burned=True):
     """Builds publish.md. Depends only on the inputs (no date, no absolute path).
     used: covers/covers.json from thumb.py (the files and actual times, including the neutral-face "auto" ones);
-    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section;
-    subs: the .srt file names (subtitles()); stamps: a long video's chapter lines, in the description."""
+    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section
+    and the TikTok section (a short's only); subs: the .srt file names (subtitles()); stamps: a long video's chapter
+    lines, in the description; burned: the captions are burned into the picture (checklist())."""
     yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     clip = lambda s, n: " ".join(s[:n].split()) + ("…" if len(s) > n else "")  # on a single line
     mmss = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
@@ -473,9 +498,10 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, ki
     if warnings:
         o.append("> [!warning] Warnings\n" + "\n".join(f"> - {x}" for x in warnings) + "\n")
     if levels.runs("cover", level): o += cover_section(M, thumb, used, kind)
-    o.append("## TikTok\n")
-    o.append("Caption (paste all of it):\n\n```text\n" + tiktok_caption(M) + "\n```\n")
-    o.append(f"Before \"more\" (~{tt['caption_visible']} characters): {clip(M['tiktok_caption'], tt['caption_visible'])}\n")
+    if kind != "long":
+        o.append("## TikTok\n")
+        o.append("Caption (paste all of it):\n\n```text\n" + tiktok_caption(M) + "\n```\n")
+        o.append(f"Before \"more\" (~{tt['caption_visible']} characters): {clip(M['tiktok_caption'], tt['caption_visible'])}\n")
     o.append("## YouTube\n")
     o.append("**Recommended title:**\n\n```text\n" + M["titles"][0] + "\n```\n")
     if len(M["titles"]) > 1:
@@ -491,15 +517,16 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, ki
         o.append("## Subtitles\n\n" + "\n".join(
             f"- `{f}`: upload it as the video's subtitles (YouTube Studio > Subtitles > the video's language > "
             "Upload file > With timing)." for f in subs) + "\n")
-    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"]))
+    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"], kind))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
     read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
-               for p, label in (("tiktok", "TikTok"), ("youtube", "YouTube")) if M["hashtags"][p]]
+               for p, label in (("tiktok", "TikTok"), ("youtube", "YouTube"))
+               if M["hashtags"].get(p) and (p != "tiktok" or kind != "long")]
     if read_as:
         o.append("As the platform reads them (lowercase; check for an accidental word across the joins):\n\n"
                  + "\n".join(read_as) + "\n")
     if M.get("notes"): o.append("## Notes\n\n" + M["notes"] + "\n")
-    o.append("## Before posting\n\n" + "\n".join(f"- [ ] {c}" for c in checklist(P, level)) + "\n")
+    o.append("## Before posting\n\n" + "\n".join(f"- [ ] {c}" for c in checklist(P, level, kind, burned)) + "\n")
     return "\n".join(o)
 
 
@@ -555,6 +582,9 @@ def main(argv=None):
     try: kind = preset.kind(v.preset())
     except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
         errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
+    burned = True
+    try: burned = captions.burned({"kind": kind}, edit)
+    except ValueError as e: errors.append(str(e))
     stamps, chapter_warnings = [], []
     if kind == "long":  # a short never reads its chapters
         pp = v.path(workspace.PLAN)
@@ -587,7 +617,7 @@ def main(argv=None):
         return 1
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind, subs=subs, stamps=stamps))
+        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind, subs=subs, stamps=stamps, burned=burned))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

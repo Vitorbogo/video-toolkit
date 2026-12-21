@@ -17,7 +17,7 @@ authors; a video names its own); the agent creates the folder from the `profile.
 | `assets/fonts/` | Poppins (captions, covers and the default illustration brand, SIL OFL 1.1, `OFL-Poppins.txt`). |
 | `.cache/` | Lucide icons for the `flat-icons` illustration style (`lucide-static`, pinned version, ISC/MIT), downloaded by `npm` the first time `illustration.py icons` runs. **Outside git.** |
 | `sfx/` | Short sound effects (whoosh, pops, click), **generated** by `src/vtk/sfx.py generate`. The only `.wav` files in git. |
-| `tests/` | Tests (`python3 -m unittest discover tests`; the ones that need ffmpeg or the model are skipped without them). Media tests run real ffmpeg on a lavfi recording (`tests/media.py`) and assert properties of the output (frames, samples, pixels), never filter text. |
+| `tests/` | Tests (`python3 -m unittest discover tests`; the ones that need ffmpeg or the model are skipped without them). Media tests run real ffmpeg on a lavfi recording (`tests/media.py`) and assert properties of the output (frames, samples, pixels), never filter text. The whole long-video flow, end to end: `tests/test_e2e_long.py`, only with `VTK_E2E=1` (slow). |
 | `.claude/` | `skills/edit-video` (the agent's playbook: recording → `publish.md`, with the review checkpoints), `skills/publish-video` (how to write the metadata), `skills/sound-effects` (where each effect goes), `skills/illustrations` (animations in place of the slide, with HyperFrames), `skills/branding` (the author's colors, fonts and illustration styles) and `hooks/guard.py` (blocks media in git, deleting/moving a `.mov`, sending media out, paid APIs, paid or cloud HyperFrames commands and `snapshot --describe`, the third-party skill's `transcribe.py` without `--engine local`, `upload_parts.py`). |
 | `videos/<name>/` | **Everything for each video**: transcript, `edit.json`, `plan.json`, `preset.json`, clips (`render/`), final video, covers (`covers/`), `meta.json`, `publish.md`. **Outside git** (the repo is public and the content must not leak before the video is out). |
 
@@ -197,6 +197,28 @@ python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1
 python3 src/vtk/stats.py compare   # published videos side by side at the same age (48 h, then 7 d), missing ones listed
 ```
 
+A long horizontal video, in order (the same scripts; what changes is in `edit.json` and the preset's `"kind": "long"`;
+the agent's side: `.claude/skills/edit-video/long-form.md`):
+
+```bash
+python3 src/vtk/layout.py --name <name> --video REC.mov                          # proposes the format; then
+python3 src/vtk/layout.py --name <name> --video REC.mov --format horizontal [--camera-only]
+#    screen + camera: preset.json = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": N}, "source": {...}}
+python3 src/vtk/transcribe_words.py --video REC.mov --name <name>
+python3 src/vtk/voice.py --name <name>
+python3 src/vtk/cuts.py --video REC.mov --name <name>          # edit.json: "level", "chapters", "shots", ...
+#    review chapter by chapter: each approved chapter's stamp into its "approved", then cuts.py ... --force
+python3 src/vtk/render.py --name <name> --video REC.mov --preview --chapter N   # render_prev/chapterNN.mov, 540p
+python3 src/vtk/render.py --name <name> --video REC.mov --preview               # the whole preview, from those clips
+python3 src/vtk/render.py --name <name> --video REC.mov                         # render/final.mov, clean.mp4, captions.<lang>.srt
+python3 src/vtk/postaudio.py --name <name>                                      # final.mp4: one loudness pass, whole video
+python3 src/vtk/face.py --name <name> && python3 src/vtk/thumb.py --name <name> # the 16:9 covers: 3 variants
+python3 src/vtk/publish.py --name <name>                                        # publish.md: chapters in the description
+```
+
+`VTK_E2E=1 python3 -m unittest tests.test_e2e_long` runs this flow end to end on a synthetic recording (about 30 s;
+`VTK_E2E_HYPERFRAMES=1` adds level 4, an illustration through HyperFrames).
+
 Camera image: `camera_filter` in the preset, its `"mode"` by default (`--camera-filter <key>` in `render.py` picks
 another). The base preset has `off`, `natural`, `skin` (colour back in the dull tones, the skin above all, nothing warmed), `warm` (warmer midtones, whites left neutral) and `cool`; a look can also be a 3D LUT (`.cube`, kept outside
 git, e.g. `profile/<author>/luts/`) with a mix, a white balance and vibrance (`src/vtk/look.py`). To choose by looking:
@@ -285,6 +307,11 @@ Needs `sherpa-onnx` and `numpy` (in `.venv/`, from `requirements.txt`). No API k
 Face (for `face.py`): `models/face_landmarker.task` (3.7 MB, Apache 2.0, not in git), from
 `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task`.
 Needs `mediapipe` (in `.venv/`, from `requirements.txt`). Runs locally; the video never leaves the machine.
+OpenCV comes with `mediapipe` (not pinned here) and serves only `thumb.py`'s fallback for a cover with no `face_x`
+and no `face.json`. The `opencv-contrib-python` 5.0 wheel that `mediapipe` 1.2.2 installs ships no Haar cascade file
+(`cv2/data/` is empty), so `thumb.py` refuses a cover that needs `face_x` and has none ("set face_x, or run face.py
+and use "auto""); a missing `face_y` alone is centred, with `WARNING: face detection unavailable` once. Nothing to
+repair in `.venv/`: the flow runs `face.py` and sets `"face_x": "auto"`, which never needs it.
 
 ## Licenses
 

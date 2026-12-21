@@ -12,12 +12,16 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - "formats": ["youtube", "vertical"] (top level only): which covers to make. Default from the video's kind (its
     preset.json "kind", preset.kind): a short makes both; a long video only the 16:9, its primary cover (YouTube shows
     it in the feed, search and suggestions), and a 9:16 only when asked ("formats": ["youtube", "vertical"]).
-    "formats" must keep the kind's primary cover (long: "youtube"; short: "vertical"). --only must name one of them.
+    "formats" must keep every cover publish.py needs for the kind (publish.NEEDED; long: "youtube"; short: both, the
+    9:16 for TikTok and the Short, the 16:9 for YouTube's custom thumbnail), so a missing one is refused here, at cover
+    time, not later by publish.py. --only must name one of them.
   - highlight: word(s) of the title painted in the highlight colour. Compared without punctuation and case
     ("homem" finds "homem?"); several words = a sequence in the title. Not found: warning.
   - face_x (fraction 0-1 of the width) only affects the 16:9: centres the square face crop. The 9:16 uses the
     whole face strip, cut to a band around the face when it is taller than its face box (camera only).
-    Without face_x it tries OpenCV (Haar) and, last, the centre; the band's face_y comes from face.json, else the same.
+    Without face_x it tries OpenCV (Haar), else the centre; with no detector (an OpenCV without its cascade file) a
+    cover that needs face_x and has none is refused. The band's face_y comes from face.json, else Haar, else the
+    centre (with no detector: said once).
   - Automatic neutral face (run src/vtk/face.py first; it writes face.json next to the spec):
     "time_s": "auto" uses the candidate at the variant's position (A = 1st, B = 2nd...); "auto:3" uses the 3rd.
     "face_x": "auto" centres the 16:9 on the face in that frame (or in the nearest analysed frame).
@@ -72,13 +76,17 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
   The face strip comes from thumb.json's "face_region", else the video's layout (src/vtk/facestrip.py):
-  videos/<name>/preset.json, or --layout.
+  videos/<name>/preset.json, or --layout. A horizontal screen + camera video (render/views.json) takes the strip of
+  the view at each cover's time, as face.py read it (--sheet too): the pip's box, the whole canvas on "camera". A
+  "screen" stretch has no camera: a cover that draws a face there (the default arrangement, or a layout with a face
+  box) is refused; screen_banner is not. A "camera" stretch has no screen: a layout with a screen box there is
+  refused (it would show the camera).
   --face <face.json> (default: the one next to the spec) for the "auto" values.
   With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it draws nothing and says
   it skipped.
 """
 import argparse, functools, glob, io, json, os, re, sys, unicodedata
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont, ImageOps
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
@@ -92,7 +100,6 @@ OPTIONS = ("time_s", "face_x") + TEXTS
 COVER = ("layout", "expression")  # top level and variant only: a layout gives both formats
 FORMATS = ("vertical", "youtube")
 KIND_FORMATS = {"short": FORMATS, "long": ("youtube",)}  # what a spec without "formats" makes (docstring)
-PRIMARY = {"short": "vertical", "long": "youtube"}  # the cover a spec's "formats" must keep (docstring)
 PRESET_FMT = {"vertical": "vertical_9x16", "youtube": "youtube_16x9"}
 DEFAULT_PRESET = "presets/thumbnail.json"
 FILES = {"vertical": "cover%s_9x16_1080x1920.png", "youtube": "cover%s_16x9_1280x720.png"}  # in covers.json for publish.py
@@ -177,8 +184,9 @@ def validate(S, P=None, kind="short"):
     fs = S.get("formats")
     if "formats" in S and not (isinstance(fs, list) and fs and all(f in FORMATS for f in fs) and len(set(fs)) == len(fs)):
         errors.append("formats must be a list of %s, each at most once (got %r)" % (" and ".join(FORMATS), fs))
-    elif "formats" in S and PRIMARY[kind] not in fs:
-        errors.append("formats must include %s, a %s video's primary cover (got %r)" % (PRIMARY[kind], kind, fs))
+    elif "formats" in S and any(f not in fs for f in publish.NEEDED[kind]):
+        errors.append("formats must include %s: publish.py needs %s for a %s video (got %r)"
+                      % (" and ".join(publish.NEEDED[kind]), "both" if len(publish.NEEDED[kind]) > 1 else "it", kind, fs))
     _check_cover(S, "spec", P, errors)
     for f in FORMATS:
         if f in S: _check(S[f], f, OPTIONS, errors)
@@ -371,6 +379,31 @@ def frame(video, t, R):
     return Image.frombytes("RGB", (R["w"], R["h"]), px)
 
 
+def view_at(views, t):
+    """(from, to, view, strip) of the stretch of views (facestrip.stretches) holding final time t, or None."""
+    for k, (a, b, view, R) in enumerate(views or ()):
+        if a <= t < b or (t == b and k == len(views) - 1): return a, b, view, R
+    return None
+
+
+def strip_at(views, t, region, face=True, layout=None):
+    """The face strip at final time t: that of the stretch of views holding t (view_at), else region. Refused: a
+    cover that draws a face (face) in a "screen" stretch (no camera: its face positions would point at the screen),
+    and a layout with a screen box (layout: its name) in a "camera" stretch (the whole picture is the camera)."""
+    at = view_at(views, t)
+    if at is None: return region
+    a, b, view, R = at
+    if face and R is None:
+        sys.exit("cover: %gs is in a \"%s\" stretch (%gs to %gs, render/views.json): no camera there. Pick a "
+                 "time_s on another view (face.py's candidates), or a layout without a face (screen_banner)"
+                 % (t, view, a, b))
+    if layout and view == "camera":
+        sys.exit("cover: layout %s shows the slide panel, but %gs is in a \"camera\" stretch (%gs to %gs, "
+                 "render/views.json): the whole picture is the camera there, so its screen box would show the camera. "
+                 "Pick a time_s on a \"pip\" or \"screen\" stretch, or a layout with a face" % (layout, t, a, b))
+    return R
+
+
 def tune(im, I):
     im = ImageEnhance.Contrast(im).enhance(I["contrast"]); im = ImageEnhance.Color(im).enhance(I["saturation"])
     return ImageEnhance.Brightness(im).enhance(I["brightness"])
@@ -378,24 +411,52 @@ def tune(im, I):
 
 def face_center(im, face_x=None, face_y=None):
     """(cx, cy) of the face in the strip, in pixels: face_x / face_y (fractions, from the spec or face.json) when
-    given; the missing one from OpenCV (Haar); last, the centre."""
+    given; the missing one from OpenCV (Haar), else the centre. No face_x and no detector (cascade()) is refused: a
+    cover centred by default may cut the face off."""
     if face_x is not None and face_y is not None: return float(face_x) * im.width, float(face_y) * im.height
+    why = cascade()[1]
+    if face_x is None and why:
+        sys.exit("cover: no face position (face_x) and no face detector (%s): set face_x, or run face.py and use "
+                 "\"auto\" (README, \"Face\")" % why)
+    if why: no_detector(why)
     cx, cy = haar(im) or (im.width / 2, im.height / 2)
     return (cx if face_x is None else float(face_x) * im.width), (cy if face_y is None else float(face_y) * im.height)
 
 
+@functools.lru_cache(None)
+def cascade():
+    """(OpenCV's frontal-face Haar cascade, None), or (None, why there is none): OpenCV comes with mediapipe, not
+    requirements.txt, and the opencv-contrib-python 5.0 wheel it installs (mediapipe 1.2.2) ships no cascade file
+    (cv2/data holds none)."""
+    try:
+        import cv2
+        if not hasattr(cv2, "CascadeClassifier"): raise RuntimeError("this OpenCV build has no CascadeClassifier")
+        path = os.path.join(getattr(getattr(cv2, "data", None), "haarcascades", ""), "haarcascade_frontalface_default.xml")
+        if not os.path.isfile(path):
+            raise RuntimeError("OpenCV %s has no Haar cascade file (%s)" % (getattr(cv2, "__version__", "?"), path))
+        return cv2.CascadeClassifier(path), None
+    except Exception as e:
+        return None, str(e)
+
+
+@functools.lru_cache(None)
+def no_detector(why):
+    """Says once that a missing face_y falls back to the centre."""
+    print("WARNING: face detection unavailable (%s): a cover without face_y is centred vertically; run face.py and "
+          "use \"face_x\": \"auto\" (README, \"Face\")" % why)
+
+
 def haar(im):
     """Centre (x, y) in pixels of the largest face OpenCV finds, or None."""
+    cas = cascade()[0]
+    if cas is None: return None
     try:
         import cv2, numpy as np
-        g = cv2.cvtColor(np.array(im), cv2.COLOR_RGB2GRAY)
-        if not hasattr(cv2, "CascadeClassifier"): raise RuntimeError("this OpenCV build has no CascadeClassifier")
-        cas = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-        f = cas.detectMultiScale(g, 1.1, 5, minSize=(80, 80))
+        f = cas.detectMultiScale(cv2.cvtColor(np.array(im), cv2.COLOR_RGB2GRAY), 1.1, 5, minSize=(80, 80))
         if len(f):
             x, y, w, h = max(f, key=lambda r: r[2] * r[3]); return x + w / 2, y + h / 2
     except Exception as e:
-        print("WARNING: face detection unavailable:", e)
+        print("WARNING: face detection failed:", e)
     return None
 
 
@@ -615,11 +676,18 @@ class Cover:
         return im
 
 
-def sheet(video, ts, P, out, region):
+def sheet(video, ts, P, out, region, views=None):
+    """candidates.jpg: region at each time, or with views (facestrip.stretches) its view's strip (view_at), labelled
+    with the view; a "screen" stretch (no camera) shows the whole picture, fitted to the tile."""
     f = font(os.path.join(ROOT, P["fonts"]["text"]), 28); tiles = []
     th = int(round(360 * region["h"] / region["w"]))
+    W, H = region["canvas"]
     for t in ts:
-        im = frame(video, t, region).resize((360, th)); ImageDraw.Draw(im).text((8, 8), "%gs" % t, font=f, fill=(255, 255, 0))
+        at = view_at(views, t)
+        R = region if at is None else at[3] or {"x": 0, "y": 0, "w": W, "h": H, "canvas": [W, H]}
+        im = frame(video, t, R)
+        im = im.resize((360, th)) if R is region else ImageOps.pad(im, (360, th), color=hexrgb(P["colors"]["background"]))
+        ImageDraw.Draw(im).text((8, 8), "%gs" % t + ("" if at is None else " " + at[2]), font=f, fill=(255, 255, 0))
         tiles.append(im)
     cols = 4; rows = (len(tiles) + cols - 1) // cols
     sh = Image.new("RGB", (cols * 366, rows * (th + 6)), hexrgb(P["colors"]["background"]))
@@ -658,12 +726,13 @@ def distinct(imgs):
 
 
 def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None, brand=None,
-        limits=None):
+        limits=None, views=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
     faces: {expression: dict from its face.json} (the ones auto_expressions names). region: the face strip
     (facestrip.strip(); default: the base layout's). layout: the video's preset, whose slide panel a screen layout
     shows (facestrip.slide; default: the base preset) and whose kind picks the formats (formats_of). brand:
-    brand.load()'s slots (Cover). limits: presets/publish.json (default: thumbnail_limits())."""
+    brand.load()'s slots (Cover). limits: presets/publish.json (default: thumbnail_limits()). views: the video's
+    facestrip.stretches() (None: region throughout): each cover's strip is its time's (strip_at)."""
     kind = preset.kind(layout) if layout else "short"
     validate(S, P, kind)
     made = formats_of(S, kind)
@@ -680,13 +749,15 @@ def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=
             o = auto(resolve(S, v, fmt, time, face_x), (faces or {}).get(expression_of(S, v, P)), vi)
             t = float(o["time_s"])
             used.setdefault(v.get("name", ""), {})[fmt] = {"time_s": t, "face_x": o["face_x"], "file": FILES[fmt] % suf}
-            if t not in frames: frames[t] = tune(frame(video, t, region), P["image"])
+            L = P["layouts"][o["layout"]][PRESET_FMT[fmt]] if o["layout"] else {"face": True}  # default: a face
+            R = strip_at(views, t, region, "face" in L, o["layout"] if "screen" in L else None)
+            if "face" in L and t not in frames: frames[t] = tune(frame(video, t, R), P["image"])
             screen = None
-            if o["layout"] and "screen" in P["layouts"][o["layout"]][PRESET_FMT[fmt]]:
+            if "screen" in L:
                 panel = panel or facestrip.slide(layout, captions=os.path.basename(video) != workspace.CLEAN) or {}
                 if panel and t not in screens: screens[t] = tune(frame(video, t, panel), P["image"])
                 screen = screens.get(t)
-            imgs.append((FILES[fmt] % suf, fmt, cover.draw(fmt, frames[t], o, screen)))
+            imgs.append((FILES[fmt] % suf, fmt, cover.draw(fmt, frames.get(t), o, screen)))
             print("%s%s: frame %gs%s" % (fmt, " " + v["name"] if v else "", t,
                                          " face_x %s" % o["face_x"] if fmt == "youtube" else ""))
     if kind == "long": distinct(imgs)
@@ -742,15 +813,16 @@ def main(argv=None):
     out = a.out or os.path.join(os.path.dirname(os.path.abspath(a.spec)), "covers")
     P = check_layouts(check_face(preset.load(a.preset), a.preset), a.preset)
     region = facestrip.for_cli(P, a.layout, v, a.video, a.spec)
+    views = facestrip.stretches(region, a.layout, v, a.video)
     if a.sheet:
-        ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region)
+        ts = parse_sheet(a.sheet); os.makedirs(out, exist_ok=True); return sheet(a.video, ts, P, out, region, views)
     VP = preset.load(a.layout or (v.preset_path() if v else workspace.BASE_PRESET))
     validate(S, P, preset.kind(VP))
     need = auto_expressions(S, P, preset.kind(VP)) | ({"neutral"} if a.face else set())
     here = os.path.dirname(os.path.abspath(a.spec))
     faces = {e: read_face(a.face if a.face and e == "neutral" else os.path.join(here, face_files(e)[0]), a.video,
                           region, e) for e in sorted(need)}
-    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region, VP, cover_brand(v, a.author))
+    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region, VP, cover_brand(v, a.author), views=views)
 
 
 def cover_brand(v, author):
