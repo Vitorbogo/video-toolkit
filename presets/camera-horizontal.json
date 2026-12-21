@@ -21,5 +21,10 @@
     },
     "slide": null
   },
+  "subtitles": {
+    "_note": "No camera box to keep clear: the caption line is centered on the canvas.",
+    "x": 160,
+    "w": 1600
+  },
   "views": null
 }
