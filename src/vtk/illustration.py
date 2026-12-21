@@ -3,16 +3,18 @@
   python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
   python3 src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
   python3 src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
+  python3 src/vtk/illustration.py check --name N
   python3 src/vtk/illustration.py icons find <word>...
   python3 src/vtk/illustration.py icons add --name N <icon>...
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
-no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the panel is
-blank or something is drawn in the camera's reserved area; `icons` finds Lucide icons by name or tag and
-copies them into a video's illustration/assets/ (flat-icons style). `init` below the "illustration" step's edit
-level (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it skipped.
+no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
+blank or the camera's reserved area is anything but the ground (canvas.bg); `check --name` measures a video's own
+videos/<name>/illustration.mp4 the same way (blank, reserved area), every 0.5 s, against its preset; `icons` finds
+Lucide icons by name or tag and copies them into a video's illustration/assets/ (flat-icons style). `init` below
+the "illustration" step's edit level (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it skipped.
 
 The panel is sized from the video's preset (panel_of): layout.slide, 882x850 on tiktok-vertical, the whole 1920x1080
 canvas on youtube-horizontal. A camera-only preset has no panel and is refused. Where the camera box overlaps the
@@ -43,9 +45,13 @@ HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", 
 # whose background is canvas.bg measures 0 (videos/grilling: 0.0 on every channel); 2 leaves room for the scaler.
 SEAM_MAX = 2.0
 SEAM_DEPTH, SEAM_SKIP = 4, 40
-# check: the reserved area's pixels in the rendered panel (panel_spread). The ground alone, through the encode,
-# measures 0; text or a shape there measures tens. The ring at its edge is left out: the scaler and yuv420 blur it.
-RESERVE_MAX, RESERVE_INSET = 1.0, 4
+# check (rendered_problems, on the illustration itself): the reserved area must be the ground. Its spread
+# (panel_spread) is 0 for the ground alone through the encode, tens for text or a shape; its mean may differ from the
+# ground by the encode's rounding (GROUND_MAX per channel). The ring at its edge is left out: the scaler and yuv420
+# blur it. The content box with a spread under BLANK_MAX at every sampled instant is blank.
+RESERVE_MAX, RESERVE_INSET, GROUND_MAX, BLANK_MAX = 1.0, 4, 3.0, 1.0
+# check --name: the video's illustration.mp4 is sampled every VIDEO_STEP seconds (catalog examples: 4 instants)
+VIDEO_STEP = 0.5
 # HyperFrames init's canvas shapes (w / h); init takes the one closest to the panel's (in log ratio)
 HF_SHAPES = {"square": 1.0, "landscape": 16 / 9, "portrait": 9 / 16}
 
@@ -316,7 +322,8 @@ def seam(frame, box, depth=SEAM_DEPTH, skip=SEAM_SKIP):
     top, left and right edges (not the bottom: the captions sit there). `frame` is an H x W x 3 array, `box` the
     preset's layout.slide. The rings start 2 px from the edge (the scaler blurs the edge itself) and skip `skip` px
     at the corners. An edge at the canvas's own edge has no outside and is not measured: 0 when none has one (the
-    16:9 panel fills the canvas)."""
+    16:9 panel fills the canvas, so it cannot show as a box; rendered_problems still refuses a background other
+    than the ground in its reserved area)."""
     import numpy as np
     x, y, w, h = box["x"], box["y"], box["w"], box["h"]
     a = frame.astype(float)
@@ -333,10 +340,51 @@ def seam(frame, box, depth=SEAM_DEPTH, skip=SEAM_SKIP):
 
 
 def panel_spread(frame, box):
-    """Standard deviation of the pixels in `box` (x, y, w, h keys): about 0 when it is one flat color (the panel: the
-    illustration is missing from the render; the reserved area: nothing is drawn there)."""
+    """Largest per-channel standard deviation of the pixels in `box` (x, y, w, h keys): about 0 when it is one flat
+    color (rendered_problems: a blank content box, or nothing drawn in the reserved area)."""
     x, y, w, h = box["x"], box["y"], box["w"], box["h"]
     return float(frame[y:y + h, x:x + w].reshape(-1, 3).astype(float).std(0).max())
+
+
+def _box(x, y, w, h):
+    return {"x": x, "y": y, "w": w, "h": h}
+
+
+def _times(ts, most=6):
+    shown = ", ".join(f"{t:g}s" for t in ts[:most])
+    return shown + (f" and {len(ts) - most} more" if len(ts) > most else "")
+
+
+def rendered_problems(frames, panel, ground):
+    """What the rendered illustration shows on its own. `frames`: (t, frame) pairs, each frame panel.h x panel.w x 3
+    (RGB), read one at a time; `ground`: "#RRGGBB" (brand.ground_from_preset). Returns the problems (empty: passed):
+    - the content box is one flat color at every t: the illustration is missing (a style that fails to render at the
+      panel's size leaves only the ground);
+    - the reserved area (when there is one) is not the ground at some t: something is drawn there, or the style
+      paints its own background under the camera. The camera covers that area in the final video, so it is measured
+      here and not on the final frame."""
+    import numpy as np
+    g = np.array([int(ground[i:i + 2], 16) for i in (1, 3, 5)], float)
+    content = _box(*panel.content)
+    if panel.reserve:
+        rx, ry, rw, rh = panel.reserve
+        k = RESERVE_INSET
+        area = _box(rx + k, ry + k, rw - 2 * k, rh - 2 * k)
+    spread, off = 0.0, []
+    for t, frame in frames:
+        spread = max(spread, panel_spread(frame, content))
+        if panel.reserve:
+            a = frame[area["y"]:area["y"] + area["h"], area["x"]:area["x"] + area["w"]].reshape(-1, 3).astype(float)
+            if panel_spread(frame, area) > RESERVE_MAX or abs(a.mean(0) - g).max() > GROUND_MAX:
+                off.append(t)
+    problems = []
+    if spread < BLANK_MAX:
+        problems.append("the content box is one flat color in every sampled frame: the illustration is missing")
+    if off:
+        problems.append(f"the camera's reserved area ({rw}x{rh} at {rx},{ry}) is not the ground {ground} at "
+                        f"{_times(off)}: the camera covers it in the final video; lay the content out in the content "
+                        "box (--content-*) and leave the ground there")
+    return problems
 
 
 def grab(video, t, w, h):
@@ -380,15 +428,8 @@ def check_one(work, style, variant, brand, preset_path, P):
     size = video_size(panel)
     if size != (box["w"], box["h"]):
         return [f"panel is {size[0]}x{size[1]}, layout.slide is {box['w']}x{box['h']} (render.py would stretch it)"]
-    problems = []
-    if size_of.reserve:  # on the illustration itself: in the final video the camera covers it
-        rx, ry, rw, rh = size_of.reserve
-        k = RESERVE_INSET
-        area = {"x": rx + k, "y": ry + k, "w": rw - 2 * k, "h": rh - 2 * k}
-        drawn = [t for t in times if panel_spread(grab(panel, t, size_of.w, size_of.h), area) > RESERVE_MAX]
-        if drawn:
-            problems.append(f"something is drawn in the camera's reserved area ({rw}x{rh} at {rx},{ry}) at "
-                            f"{', '.join(f'{t:g}s' for t in drawn)}: lay the content out in the content box")
+    problems = rendered_problems(((t, grab(panel, t, size_of.w, size_of.h)) for t in times), size_of,
+                                 brand_mod.ground_from_preset(P))
     rec, plan = os.path.join(work, "recording.mov"), os.path.join(work, "plan.json")
     stand_in(rec, P, duration)
     with open(plan, "w", encoding="utf-8") as f:
@@ -399,19 +440,42 @@ def check_one(work, style, variant, brand, preset_path, P):
     final = os.path.join(out, "final.mov")
     if r.returncode or not os.path.exists(final):
         return [f"render.py failed: {(r.stdout + r.stderr).strip()[-400:]}"]
-    boxed, spreads = [], []
+    boxed = []
     for t in times:
-        frame = grab(final, t, P["canvas"]["w"], P["canvas"]["h"])
-        d = seam(frame, box)
+        d = seam(grab(final, t, P["canvas"]["w"], P["canvas"]["h"]), box)
         if d > SEAM_MAX:
             boxed.append((t, d))
-        spreads.append(panel_spread(frame, box))
     if boxed:
         problems.append(f"the panel shows as a box: its edge differs from the background by up to "
                         f"{max(d for _, d in boxed):.1f} (max {SEAM_MAX:g}) at {', '.join(f'{t:g}s' for t, _ in boxed)}")
-    if max(spreads) < 1:
-        problems.append("the panel is one flat color in every sampled frame: the illustration is missing")
     return problems
+
+
+def check_video(name):
+    """check --name: the video's own rendered illustration (videos/<name>/illustration.mp4, illustrations skill step
+    5) against its preset: its size is the panel's, and rendered_problems sampled every VIDEO_STEP s. SystemExit
+    naming the file and the problems; returns the file when it passed."""
+    v = video_of(name).require()
+    P = v.preset()
+    panel = panel_of(P)
+    mp4 = v.path("illustration.mp4")
+    if not os.path.exists(mp4):
+        raise SystemExit(f"check: {mp4} doesn't exist: render it first "
+                         "(npx hyperframes@0.9.16 render -o ../illustration.mp4, in illustration/)")
+    try:
+        p = ff.probe(mp4)
+    except ff.FFmpegError as e:
+        raise SystemExit(f"check: could not read {mp4}: {e}")
+    if (p.w, p.h) != (panel.w, panel.h):
+        raise SystemExit(f"check: {mp4} is {p.w}x{p.h}, the preset's panel is {panel.w}x{panel.h} (render.py "
+                         "would stretch it): run init --force for this preset, or keep the data-width/data-height "
+                         "init wrote")
+    times = [i * VIDEO_STEP for i in range(max(1, math.ceil(p.duration / VIDEO_STEP)))]
+    problems = rendered_problems(((t, grab(mp4, t, panel.w, panel.h)) for t in times), panel,
+                                 brand_mod.ground_from_preset(P))
+    if problems:
+        raise SystemExit(f"check: {mp4}: " + "; ".join(problems))
+    return mp4
 
 
 def check(out, brand, preset_path, style=None, variant=None):
@@ -457,8 +521,9 @@ def main(argv=None):
     pv.add_argument("--author", help=AUTHOR_HELP)
     ck = sub.add_parser("check", help="every style x variant through render.py --panel: does the panel show as a box?")
     ck.add_argument("--out", default=os.path.join(ROOT, "work", "check"))
-    ck.add_argument("--preset", default=workspace.BASE_PRESET,
-                    help="the video's preset (videos/<name>/preset.json) to check against its canvas.bg and layout")
+    ck.add_argument("--name", help="check this video's own illustration.mp4 instead of the catalog")
+    ck.add_argument("--preset", help="the video's preset (videos/<name>/preset.json) to check against its canvas.bg "
+                                     "and layout; default: the base preset")
     ck.add_argument("--style")
     ck.add_argument("--variant", help="needs --style")
     ck.add_argument("--author", help=AUTHOR_HELP)
@@ -482,6 +547,13 @@ def main(argv=None):
             print(p)
         return
     if a.cmd == "check":
+        if a.name:
+            if a.style or a.variant or a.preset or a.author:
+                raise SystemExit("check: --name checks the video's own illustration, with its preset and brand: "
+                                 "no --style, --variant, --preset or --author with it")
+            print(f"ok   {check_video(a.name)}")
+            return
+        a.preset = a.preset or workspace.BASE_PRESET
         if a.variant and not a.style:
             raise SystemExit("check: --variant needs --style")
         if not os.path.exists(a.preset):

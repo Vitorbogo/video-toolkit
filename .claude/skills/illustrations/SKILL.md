@@ -79,7 +79,11 @@ is fine. A `rejected` style or variant is never proposed.
    `stroke=` attributes with a color value.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
-5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video).
+5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video). Then
+   `.venv/bin/python src/vtk/illustration.py check --name <name>`: it reads `videos/<name>/illustration.mp4` every
+   0.5 s against the video's preset and refuses it when it is blank, the wrong size, or has anything but the ground
+   in the camera's reserved area (16:9). A refusal names the instants: fix `index.html`, render again and re-run it
+   until it prints `ok`, before step 6.
 6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
    video preset stays on `presets/tiktok-vertical.json` (16:9: `presets/youtube-horizontal.json`) and measures
    `camera_crop` around the face (a `camera-vertical` or `camera-horizontal` preset has no slide panel, so `init` and
@@ -87,7 +91,10 @@ is fine. A `rejected` style or variant is never proposed.
    with `--panel`, but must fit in the frame. 👀 The preview goes to review as always.
 
 **Resuming.** Read `videos/<name>/illustration/style.json` (`style`, `variant`) and that style's `style.md` before
-touching `index.html`. No `style.json` (made before the catalog): it is `cards` `default`.
+touching `index.html`. No `style.json` (made before the catalog): it is `cards` `default`. A project scaffolded
+before the sized panel (its `assets/brand.css` has no `--panel-*`/`--content-*`) keeps its literal 882×850 sizes:
+it still works on the vertical panel as it is; for a 16:9 video, re-scaffold it with `init --force` and move the
+animation over.
 
 ## Gotchas
 
@@ -102,12 +109,14 @@ touching `index.html`. No `style.json` (made before the catalog): it is `cards` 
   into the project (its license is not open source).
 - **The panel must not show as a box.** `render.py` paints the frame in the preset's `canvas.bg` and lays the
   panel on top, so the panel's background has to be that same color. `.venv/bin/python src/vtk/illustration.py check`
-  renders every style x variant through `render.py --panel` and fails when the edge shows (or the panel is
-  blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, with
+  renders every style x variant through `render.py --panel` and fails when the edge shows (or the content box
+  is blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, with
   `--preset presets/youtube-horizontal.json` too, and with `--preset videos/<name>/preset.json` when a video's preset
   changes `canvas.bg`, `layout.slide` or `layout.camera`.
 - **Nothing under the camera (16:9).** The camera picture-in-picture covers the reserved area in the final video, so
-  anything drawn there is lost. `check` fails when the rendered illustration has anything but the ground there; a
-  new layout stays inside `--content-*`. Look at the 16:9 snapshot with the camera's corner in mind.
+  anything drawn there is lost. `check` (the catalog) and `check --name` (the video's own illustration, step 5)
+  measure the rendered illustration there and refuse anything but the ground: a shape, text, or a flat fill of
+  another color (a style painting its own background under the camera). A new layout stays inside `--content-*`.
+  Look at the 16:9 snapshot with the camera's corner in mind.
 - **A lesson about one style** goes in that style's `style.md` → "Gotchas"; one that holds for every style goes
   here.

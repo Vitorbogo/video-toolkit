@@ -463,6 +463,130 @@ class Seam(unittest.TestCase):
         self.assertEqual(illustration.panel_spread(self.frame(0, (17, 25, 44)), self.BOX), 0.0)
 
 
+GROUND = (0x14, 0x1B, 0x2D)  # the base presets' canvas.bg
+
+
+class Rendered(unittest.TestCase):
+    """rendered_problems: what the rendered illustration (illustration.mp4, panel size) shows on its own."""
+    H = illustration.panel_of(preset.load(HORIZONTAL))
+
+    def frame(self, panel, fill=GROUND):
+        import numpy as np
+        f = np.zeros((panel.h, panel.w, 3), np.uint8); f[:] = fill
+        return f
+
+    def content(self, panel, f):
+        x, y, w, h = panel.content
+        f[y + 100:y + 200, x + 100:x + 600] = 255  # a title in the content box
+        return f
+
+    def problems(self, panel, *frames):
+        return illustration.rendered_problems([(0.5 * (i + 1), f) for i, f in enumerate(frames)], panel, "#141B2D")
+
+    def test_ground_only_16x9_is_blank(self):
+        """The 16:9 panel fills the canvas, so a style that fails to render at 1920x1080 leaves only the ground."""
+        p = self.problems(self.H, self.frame(self.H), self.frame(self.H))
+        self.assertEqual(len(p), 1, p)
+        self.assertIn("missing", p[0])
+
+    def test_ground_only_vertical_is_blank(self):
+        p = self.problems(PANEL, self.frame(PANEL))
+        self.assertIn("missing", " ".join(p))
+
+    def test_blank_only_when_blank_at_every_instant(self):
+        self.assertEqual(self.problems(self.H, self.frame(self.H), self.content(self.H, self.frame(self.H))), [])
+
+    def test_content_in_the_content_box_passes(self):
+        self.assertEqual(self.problems(self.H, self.content(self.H, self.frame(self.H))), [])
+
+    def test_encode_drift_on_the_ground_passes(self):
+        f = self.content(self.H, self.frame(self.H, (0x15, 0x1A, 0x2E)))
+        self.assertEqual(self.problems(self.H, f), [])
+
+    def test_drawn_in_the_reserved_area_fails(self):
+        f = self.content(self.H, self.frame(self.H))
+        x, y, w, h = self.H.reserve
+        f[y + 100:y + 140, x + 50:x + 300] = 255
+        p = self.problems(self.H, self.content(self.H, self.frame(self.H)), f)
+        self.assertEqual(len(p), 1, p)
+        self.assertIn("reserved area", p[0])
+        self.assertIn("1s", p[0])
+        self.assertNotIn("0.5s", p[0])
+
+    def test_flat_fill_other_than_the_ground_in_the_reserved_area_fails(self):
+        """Flat is not enough: a background other than the ground under the camera (a style painting its own) is
+        refused too."""
+        f = self.content(self.H, self.frame(self.H, (0xFF, 0xFF, 0xFF)))
+        f[:200, :200] = 0
+        p = self.problems(self.H, f)
+        self.assertIn("reserved area", " ".join(p))
+
+    def test_ring_at_the_reserved_edge_ignored(self):
+        f = self.content(self.H, self.frame(self.H))
+        x, y, w, h = self.H.reserve
+        f[y:y + 2, x:x + w] = 255  # the scaler's blur at the edge
+        self.assertEqual(self.problems(self.H, f), [])
+
+
+def encode(path, w, h, dur, boxes=()):
+    """A ground-color clip at w x h with drawbox filters: boxes = (x, y, w, h, color, enable)."""
+    vf = ",".join(f"drawbox=x={x}:y={y}:w={bw}:h={bh}:color={c}:t=fill:enable='{e}'" for x, y, bw, bh, c, e in boxes)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x141B2D:s={w}x{h}:r=30:d={dur}",
+                    *(["-vf", vf] if vf else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", path], check=True)
+
+
+class CheckVideo(unittest.TestCase):
+    """check --name: the video's own illustration.mp4, measured against its preset."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = os.path.join(self.tmp.name, "v")
+        os.makedirs(self.dir)
+        with open(os.path.join(self.dir, "preset.json"), "w") as f:
+            json.dump({"base": "presets/youtube-horizontal.json"}, f)
+        self.mp4 = os.path.join(self.dir, "illustration.mp4")
+
+    def run_main(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            illustration.main(["check", *args])
+        return out.getvalue()
+
+    def refused(self, *args):
+        with self.assertRaises(SystemExit) as c:
+            self.run_main(*args)
+        return str(c.exception)
+
+    def test_under_the_camera_between_the_catalog_instants_is_refused(self):
+        """1.4-1.6 s: between instants a 4-sample check would take (0.6, 1.2, 1.8, 2.4 s of 3 s)."""
+        encode(self.mp4, 1920, 1080, 3, [(100, 100, 600, 100, "white", "1"),
+                                         (1500, 850, 200, 60, "white", "between(t,1.4,1.6)")])
+        msg = self.refused("--name", self.dir)
+        self.assertIn("reserved area", msg)
+        self.assertIn("1.5s", msg)
+        self.assertIn("illustration.mp4", msg)
+
+    def test_clear_illustration_passes(self):
+        encode(self.mp4, 1920, 1080, 2, [(100, 100, 600, 100, "white", "1")])
+        self.assertIn("ok", self.run_main("--name", self.dir))
+
+    def test_ground_only_is_refused(self):
+        encode(self.mp4, 1920, 1080, 2)
+        self.assertIn("missing", self.refused("--name", self.dir))
+
+    def test_wrong_size_is_refused(self):
+        encode(self.mp4, 882, 850, 1, [(100, 100, 600, 100, "white", "1")])
+        self.assertIn("882x850", self.refused("--name", self.dir))
+
+    def test_not_rendered_yet(self):
+        self.assertIn("render", self.refused("--name", self.dir))
+
+    def test_name_is_alone(self):
+        self.assertIn("--name", self.refused("--name", self.dir, "--style", "cards"))
+        self.assertIn("--name", self.refused("--name", self.dir, "--preset", HORIZONTAL))
+
+
 class CheckArgs(unittest.TestCase):
     def run_main(self, *args):
         with self.assertRaises(SystemExit) as c:
