@@ -426,8 +426,8 @@ def face_center(im, face_x=None, face_y=None):
 @functools.lru_cache(None)
 def cascade():
     """(OpenCV's frontal-face Haar cascade, None), or (None, why there is none and the fix). requirements.txt pins
-    the OpenCV wheel mediapipe needs: opencv-contrib-python 5.0.0.93, which mediapipe 1.2.2 pulls in unpinned, ships
-    no cascade file (cv2/data holds none). A cascade that loads empty is no detector either."""
+    opencv-contrib-python 5.1.0.95, the OpenCV wheel mediapipe needs; unpinned, mediapipe 1.2.2 pulled in 5.0.0.93,
+    which ships no cascade file (cv2/data holds none). A cascade that loads empty is no detector either."""
     try:
         import cv2
         v = getattr(cv2, "__version__", "?")
