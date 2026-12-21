@@ -18,7 +18,9 @@
       "thumbnail": { "w": 1280, "h": 720, "max_bytes": 2097152 },
       "_note_thumbnail": "Custom thumbnail (the 16:9 cover). 2 MB is the limit on every upload path (desktop takes more, the app does not): thumb.py and publish.py refuse a cover over it or of another size. support.google.com/youtube/answer/72431, checked 2026-12-21.",
       "test_compare_max": 3,
-      "_note_test_compare_max": "Test & Compare: up to 3 thumbnails, long videos only (not Shorts, not made for kids). support.google.com/youtube/answer/13861714, checked 2026-12-21."
+      "_note_test_compare_max": "Test & Compare: up to 3 thumbnails, long videos only (not Shorts, not made for kids). support.google.com/youtube/answer/13861714, checked 2026-12-21.",
+      "chapters": { "min_count": 3, "min_seconds": 10 },
+      "_note_chapters": "Chapters from description timestamps: the first at 00:00, at least min_count in ascending order, each at least min_seconds long; with one rule broken YouTube shows none. src/vtk/chapters.py refuses the whole list (cuts.py, publish.py). support.google.com/youtube/answer/9884579, checked 2026-12-21."
     },
     "tiktok": {
       "caption_max": 4000,

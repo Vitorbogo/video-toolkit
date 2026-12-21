@@ -73,6 +73,20 @@ class Validate(unittest.TestCase):
         self.assertTrue(any("48h.viewed_pct" in e and "long" in e for e in errors), errors)
         self.assertEqual(stats.validate({"used": {}, "snapshots": {"48h": snap(viewed_pct=None)}}, kind="long"), [])
 
+    def test_a_long_videos_metrics(self):
+        # impressions, click-through rate and average view duration (#113): a long video's, refused on a short
+        L = {"date": "2026-12-08", "views": 900, "impressions": 15000, "ctr_pct": 4.8, "avg_view_s": 204.0,
+             "avg_viewed_pct": 41, "drops_s": [30]}
+        self.assertEqual(stats.validate({"used": {}, "snapshots": {"7d": L}}, kind="long"), [])
+        errors = stats.validate({"used": {}, "snapshots": {"7d": L}}, kind="short")
+        for k in ("impressions", "ctr_pct", "avg_view_s"):
+            self.assertTrue(any(f"7d.{k}: a short has no" in e for e in errors), (k, errors))
+        for bad, snippet in ((dict(impressions=-1), "impressions"), (dict(impressions=2.5), "impressions"),
+                             (dict(ctr_pct=101), "ctr_pct"), (dict(avg_view_s=-3), "avg_view_s"),
+                             (dict(avg_view_s="3:24"), "avg_view_s")):
+            errors = stats.validate({"used": {}, "snapshots": {"7d": {**L, **bad}}}, kind="long")
+            self.assertTrue(any(snippet in e for e in errors), (bad, errors))
+
     def test_title_pattern_is_one_of_the_known(self):
         self.assertError({"used": {"title_pattern": "clickbait"}, "snapshots": {}}, "title_pattern")
 
@@ -123,6 +137,25 @@ class Compare(unittest.TestCase):
         self.assertNotIn("55", row)  # its viewed_pct, were one stored, is not shown
         for x in ("none", "B", "warning", "58", "300", "1"):
             self.assertIn(x, row)
+
+    def test_a_long_videos_table_has_its_own_metrics(self):
+        logs = {"video-l": {"used": USED_B, "snapshots": {"48h": {"date": "2026-12-08", "views": 900,
+                "impressions": 15000, "ctr_pct": 4.8, "avg_view_s": 204, "avg_viewed_pct": 41, "drops_s": [30]}}}}
+        out = stats.compare(logs, "48h", {"video-l": "long"})
+        head = next(l for l in out.splitlines() if l.startswith("video "))
+        self.assertRegex(head, r"views\s+impressions\s+CTR %\s+avg view\s+avg viewed %\s+drops at s")
+        row = next(l for l in out.splitlines() if l.startswith("video-l"))
+        for x in ("900", "15000", "4.8", "3:24", "41", "30"):  # the average view duration as Studio shows it
+            self.assertIn(x, row)
+        self.assertNotIn("204", row)
+        self.assertEqual([stats._clock(t) for t in (204.4, 59.6, 3725.0, None)], ["3:24", "1:00", "1:02:05", "?"])
+
+    def test_the_short_table_is_unchanged(self):
+        head = next(l for l in stats.compare(self.LOGS, "48h").splitlines() if l.startswith("video "))
+        self.assertEqual(head.split("  ")[-1].strip(), "read on")
+        self.assertNotIn("impressions", stats.compare(self.LOGS, "48h"))
+        self.assertEqual([h for h, _ in stats.COLUMNS], ["video", "hook", "cover", "title", "length s", "views",
+                                                         "viewed %", "avg viewed %", "drops at s", "read on"])
 
     def test_no_video_has_the_snapshot(self):
         out = stats.compare({"video-c": None}, "48h")
@@ -221,6 +254,26 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0)
         short, long = out.split("long videos")
         self.assertIn("video-a", short); self.assertIn("video-l", long)
+
+    def test_a_long_video_takes_its_own_metrics_and_a_short_refuses_them(self):
+        self.write("video-l", "preset.json", {"base": "presets/youtube-horizontal.json"})
+        rc, out = self.run_main("set", "--name", "video-l", "--age", "7d", "--date", "2026-12-13", "--views", "900",
+                                "--impressions", "15000", "--ctr", "4.8", "--avg-duration", "3:24", "--avg-viewed", "41",
+                                "--drops", "30,95")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.read("video-l")["snapshots"]["7d"], {
+            "date": "2026-12-13", "views": 900, "impressions": 15000, "ctr_pct": 4.8, "avg_view_s": 204.0,
+            "avg_viewed_pct": 41, "drops_s": [30, 95]})
+        rc, out = self.run_main("set", "--name", "video-a", "--age", "7d", "--date", "2026-12-13", "--ctr", "4.8")
+        self.assertEqual(rc, 1)
+        self.assertIn("7d.ctr_pct: a short has no", out)
+        self.assertFalse(os.path.exists(os.path.join(self.videos, "video-a", "stats.json")))
+
+    def test_average_view_duration_as_studio_shows_it(self):
+        for text, want in (("3:24", 204.0), ("1:02:05", 3725.0), ("95.5", 95.5)):
+            self.assertEqual(stats._seconds(text), want)
+        for bad in ("3:75", "1:2:3:4", "x", "-5"):
+            with self.assertRaises(Exception, msg=bad): stats._seconds(bad)
 
     def test_an_unreadable_preset_compares_under_kind_unknown(self):
         self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "1200")

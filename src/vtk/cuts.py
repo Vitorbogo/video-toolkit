@@ -709,7 +709,8 @@ def main():
         sys.exit(f"cuts: {e}")
     try: hook.check(edit.get("hook"), timeline.Timeline(plan, fps).frames[0] / fps)
     except hook.HookError as e: sys.exit(f"ERROR: {e} (plan.json not written)")
-    why_chs = chs and chapters.refusal(chs, timeline.Timeline(plan, fps))
+    try: why_chs = chs and chapters.refusal(chs, timeline.Timeline(plan, fps))
+    except chapters.ChapterError as e: sys.exit(f"ERROR: {e} (plan.json not written)")
     if why_chs:  # craft rule: the whole list goes, as YouTube does; the review falls back to one group
         warnings.append(f"chapters refused: {why_chs}. Fix \"chapters\" in edit.json and run again with --force")
         chs = []
