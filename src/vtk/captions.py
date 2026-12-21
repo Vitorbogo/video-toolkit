@@ -1,5 +1,15 @@
-"""Captions drawn with Pillow (the Mac's ffmpeg has no libass): the whole sentence, with the spoken word highlighted.
-How a caption looks, at render time; what it says and where a sentence breaks is caption_text.py, at cut time.
+"""Captions drawn with Pillow (the Mac's ffmpeg has no libass). How a caption looks, at render time; what it says and
+where a sentence breaks is caption_text.py, at cut time. The preset's subtitles "style":
+  - "karaoke" (the default, the vertical presets): the whole sentence on up to LINES lines of max_chars_per_line,
+    the spoken word in "highlight";
+  - "line" (the horizontal presets): one discreet line at the bottom, wrapped by pixel width (the font at "size")
+    inside the caption area "x"/"w" (canvas px; absent: the whole width), each line of a caption shown in turn while
+    its words are spoken, no word highlight unless "highlight_word": true. With views (src/vtk/shots.py) the area
+    follows each clip's view: for_view().
+Whether captions are burned in at all: burned(), edit.json "burn_captions" over the default by the preset's kind.
+Craft rule: a short's are burned (the feed plays it muted) and a long video's are not (YouTube viewers turn uploaded
+subtitles on or off; its captions go to an .srt, src/vtk/srt.py). Craft rule: the line is centered on the picture the
+viewer sees and never under the camera box, so its area follows the clip's view (for_view).
 
 Each plan.json piece has "ev": [[x0, x1, text], ...] (times relative to the piece start) and, when it came from
 cuts.py, "wt": [[start of each word], ...], parallel to "ev". If the text was edited in review and the number of
@@ -14,11 +24,53 @@ fit (text edited in review) is split again.
 """
 import os
 
-from vtk import lang
+from vtk import lang, preset
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_FONT = "assets/fonts/Poppins-ExtraBold.ttf"
-LINES = 2  # lines the caption strip holds (overlay's height)
+LINES = 2  # lines the karaoke caption strip holds (overlay's height)
+STYLES = ("karaoke", "line")
+
+
+def style(sub):
+    """The subtitles' style: "karaoke" when the preset names none."""
+    return sub.get("style", "karaoke")
+
+
+def lines(sub):
+    """Lines the caption strip holds: LINES for karaoke, 1 for line."""
+    return 1 if style(sub) == "line" else LINES
+
+
+def burned(P, edit):
+    """Are the captions burned into the picture? edit.json "burn_captions" (true or false) when set; else a short's
+    are (watched muted in the feed) and a long video's are not: it gets an .srt (src/vtk/srt.py). Raises ValueError
+    on a value other than true or false."""
+    v = edit.get("burn_captions")
+    if v is None:
+        return preset.kind(P) == "short"
+    if not isinstance(v, bool):
+        raise ValueError(f"\"burn_captions\" in edit.json must be true or false, not {v!r}")
+    return v
+
+
+def for_view(P, view):
+    """P's subtitles for a clip shown in `view` (src/vtk/shots.py; None: a preset without views), with the line
+    style's caption area moved to fit that view (craft rule, module docstring); the same dict when nothing moves
+    (karaoke, or no view). In "camera" and "screen" (no camera box) it spans the canvas, the area's x kept at both
+    edges; in "pip" it ends x before the box (preset.camera_box) when the box sits beside the caption strip, on the
+    box's wider side."""
+    sub = P["subtitles"]
+    if view is None or style(sub) != "line": return sub
+    W = P["canvas"]["w"]; m = sub.get("x", 0); x0, x1 = m, m + sub.get("w", W - m)
+    if view != "pip":
+        x0, x1 = m, W - m
+    else:
+        bx, by, bw, bh = preset.camera_box(P)
+        bottom = P["canvas"]["h"] - sub["margin_v"]
+        if by < bottom and bottom - strip_height(sub) < by + bh and bx < x1 and x0 < bx + bw:
+            x0, x1 = max(((x0, min(x1, bx - m)), (max(x0, bx + bw + m), x1)), key=lambda a: a[1] - a[0])
+    return sub if (x0, x1 - x0) == (sub.get("x", 0), sub.get("w", W - m)) else dict(sub, x=x0, w=x1 - x0)
 
 
 def split(n, cost):
@@ -38,15 +90,16 @@ def split(n, cost):
     return out
 
 
-def wrap(text, line_chars, lang_preset=None):
+def wrap(text, line_chars, lang_preset=None, width=len):
     """The caption's lines, as overlay() draws them, chosen in this order: as few as fit line_chars (a longer word
     takes a line of its own); fewest breaks lang.break_cost forbids (after "a", "alguma", "quando"..., before
     "de"); the most natural breaks (after punctuation, before "e"); then balanced. lang_preset=None (language
-    unknown): only punctuation and balance count."""
+    unknown): only punctuation and balance count. width: a line's width, in line_chars' unit (len: characters; the
+    line style passes the font's pixel width)."""
     ws = text.split()
 
     def cost(i, j):
-        n = len(" ".join(ws[i:j]))
+        n = width(" ".join(ws[i:j]))
         if n > line_chars and j - i > 1: return None
         b = lang.break_cost(ws[j - 1], ws[j], lang_preset) if j < len(ws) else 0.0
         return 1, int(b >= lang.NEVER), b, n * n
@@ -92,13 +145,22 @@ def blocks(ws, max_chars, line_chars=None):
     return out
 
 
-def states(seg, max_chars, line_chars=None):
-    """Plan piece -> [(start, end, block_words, active_index)], in order, without overlap."""
+def by_line(ws, wrapped):
+    """An event's words [(start, end, word)] -> one block per line of wrapped (its text's lines, in order)."""
+    out, i = [], 0
+    for ln in wrapped:
+        n = len(ln.split()); out.append(ws[i:i + n]); i += n
+    return [b for b in out if b]
+
+
+def states(seg, max_chars, line_chars=None, split=None):
+    """Plan piece -> [(start, end, block_words, active_index)], in order, without overlap. split: words -> blocks in
+    place of blocks() (the line style's one line at a time)."""
     wts = seg.get("wt") or []
     out = []
     for k, ev in enumerate(seg["ev"]):
         ws = words(ev, wts[k] if k < len(wts) else None)
-        for b in blocks(ws, max_chars, line_chars):
+        for b in (split(ws) if split else blocks(ws, max_chars, line_chars)):
             for i, (a, z, _) in enumerate(b):
                 out.append((a, z, [w[2] for w in b], i))
     clean, t = [], 0.0
@@ -125,11 +187,11 @@ def _rgb(h):
 
 
 def strip_height(sub, k=1.0):
-    """Height of the caption strip (LINES lines of the preset's subtitles at scale k): its bottom sits margin_v above
-    the bottom of the frame. The one place both the render (overlay) and the covers (thumb.strip) measure it."""
+    """Height of the caption strip (lines(sub) lines of the preset's subtitles at scale k): its bottom sits margin_v
+    above the bottom of the frame. The one place both the render (overlay) and the covers (thumb.strip) measure it."""
     size = max(8, int(round(sub["size"] * k)))
     lh = int(size * 1.22); stroke = max(2, int(round(sub["outline"] * k)))
-    return (lh * LINES + stroke * 4 + 8) // 2 * 2
+    return (lh * lines(sub) + stroke * 4 + 8) // 2 * 2
 
 
 def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
@@ -142,16 +204,25 @@ def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
     height = strip_height(sub, k)
     color, hl, edge = _rgb(sub.get("color", "#FFFFFF")), _rgb(sub.get("highlight", "#F5A623")), _rgb(sub.get("outline_color", "#141B28"))
     sp = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(" ", font=f)
+    line = style(sub) == "line"
+    if line:  # one line at a time, by pixel width inside the caption area; the spoken word only if asked
+        ax = sub.get("x", 0) * k; aw = sub.get("w", width / k - sub.get("x", 0)) * k
+        px = lambda t: ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(t, font=f)
+        fit = lambda ws: wrap(" ".join(w[2] for w in ws), aw - 2 * stroke, lang_preset, px)
+        split = lambda ws: by_line(ws, fit(ws))
+        if not sub.get("highlight_word", False): hl = color
+    else:
+        ax, aw, split = 0, width, None
 
     def draw(block, active, name):
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-        lines, i = [], 0
-        for ln in wrap(" ".join(block), sub["max_chars_per_line"], lang_preset) or [""]:
-            n = len(ln.split()); lines.append(list(range(i, i + n))); i += n
-        top = height - stroke * 2 - lh * len(lines)
-        for li, idx in enumerate(lines):
+        rows, i = [], 0
+        for ln in ([" ".join(block)] if line else wrap(" ".join(block), sub["max_chars_per_line"], lang_preset)) or [""]:
+            n = len(ln.split()); rows.append(list(range(i, i + n))); i += n
+        top = height - stroke * 2 - lh * len(rows)
+        for li, idx in enumerate(rows):
             lw = sum(d.textlength(block[j], font=f) for j in idx) + sp * (len(idx) - 1)
-            x, y = (width - lw) / 2, top + li * lh
+            x, y = ax + (aw - lw) / 2, top + li * lh
             for j in idx:
                 d.text((x, y), block[j], font=f, fill=hl if j == active else color, stroke_width=stroke, stroke_fill=edge)
                 x += d.textlength(block[j], font=f) + sp
@@ -159,8 +230,15 @@ def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
 
     empty = f"{prefix}-empty.png"
     Image.new("RGBA", (width, height), (0, 0, 0, 0)).save(os.path.join(folder, empty))
+    st = states(seg, sub["max_chars_per_event"], sub["max_chars_per_line"], split)
+    if hl == color:  # nothing highlighted: one image per block on screen, not one per word
+        runs = []
+        for a, z, b, i in st:
+            if runs and runs[-1][2] == b and a <= runs[-1][1] + 0.001: runs[-1] = (runs[-1][0], z, b, runs[-1][3])
+            else: runs.append((a, z, b, i))
+        st = runs
     entries, t = [], 0.0
-    for n, (a, z, block, active) in enumerate(states(seg, sub["max_chars_per_event"], sub["max_chars_per_line"])):
+    for n, (a, z, block, active) in enumerate(st):
         if a > t + 0.001: entries.append((empty, a - t))
         name = f"{prefix}-{n:03d}.png"; draw(block, active, name)
         entries.append((name, z - a)); t = z

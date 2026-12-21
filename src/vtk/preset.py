@@ -24,6 +24,9 @@ layout.camera is the camera's box on the canvas: x, y, w, h. x and w are optiona
 absent (the vertical presets: the camera spans the canvas width); camera_box(P) reads it. render.py scales the camera
 crop into that box, and facestrip.py reads the face there. load() refuses a box that is not inside the canvas (whole
 numbers, w and h > 0): render.py would cut it at the edge and the face strip would read pixels that are not there.
+
+subtitles.style is "karaoke" (default) or "line" (src/vtk/captions.py), and the line style's caption area
+subtitles.x/w (optional) lies inside the canvas width: load() refuses another style or an area off the canvas.
 """
 import json, os
 
@@ -73,6 +76,7 @@ def check(P, path):
     long, or a layout.camera box that is not whole pixels inside the canvas."""
     if kind(P) not in KINDS:
         raise SystemExit("preset %s: \"kind\": %r, expected %s" % (path, kind(P), " or ".join(map(repr, KINDS))))
+    check_subtitles(P, path)
     if "camera" not in (P.get("layout") or {}) or "canvas" not in P:
         return P
     missing = [k for k in ("y", "h") if k not in P["layout"]["camera"]]
@@ -87,6 +91,22 @@ def check(P, path):
                          "(x + w <= %s, y + h <= %s; x and w default to 0 and the canvas width)"
                          % (path, x, y, w, h, W, H, W, H))
     return P
+
+
+def check_subtitles(P, path):
+    """SystemExit when subtitles.style is unknown or its caption area (x, w) is not whole pixels inside the canvas."""
+    from vtk import captions
+    sub = P.get("subtitles") or {}
+    if captions.style(sub) not in captions.STYLES:
+        raise SystemExit("preset %s: subtitles.style %r, expected %s"
+                         % (path, captions.style(sub), " or ".join(map(repr, captions.STYLES))))
+    if "canvas" not in P or not ({"x", "w"} & set(sub)):
+        return
+    W = P["canvas"]["w"]; x, w = sub.get("x", 0), sub.get("w", W - sub.get("x", 0))
+    whole = all(isinstance(v, int) and not isinstance(v, bool) for v in (x, w))
+    if not (whole and x >= 0 and w > 0 and x + w <= W):
+        raise SystemExit("preset %s: subtitles x %r w %r must be whole pixels inside the canvas width %s (x + w <= %s)"
+                         % (path, x, w, W, W))
 
 
 def load(path, _seen=None):

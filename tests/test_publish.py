@@ -7,7 +7,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import publish, video
+from vtk import publish, srt, video
 
 with open(os.path.join(ROOT, "presets", "publish.json"), encoding="utf-8") as f:
     P = json.load(f)
@@ -469,6 +469,7 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("does not treat it as a Short", out)
         self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        self.write("captions.pt.srt", self.SRT)  # a long video's subtitles (test_a_long_video_needs_the_spoken_languages_srt)
         rc, out = self.run_main()
         self.assertEqual(rc, 0)
         self.assertNotIn("Short", out)
@@ -537,6 +538,58 @@ class Main(unittest.TestCase):
         txt = self.read().decode("utf-8")
         self.assertIn("language en", txt)
         self.assertIn("The 4 parts of a good prompt", txt)
+
+    SRT = "1\n00:00:00,100 --> 00:00:01,950\nOi, tudo bem?\n\n"
+
+    def long(self):
+        self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        self.write("edit.json", {"lang": "pt"})
+
+    def test_the_srt_is_listed_to_upload(self):
+        self.write("captions.pt.srt", self.SRT)
+        self.assertEqual(self.run_main()[0], 0)
+        txt = self.read().decode("utf-8")
+        self.assertIn("## Subtitles", txt)
+        self.assertIn("- `captions.pt.srt`: upload it as the video's subtitles", txt)
+
+    def test_no_srt_no_section_for_a_short(self):
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("## Subtitles", self.read().decode("utf-8"))
+
+    def test_a_long_video_needs_the_spoken_languages_srt(self):
+        self.long()
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: a long video's subtitles are missing: captions.pt.srt", out)
+        self.write("captions.en.srt", self.SRT)  # another language's is not it
+        self.assertEqual(self.run_main()[0], 1)
+        self.write("captions.pt.srt", self.SRT)
+        self.assertEqual(self.run_main()[0], 0)
+
+    def test_no_srt_needed_below_the_captions_level(self):
+        self.long()
+        self.write("edit.json", {"lang": "pt", "level": 1})
+        self.assertEqual(self.run_main()[0], 0)
+
+    def test_an_srt_older_than_the_plan_is_refused(self):
+        self.write("captions.pt.srt", self.SRT)
+        self.write("plan.json", [])
+        os.utime(os.path.join(self.vdir, "captions.pt.srt"), (1, 1))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: captions.pt.srt is older than plan.json", out)
+
+    def test_below_the_captions_level_a_leftover_srt_is_not_checked_or_listed(self):
+        self.write("edit.json", {"level": 1})
+        self.write("captions.pt.srt", self.SRT)
+        self.write("plan.json", [])
+        os.utime(os.path.join(self.vdir, "captions.pt.srt"), (1, 1))
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("## Subtitles", self.read().decode("utf-8"))
+
+    def test_the_file_name_pattern_is_srt_py_s(self):
+        self.assertEqual(publish.RX_SRT.match(srt.FILE.format(lang="pt")).group(1), "pt")
+        self.assertIsNone(publish.RX_SRT.match("captions.pt.srt.stale"))
 
     def run_name_only(self, name):
         buf = io.StringIO()
@@ -641,6 +694,7 @@ class Main(unittest.TestCase):
         from PIL import Image
         for f in covers_of(LONG_USED): Image.new("RGB", (1280, 720)).save(os.path.join(self.vdir, "covers", f))
         self.write("meta.json", meta(cover={"variant": "v1", "reason": "r", "compare": ["v1", "v2", "v3"]}))
+        self.write("captions.pt.srt", self.SRT)  # a long video's subtitles
         rc, out = self.run_main()
         self.assertEqual(rc, 0, out)
         self.assertIn("Test & Compare (3 thumbnails)", self.read().decode("utf-8"))
@@ -854,6 +908,18 @@ class LongMain(unittest.TestCase):
         txt = self.read()
         self.assertIn("chapters refused", txt)
         self.assertNotIn("0:16 Setup", txt)
+
+    def test_at_level_2_the_srt_and_the_chapters_both_reach_publish_md(self):
+        self.write("edit.json", {"level": 2, "lang": "pt", "chapters": LONG_CHAPTERS})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: a long video's subtitles are missing: captions.pt.srt", out)
+        self.write("captions.pt.srt", Main.SRT)  # written after plan.json: fresh
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        txt = self.read()
+        self.assertIn("\n".join(STAMPS), txt)
+        self.assertIn("- `captions.pt.srt`: upload it as the video's subtitles", txt)
 
     def test_a_final_video_from_another_plan_is_an_error(self):
         fake_ffprobe(self.bin, "90.0")
