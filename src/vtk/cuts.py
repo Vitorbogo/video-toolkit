@@ -89,6 +89,10 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             "boxed" or "quote" (brand colors and title font), gone at "until" s of final time
                             (default 1.5). Left out: no overlay. Refused: an empty text, an unknown style or key, an
                             "until" past the first piece. Never on clean.mp4 (the covers)
+  "burn_captions": true     burn the captions into the picture (render.py, in the preset's subtitles "style"), or
+                            false for none. Left out: a short's are burned (watched muted in the feed), a long video's
+                            are not: its final render writes captions.<lang>.srt to upload (src/vtk/srt.py). Set it
+                            only when the author asks; anything but true or false is refused. cuts.py never reads it
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -150,6 +154,7 @@ PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
+EDIT_KEYS += ("burn_captions",)  # read by src/vtk/render.py (captions.burned), not here
 
 
 def inside(w, a, b):

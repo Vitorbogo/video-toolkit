@@ -41,10 +41,14 @@
     }
   },
   "subtitles": {
-    "_note": "placeholder sized for a 1080 px tall canvas (the captions of long videos are tuned in their own ticket): one short line at the bottom, left of the camera box.",
+    "_note": "Burned in only when edit.json has \"burn_captions\": true (a long video's captions go to captions.<lang>.srt, src/vtk/srt.py). style \"line\" (src/vtk/captions.py): one discreet line at the bottom, wrapped by pixel width inside x..x+w (canvas px: here left of the camera box, which ends at the bottom-right corner), no word highlight unless \"highlight_word\": true. max_chars_per_line/event: how cuts.py breaks the sentences into captions.",
+    "style": "line",
+    "font_file": "assets/fonts/Poppins-Bold.ttf",
     "size": 44,
     "outline": 4,
     "margin_v": 60,
+    "x": 64,
+    "w": 1264,
     "max_chars_per_line": 34,
     "max_chars_per_event": 68
   },
