@@ -43,11 +43,13 @@ class Formats(unittest.TestCase):
                 thumb.validate({"time_s": 1, "title": "t", "formats": fs}, P, "long")
             self.assertIn("formats must be", str(c.exception.code))
 
-    def test_formats_must_keep_the_kinds_primary_cover(self):
-        for kind, fs, msg in (("long", ["vertical"], "youtube"), ("short", ["youtube"], "vertical")):
-            with self.subTest(kind=kind), self.assertRaises(SystemExit) as c:
+    def test_formats_must_keep_every_cover_publish_needs(self):
+        for kind, fs, msg in (("long", ["vertical"], "youtube"), ("short", ["youtube"], "vertical and youtube"),
+                              ("short", ["vertical"], "vertical and youtube")):  # publish.py needs a short's 16:9 too
+            with self.subTest(kind=kind, fs=fs), self.assertRaises(SystemExit) as c:
                 thumb.validate({"time_s": 1, "title": "t", "formats": fs}, P, kind)
-            self.assertIn("formats must include %s" % msg, str(c.exception.code))
+            self.assertIn("formats must include %s: publish.py needs" % msg, str(c.exception.code))
+        thumb.validate({"time_s": 1, "title": "t", "formats": ["youtube", "vertical"]}, P, "short")
 
     def test_a_long_spec_checks_only_the_formats_it_makes(self):
         # reaction has no kicker in either format; a kicker only in the 9:16 block matters only when the 9:16 is made

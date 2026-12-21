@@ -12,7 +12,9 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
   - "formats": ["youtube", "vertical"] (top level only): which covers to make. Default from the video's kind (its
     preset.json "kind", preset.kind): a short makes both; a long video only the 16:9, its primary cover (YouTube shows
     it in the feed, search and suggestions), and a 9:16 only when asked ("formats": ["youtube", "vertical"]).
-    "formats" must keep the kind's primary cover (long: "youtube"; short: "vertical"). --only must name one of them.
+    "formats" must keep every cover publish.py needs for the kind (publish.NEEDED; long: "youtube"; short: both, the
+    9:16 for TikTok and the Short, the 16:9 for YouTube's custom thumbnail), so a missing one is refused here, at cover
+    time, not later by publish.py. --only must name one of them.
   - highlight: word(s) of the title painted in the highlight colour. Compared without punctuation and case
     ("homem" finds "homem?"); several words = a sequence in the title. Not found: warning.
   - face_x (fraction 0-1 of the width) only affects the 16:9: centres the square face crop. The 9:16 uses the
@@ -92,7 +94,6 @@ OPTIONS = ("time_s", "face_x") + TEXTS
 COVER = ("layout", "expression")  # top level and variant only: a layout gives both formats
 FORMATS = ("vertical", "youtube")
 KIND_FORMATS = {"short": FORMATS, "long": ("youtube",)}  # what a spec without "formats" makes (docstring)
-PRIMARY = {"short": "vertical", "long": "youtube"}  # the cover a spec's "formats" must keep (docstring)
 PRESET_FMT = {"vertical": "vertical_9x16", "youtube": "youtube_16x9"}
 DEFAULT_PRESET = "presets/thumbnail.json"
 FILES = {"vertical": "cover%s_9x16_1080x1920.png", "youtube": "cover%s_16x9_1280x720.png"}  # in covers.json for publish.py
@@ -177,8 +178,9 @@ def validate(S, P=None, kind="short"):
     fs = S.get("formats")
     if "formats" in S and not (isinstance(fs, list) and fs and all(f in FORMATS for f in fs) and len(set(fs)) == len(fs)):
         errors.append("formats must be a list of %s, each at most once (got %r)" % (" and ".join(FORMATS), fs))
-    elif "formats" in S and PRIMARY[kind] not in fs:
-        errors.append("formats must include %s, a %s video's primary cover (got %r)" % (PRIMARY[kind], kind, fs))
+    elif "formats" in S and any(f not in fs for f in publish.NEEDED[kind]):
+        errors.append("formats must include %s: publish.py needs %s for a %s video (got %r)"
+                      % (" and ".join(publish.NEEDED[kind]), "both" if len(publish.NEEDED[kind]) > 1 else "it", kind, fs))
     _check_cover(S, "spec", P, errors)
     for f in FORMATS:
         if f in S: _check(S[f], f, OPTIONS, errors)
