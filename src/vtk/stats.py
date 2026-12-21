@@ -46,7 +46,7 @@ from vtk import publish
 from vtk import video as workspace
 
 AGES = ("48h", "7d")
-TITLE_PATTERNS = ("comparison", "warning", "release", "other")  # publish-video skill, "Title"
+TITLE_PATTERNS = ("comparison", "warning", "release", "search", "other")  # publish-video skill, "Title"
 USED = ("hook", "cover", "title", "title_pattern", "duration_s")
 KIND_METRICS = {"short": ("views", "viewed_pct", "avg_viewed_pct", "drops_s"),
                 "long": ("views", "impressions", "ctr_pct", "avg_view_s", "avg_viewed_pct", "drops_s")}

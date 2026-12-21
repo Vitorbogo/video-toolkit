@@ -96,7 +96,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 7. **Cover.** `face.py --name <name>` and look at `face_candidates.jpg`. Write `thumb.json` (following `profile/<author>/brand.md` "Covers", texts in the video's language, `"time_s": "auto"` and `"face_x": "auto"` in the variants) and run `thumb.py --name <name>`. A variant can try another arrangement with `"layout"`: `reaction` (big face, 2 short uppercase lines; run `face.py --name <name> --expression reaction` first, for `face_reaction.json`), `screen_banner` (the slide panel + a banner; not for camera-only videos) or `boxed` (title on boxes over the face); copy the author's default layout and `"expression"` from "Covers". **A long video** (`"kind": "long"` in its preset): `thumb.py` makes only the 16:9, its primary cover; add `"formats": ["youtube", "vertical"]` to `thumb.json` only when the author asks for a 9:16. Propose 3 variants (`v1`, `v2`, `v3`), each with another layout, expression or text, for YouTube's Test & Compare. 👀 **Review 3:** show the covers in `videos/<name>/covers/` and wait for the variant choice: update `cover` in `meta.json` (without "PROVISIONAL"). **Done when** the cover is chosen.
 
-8. **Publish.** Run `publish.py --name <name>` until it exits without `ERROR` (a level that skips the cover: no `"cover"` in `meta.json`, and `publish.py` checks no cover). If `profile/<author>/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`, when the level made them) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`. Then ask for the numbers at 48 h and 7 days (skill `publish-video`, "After publishing").
+8. **Publish.** `levels.py --name <name>` says whether `publish.md` is required or optional: when optional (the cuts of a video someone else publishes, say), ask the author whether they want it; if they decline, skip `meta.json` and `publish.py`, and the video is done once `final.mp4` is delivered (copied, if there is a folder). Otherwise run `publish.py --name <name>` until it exits without `ERROR` (a level that skips the cover: no `"cover"` in `meta.json`, and `publish.py` checks no cover; a long video's chapters go into its description: skill `publish-video`). If `profile/<author>/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`, when the level made them) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`. Then ask for the numbers at 48 h and 7 days (skill `publish-video`, "After publishing").
 
 ## Gotchas
 
@@ -141,7 +141,9 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 - **YouTube's chapter rules** (craft rule, `src/vtk/chapters.py`): the first chapter starts at 0:00, there are at
   least 3, and each lasts 10 s or more of final video; with one broken YouTube shows no chapters at all. `cuts.py`
   checks them on the plan and refuses the whole list (a warning in `edit-plan.md`, the review falls back to one group):
-  merge a short chapter into a neighbour, or move the first `"at"` to before the first word.
+  merge a short chapter into a neighbour, or move the first `"at"` to before the first word. `publish.py` checks them
+  again on the final video and writes no timestamps for a refused list (a warning in `publish.md`). The numbers live
+  in `presets/publish.json` (`limits.youtube.chapters`).
 - **A recording the app cut off** (Instagram stories stop at 60 s) ends mid-sentence: `cut` the unfinished words,
   and say so at Review 1.
 - **Trimming an "éé" Parakeet missed, right before a word:** Parakeet often starts that next word a few hundredths

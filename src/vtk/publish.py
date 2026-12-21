@@ -62,7 +62,7 @@ PRESET = "presets/publish.json"
 
 FIELDS = {
     "titles": "list of 1 to 3 titles (the first is the recommended one)",
-    "description": "YouTube description, without hashtags (hook in the first 100 characters)",
+    "description": "YouTube description, without hashtags or timestamps (hook in the first 100 characters)",
     "tiktok_caption": "TikTok caption, without hashtags",
     "hashtags": '{"tiktok": [...], "youtube": [...]}, each with "#"',
     "hashtags_reason": "1 sentence: why these hashtags (or why none)",

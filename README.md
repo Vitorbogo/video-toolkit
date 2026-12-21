@@ -174,8 +174,11 @@ python3 src/vtk/thumb.py --name <name> --sheet 5,20,40,62,95  # candidate sheet
 #    meta.json is written by Claude (skill publish-video) right after the plan.json review, with the cover
 #    PROVISIONAL; after thumb.py, pick the cover and update it. On ERROR nothing is generated (the old one becomes .stale)
 python3 src/vtk/publish.py --name <name>   # video videos/<name>/final.mp4, covers videos/<name>/covers
+#    a long video: edit.json "chapters" go into the YouTube description as "0:00 Title" lines (final time, from
+#    plan.json); a list YouTube's rules refuse gets no timestamps. Level 1: publish.md only if the author wants it
 # 7. after posting: the numbers the author pastes at 48 h and 7 d (Studio screenshot / Ask Studio) -> videos/<name>/stats.json
 python3 src/vtk/stats.py set --name <name> --age 48h --date 2026-12-08 --views 1200 --viewed 71.5 --avg-viewed 88 --drops 2.5,11
+#    a long video: --impressions N --ctr P --avg-duration 3:24 in place of --viewed (its own table in compare)
 python3 src/vtk/stats.py compare   # published videos side by side at the same age (48 h, then 7 d), missing ones listed
 ```
 
