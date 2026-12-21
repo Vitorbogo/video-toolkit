@@ -28,6 +28,9 @@ the video's subtitles. A long video (the video preset's "kind") without one in i
 so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
 there are none, and none is needed.
 
+A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
+YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
+
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, sys, unicodedata
@@ -36,7 +39,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import ff
 from vtk import lang as lng
 from vtk import levels
-from vtk import preset as preset_mod
+from vtk import preset
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -155,11 +158,12 @@ def duration(video):
         raise ValueError(f"could not read the duration of {video}: {e}")
 
 
-def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True):
+def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, kind="short"):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: file names in covers/ or None;
     spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None (not checked);
-    cover: False below the cover's level: "cover", thumb and covers are not checked."""
+    cover: False below the cover's level: "cover", thumb and covers are not checked;
+    kind: the video preset's (preset.kind); the Shorts length warning is a "short"'s only."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -257,7 +261,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True):
 
     if dur is not None:
         if dur <= 0: errors.append(f"video duration is {dur:.1f} s: empty or corrupted file")
-        elif dur > yt["short_max_duration_s"]:
+        elif kind == "short" and dur > yt["short_max_duration_s"]:
             warnings.append(f"video is {dur:.1f} s long: above {yt['short_max_duration_s']} s, YouTube does not treat it as a Short (it becomes a regular vertical video).")
 
     if not cover:
@@ -405,12 +409,16 @@ def main(argv=None):
             "no transcript.json and no \"lang\" in edit.json"
     except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
         errors.append(str(e))
-    subs, e2 = subtitles(v, spoken, preset_mod.kind(v.preset()) == "long" and levels.runs("captions", level))
+    kind = "short"
+    try: kind = preset.kind(v.preset())
+    except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
+        errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
+    subs, e2 = subtitles(v, spoken, kind == "long" and levels.runs("captions", level))
     errors += e2
     if M is not None and P is not None:
         M = nfc(M)
         e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken,
-                                cover=not skipped)
+                                cover=not skipped, kind=kind)
         errors += e2
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")

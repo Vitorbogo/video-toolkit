@@ -64,6 +64,15 @@ class Validate(unittest.TestCase):
         self.assertError({"used": {}, "snapshots": {"48h": snap(likes=3)}}, "likes")
         self.assertError({"used": {"mood": "x"}, "snapshots": {}}, "mood")
 
+    def test_a_long_video_has_no_swiped_metric(self):
+        # "Viewed (vs. swiped away)" is the Shorts feed's: a long video (preset kind "long") has none to read
+        S = {"used": {}, "snapshots": {"48h": SNAP}}
+        self.assertEqual(stats.validate(S, kind="short"), stats.validate(S))
+        self.assertEqual(stats.validate(S), [])
+        errors = stats.validate(S, kind="long")
+        self.assertTrue(any("48h.viewed_pct" in e and "long" in e for e in errors), errors)
+        self.assertEqual(stats.validate({"used": {}, "snapshots": {"48h": snap(viewed_pct=None)}}, kind="long"), [])
+
     def test_title_pattern_is_one_of_the_known(self):
         self.assertError({"used": {"title_pattern": "clickbait"}, "snapshots": {}}, "title_pattern")
 
@@ -101,6 +110,19 @@ class Compare(unittest.TestCase):
         logs = {"v": {"used": {"hook": "none"}, "snapshots": {"48h": snap(views=None, drops_s=None)}}}
         row = next(l for l in stats.compare(logs, "48h").splitlines() if l.startswith("v "))
         self.assertIn("?", row)
+
+    def test_long_videos_get_their_own_table_without_the_swiped_metric(self):
+        out = stats.compare(self.LOGS, "48h", {"video-b": "long"})
+        self.assertEqual(stats.compare(self.LOGS, "48h", {"video-a": "short"}), stats.compare(self.LOGS, "48h"))
+        short, long = out.split("long videos")
+        self.assertIn("video-a", short); self.assertNotIn("video-b", short)
+        self.assertIn("viewed %  avg", short)
+        self.assertIn("video-b", long); self.assertNotIn("video-a", long)
+        self.assertNotIn("viewed %  avg", long)
+        row = next(l for l in long.splitlines() if l.startswith("video-b"))
+        self.assertNotIn("55", row)  # its viewed_pct, were one stored, is not shown
+        for x in ("none", "B", "warning", "58", "300", "1"):
+            self.assertIn(x, row)
 
     def test_no_video_has_the_snapshot(self):
         out = stats.compare({"video-c": None}, "48h")
@@ -184,6 +206,33 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("viewed_pct", out)
         self.assertEqual(self.read("video-a"), before)
+
+    def test_a_long_video_refuses_the_swiped_metric_and_compares_apart(self):
+        self.write("video-l", "preset.json", {"base": "presets/youtube-horizontal.json"})
+        self.write("video-l", "publish.md", "# Publish")
+        rc, out = self.run_main("set", "--name", "video-l", "--age", "48h", "--date", "2026-12-08", "--viewed", "50")
+        self.assertEqual(rc, 1)
+        self.assertIn("long", out)
+        self.assertFalse(os.path.exists(os.path.join(self.videos, "video-l", "stats.json")))
+        rc, _ = self.run_main("set", "--name", "video-l", "--age", "48h", "--date", "2026-12-08", "--views", "900")
+        self.assertEqual(rc, 0)
+        self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "1200")
+        rc, out = self.run_main("compare", "--age", "48h")
+        self.assertEqual(rc, 0)
+        short, long = out.split("long videos")
+        self.assertIn("video-a", short); self.assertIn("video-l", long)
+
+    def test_an_unreadable_preset_compares_under_kind_unknown(self):
+        self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "1200")
+        self.write("video-x", "publish.md", "# Publish")
+        self.run_main("set", "--name", "video-x", "--age", "48h", "--date", "2026-12-08", "--views", "300")
+        self.write("video-x", "preset.json", {"base": "presets/no-such-base.json"})  # broken after the snapshot
+        rc, out = self.run_main("compare", "--age", "48h")
+        self.assertEqual(rc, 0)
+        self.assertIn("note: video-x: preset unreadable", out)
+        short, unknown = out.split("kind unknown (")
+        self.assertIn("video-a", short); self.assertNotIn("video-a", unknown)
+        self.assertIn("video-x", unknown); self.assertIn("viewed %", unknown)
 
     def test_compare_lists_both_ages_and_the_videos_missing_each(self):
         self.write("video-b", "publish.md", "# Publish")  # published, no numbers yet
