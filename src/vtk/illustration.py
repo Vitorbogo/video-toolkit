@@ -11,7 +11,8 @@ style x variant in the author's brand, one contact sheet each) renders them for 
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the panel is
 blank or something is drawn in the camera's reserved area; `icons` finds Lucide icons by name or tag and
-copies them into a video's illustration/assets/ (flat-icons style).
+copies them into a video's illustration/assets/ (flat-icons style). `init` below the "illustration" step's edit
+level (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it skipped.
 
 The panel is sized from the video's preset (panel_of): layout.slide, 882x850 on tiktok-vertical, the whole 1920x1080
 canvas on youtube-horizontal. A camera-only preset has no panel and is refused. Where the camera box overlaps the
@@ -29,7 +30,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/authors.py)"
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand as brand_mod, ff, lucide, preset, video as workspace  # noqa: E402
+from vtk import authors, brand as brand_mod, ff, levels, lucide, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -498,6 +499,9 @@ def main(argv=None):
         for p in previews(a.out, brand_mod.for_author(a.author), brand_mod.ground_from_preset(P), panel_of(P)):
             print(p)
         return
+    skipped = levels.skipped("illustration", levels.of_video(video_of(a.name).require()))
+    if skipped:
+        print(f"illustration: {skipped}"); return
     print(init(a.name, a.style, a.variant, a.duration, a.force))
 
 

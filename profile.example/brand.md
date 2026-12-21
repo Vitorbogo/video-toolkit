@@ -20,8 +20,9 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
      screen+camera videos whether the camera, the slide or both move. Whether to hold pauses on purpose (silence as
      content: a beat after a question or before a reveal, edit.json "pause"), and how often; left out = none. The
      pace, if not the default: a tighter or looser cut (edit.json "style" "tight" / "podcast", or "pauses"
-     {"max": s}); left out = the default style. The max length of a video in seconds (the skill writes it into
-     edit.json "max_duration"; cuts.py warns above it); left out = 60 s. -->
+     {"max": s}); left out = the default style. The max length of a short in seconds (the skill writes it into a
+     short's edit.json "max_duration"; cuts.py warns above it); left out = 60 s. A long video takes no max length
+     from here: only one the author asks for that video. -->
 
 ## Hook
 
@@ -39,3 +40,9 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 <!-- Default layout: (none = the default arrangement | reaction | screen_banner | boxed): the agent writes it as
      "layout" in thumb.json. Default expression: (neutral | reaction): "expression" in thumb.json (otherwise the
      layout's). -->
+
+## Level
+
+<!-- The edit level the author usually wants (1 to 4: `src/vtk/levels.py` lists them), if any: the
+     agent proposes it when it asks at the start of each video and writes the answer as "level" in edit.json. Left
+     out = the agent asks with no proposal. -->

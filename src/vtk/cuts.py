@@ -80,15 +80,22 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             L-cut is refused), the piece before keeps 1.5 s of its own picture, one transition per join
                             (a join asked for both a J-cut and an L-cut takes neither: keep one). Candidates in
                             edit-plan.md as for "jcut".
-  "max_duration": 45        the author's max length of a video, in seconds (a preference: the skill copies it from
-                            profile/<author>/brand.md, cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
-                            a craft rule, below). A final video longer than it is a warning in edit-plan.md naming
-                            the target and its source; what to cut is the author's call at review
+  "max_duration": 45        the author's max length of a video, in seconds (a preference: for a short the skill copies it
+                            from profile/<author>/brand.md, for a long video it is set only when the author asks;
+                            cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
+                            a craft rule, below) for a short, no target for a long video. A final video longer than it
+                            is a warning in edit-plan.md naming the target and its source; what to cut is the author's
+                            call at review
   "hook": {"text": "Nobody tells you this", "style": "boxed", "until": 1.5}  on-screen text over the opening, drawn by
                             render.py while the author speaks (src/vtk/hook.py): the author's own words, "style"
                             "boxed" or "quote" (brand colors and title font), gone at "until" s of final time
                             (default 1.5). Left out: no overlay. Refused: an empty text, an unknown style or key, an
                             "until" past the first piece. Never on clean.mp4 (the covers)
+  "level": 2                how much editing the video gets, 1 to 4, each adding to the one below. Which steps each
+                            level runs: the table in src/vtk/levels.py (`levels.py` prints the lines the skill shows).
+                            Left out: 4 (every step, as before levels). cuts.py only checks it (anything but 1-4 is
+                            refused, before the slow part): the plan is the same at every level, so raising it never
+                            re-runs the cuts; render.py and the later scripts skip what the level leaves out
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -96,12 +103,16 @@ sound still heard in a kept pause is listed under "Sound in kept pauses" in edit
 A hard cut's kept tail (the beat after the last word) ends before the mouth opens in it (craft rule,
 src/vtk/tails.py): getting ready for the next sentence, or forming a sound the cut removed. Listed under "Tails cut
 before the mouth opens" in edit-plan.md; without MediaPipe nothing is capped (warning).
-The opening is what the Shorts feed autoplays (craft rule): edit-plan.md's "Opening" line gives the final time of
-the first word (after "intro", cuts and J-cuts) and the first OPENING_WORDS s of captions; a first word after
-FIRST_WORD_MAX (0.5 s: silence, a breath, a long intro) is a warning, for the author to judge (an "intro" is theirs).
-A final video past DEFAULT_MAX_DURATION (60 s) is a warning (craft rule, "Length" in
-docs/research/2026-12-06-short-video-performance.md: a short past ~60 s loses viewers in the middle and its
-"% viewed" falls with the bigger denominator). Only a warning, since what to cut is the author's call; edit.json's "max_duration" replaces the target.
+edit-plan.md's "Opening" line gives the final time of the first word (after "intro", cuts and J-cuts) and the first
+OPENING_WORDS s of captions, for every video. Shorts-only craft rules (the preset's "kind" "short", preset.kind; a
+"long" video skips them):
+- the opening is what the Shorts feed autoplays: a first word after FIRST_WORD_MAX (0.5 s: silence, a breath, a long
+  intro) is a warning, for the author to judge (an "intro" is theirs). A long video's opening is still reported, not
+  checked: no feed autoplays it;
+- a final video past DEFAULT_MAX_DURATION (60 s) is a warning ("Length" in
+  docs/research/2026-12-06-short-video-performance.md: a short past ~60 s loses viewers in the middle and its
+  "% viewed" falls with the bigger denominator). Only a warning, since what to cut is the author's call; edit.json's
+  "max_duration" replaces the target, and is a long video's only one.
 Every manual decision goes in edit.json: --force rebuilds plan.json without losing anything (a repeated caption
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
@@ -125,6 +136,7 @@ from vtk import ff
 from vtk import hook
 from vtk import jcut
 from vtk import lang as lng
+from vtk import levels
 from vtk import pauses
 from vtk import preset
 from vtk import tails
@@ -139,16 +151,18 @@ MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
 MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
 MAX_ZOOM = 1.2
 # craft rules for edit-plan.md's "Opening" (issue #91): the Shorts feed autoplays the opening, so a first word after
-# FIRST_WORD_MAX s (silence, a breath, a long intro) is a warning; the line shows the captions of OPENING_WORDS s
+# FIRST_WORD_MAX s (silence, a breath, a long intro) is a warning, for a short only; the line shows the captions of
+# OPENING_WORDS s
 FIRST_WORD_MAX = 0.5
 OPENING_WORDS = 2.0
-DEFAULT_MAX_DURATION = 60  # craft rule (docstring): past ~60 s a short loses retention; edit.json "max_duration" wins
+DEFAULT_MAX_DURATION = 60  # craft rule (docstring), a short's: past ~60 s it loses retention; edit.json "max_duration" wins
 REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edit-plan.md (others as they are)
 # edit.json's top-level keys (CODING_STANDARDS rule 3): each one is named in this docstring and in the edit-video
 # skill, and nothing here or in the engine reads a key missing from this list (tests/test_edit_keys.py checks both)
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
+EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validates it; the scripts after the cuts use it
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 
 
@@ -433,11 +447,12 @@ def opening(plan, fps):
 
 
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
-           max_duration=None):
+           max_duration=None, kind="short"):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
-    max_duration = edit.json's "max_duration" (None: DEFAULT_MAX_DURATION)."""
+    max_duration = edit.json's "max_duration" (None: DEFAULT_MAX_DURATION for a short, no target for a long video).
+    kind = the preset's (preset.kind): the opening warning and the default target are a "short"'s only."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -450,12 +465,13 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
         o.append(f"Opening: first word at {op[0]:.1f} s, \"{op[1][:120]}\" (the first {OPENING_WORDS:g} s of "
                  "captions, final time).\n")
     av = list(warnings)  # the skill's: pace and how much was removed; the opening's wait
-    if op and op[0] > FIRST_WORD_MAX:
+    short = kind == "short"
+    if short and op and op[0] > FIRST_WORD_MAX:
         av.append(f"first word at {op[0]:.1f} s: above {FIRST_WORD_MAX:g} s the feed plays a silent opening and the "
                   "viewer swipes away (start the first piece later, or a shorter \"intro\")")
     target, source = ((max_duration, "\"max_duration\" in edit.json") if max_duration is not None
-                      else (DEFAULT_MAX_DURATION, "default; the author's goes in \"max_duration\""))
-    if dur > target:
+                      else (DEFAULT_MAX_DURATION if short else None, "default; the author's goes in \"max_duration\""))
+    if target is not None and dur > target:
         av.append(f"{dur:.0f} s long: above the {target:g} s target ({source}); propose ranges to cut, with the reason, "
                   "for the author to decide")
     if wpm > 190: av.append(f"pace of {wpm:.0f} words per minute: above 190 feels rushed")
@@ -539,6 +555,8 @@ def main():
         sys.exit(f"ERROR: \"max_duration\" in edit.json must be a number of seconds above 0, not {max_duration!r}")
     try: hook.check(edit.get("hook"), math.inf)  # its text, style and keys before the slow part; "until" below
     except hook.HookError as e: sys.exit(f"ERROR: {e}")
+    try: levels.of(edit)
+    except levels.LevelError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: total = ff.probe(a.video).duration
@@ -565,7 +583,7 @@ def main():
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
     md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
-                max_duration=max_duration)
+                max_duration=max_duration, kind=preset.kind(P))
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

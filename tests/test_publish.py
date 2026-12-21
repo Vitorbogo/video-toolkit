@@ -2,7 +2,7 @@
 
     python3 -m unittest discover tests
 """
-import contextlib, copy, io, json, os, re, sys, tempfile, unicodedata, unittest
+import contextlib, copy, io, json, os, re, shutil, sys, tempfile, unicodedata, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,8 +32,8 @@ def meta(**over):
     return M
 
 
-def check(M, dur=45.0, thumb=THUMB, covers=COVERS):
-    return publish.validate(publish.nfc(M), P, dur, thumb, covers)
+def check(M, dur=45.0, thumb=THUMB, covers=COVERS, **kw):
+    return publish.validate(publish.nfc(M), P, dur, thumb, covers, **kw)
 
 
 
@@ -274,6 +274,13 @@ class CoverAndDuration(unittest.TestCase):
         errors, warnings = check(META, dur=230.0)
         self.assertEqual(errors, [])
         self.assertTrue(any("230.0 s" in a for a in warnings), warnings)
+        self.assertEqual(check(META, dur=230.0, kind="short"), (errors, warnings))
+
+    def test_a_long_video_has_no_short_duration_warning(self):
+        # kind "long" (a horizontal video): the 180 s limit is the Shorts one, it never applied
+        errors, warnings = check(META, dur=600.0, kind="long")
+        self.assertEqual(errors, [])
+        self.assertFalse(any("Short" in a for a in warnings), warnings)
 
 
 def fake_ffprobe(bindir, duration):
@@ -355,6 +362,26 @@ class Main(unittest.TestCase):
         self.assertIn("~14 s", txt)
         self.assertIn(f"the first {YT['hashtags_above_title']} hashtags", txt)
 
+    def test_the_short_warning_follows_the_video_preset_kind(self):
+        # no preset.json: the vertical base, a short, warned past 180 s; a horizontal preset (kind long) is not
+        fake_ffprobe(self.bin, "600.0")
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn("does not treat it as a Short", out)
+        self.write("preset.json", {"base": "presets/youtube-horizontal.json"})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("Short", out)
+        self.assertIn("(0 warning(s))", out)
+
+    def test_an_unreadable_preset_is_an_error_not_a_traceback(self):
+        for bad in ({"base": "presets/no-such-base.json"}, {"kind": "medium"}):
+            self.write("preset.json", bad)
+            rc, out = self.run_main()
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR: video preset unreadable", out)
+            self.assertFalse(os.path.exists(self.out))
+
     def test_hashtags_shown_as_the_platform_reads_them(self):
         self.write("meta.json", meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ação"], "youtube": ["#ClaudeCode"]}))
         self.assertEqual(self.run_main()[0], 0)
@@ -432,6 +459,38 @@ class Main(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             publish.main(["--name", "../x"])
         self.assertIn("--name must be a plain folder name", err.getvalue())
+
+    def test_below_the_cover_level_publish_needs_no_cover(self):
+        # level 2 makes no cover (src/vtk/levels.py): no covers/, no thumb.json, no "cover" in meta.json
+        shutil.rmtree(os.path.join(self.vdir, "covers")); os.remove(os.path.join(self.vdir, "thumb.json"))
+        self.write("meta.json", {k: v for k, v in META.items() if k != "cover"})
+        self.write("edit.json", {"level": 2})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("cover: skipped: level 2 (basic); from level 3 (full)", out)
+        self.assert_no_cover()
+        self.write("meta.json", META)  # a "cover" left in meta.json is ignored, and said so
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("WARNING: \"cover\" in meta.json ignored", out)
+        self.assert_no_cover()
+
+    def assert_no_cover(self):
+        txt = self.read().decode("utf-8")
+        for x in ("## Cover", "cover_", "variant", "Cover chosen"): self.assertNotIn(x, txt)
+
+    def test_from_the_cover_level_the_cover_is_required(self):
+        self.write("edit.json", {"level": 3})
+        shutil.rmtree(os.path.join(self.vdir, "covers"))
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: covers folder not found", out)
+
+    def test_an_invalid_level_is_an_error(self):
+        self.write("edit.json", {"level": 9})
+        rc, out = self.run_main()
+        self.assertEqual(rc, 1)
+        self.assertIn("1 (cuts), 2 (basic), 3 (full), 4 (animated), not 9", out)
 
     def test_missing_video_without_traceback(self):
         rc, out = self.run_main(video=os.path.join(self.vdir, "no.mp4"))

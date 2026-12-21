@@ -14,11 +14,12 @@ Goal: the author reaches the end of the edit and only copies and pastes. No rese
   The cover doesn't exist yet at that point (`thumb.json` depends on the final video): write `"cover": {"variant": "A", "reason": "PROVISIONAL: ..."}`.
 - **After `thumb.py`**, look at the covers in `videos/<name>/covers/`, pick the `thumb.json` variant and rewrite `cover` (without "PROVISIONAL").
 - **Run `publish.py` after `postaudio.py` and `thumb.py`**, with the final mp4. Covers are read from `videos/<name>/covers/` (or `--covers`).
+- **A video whose edit level makes no cover** (`levels.py --name <name>` shows the cover as skipped): leave `"cover"` out of `meta.json` and run `publish.py` after `postaudio.py`. It says `publish: cover: skipped: ...`, checks no `thumb.json` or covers, and `publish.md` has no cover section (a `"cover"` left in `meta.json` is ignored with a warning: remove it).
 
 ```bash
 .venv/bin/python src/vtk/publish.py --name <name>   # reads videos/<name>/final.mp4 (after postaudio.py); another file: --video
 ```
-On `ERROR` it names each problem and generates nothing: fix `meta.json` and run again. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
+On `ERROR` it names each problem and generates nothing: fix `meta.json` and run again. A short (preset `"kind": "short"`) longer than a Short can be is a warning (YouTube makes it a regular vertical video); a long video is not checked. Don't edit `publish.md` by hand (it is regenerated). The limits live in `presets/publish.json`, not here.
 
 ## Format of `videos/<name>/meta.json`
 ```json
@@ -63,6 +64,6 @@ When you deliver `publish.md`, ask the author for the video's numbers at **48 h*
 .venv/bin/python src/vtk/stats.py set --name <name> --age 48h --date <day read> --views N --viewed P --avg-viewed P --drops 2.5,11 --title-pattern comparison
 .venv/bin/python src/vtk/stats.py compare   # every published video side by side, 48 h then 7 d; lists the ones missing each
 ```
-- Write only what is legible in what was pasted. A number you can't read: leave its flag out (it stays null) and tell the author, never estimate it. `--viewed` is "Viewed (vs. swiped away)"; `--drops` are the seconds where the retention curve falls.
+- Write only what is legible in what was pasted. A number you can't read: leave its flag out (it stays null) and tell the author, never estimate it. `--viewed` is "Viewed (vs. swiped away)", a short's only: a long video (preset `"kind": "long"`) has no such number, `stats.py` refuses it and `compare` lists long videos in their own table. `--drops` are the seconds where the retention curve falls.
 - `--title-pattern` is the pattern of the posted title (`meta.json`'s first): `comparison`, `warning`, `release` or `other`. The hook, cover, title and length come from the video's files.
 - `stats.py` refuses an age other than `48h`/`7d` and a viewed % outside 0 to 100 (average percentage viewed can pass 100: a Short that loops). Nothing is fetched: the numbers only come from the author.
