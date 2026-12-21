@@ -752,10 +752,10 @@ class Series(unittest.TestCase):
         self.assertTrue(any("series" in w and "previous" in w for w in warnings), warnings)
 
 
-def series_section(series):
+def series_section(series, kind="short"):
     """publish.md's "## Series" section ("" when there is none)."""
     M = publish.nfc(meta(**({"series": series} if series else {})))
-    md = publish.render("v", M, P, 45.0, THUMB, [])
+    md = publish.render("v", M, P, 45.0, THUMB, [], kind=kind)
     return md.split("## Series\n", 1)[1].split("\n## ", 1)[0] if "## Series\n" in md else ""
 
 
@@ -779,6 +779,13 @@ class SeriesSection(unittest.TestCase):
         self.assertIn("YouTube Studio > Content > open this Short > Related video: pick `prompts-part-1` > Save", s)
         self.assertIn("needs advanced features", s)
         self.assertIn("part 1 must be public or unlisted", s)
+
+    def test_a_long_video_has_no_related_video_step(self):
+        s = series_section(SERIES, "long")  # Related video links a Short to another video: a long one has none
+        self.assertNotIn("Related video", s)
+        self.assertIn("1 to 2 days after part 1 is up", s)
+        self.assertIn("playlist", s)
+        self.assertIn("part 3", s)
 
     def test_first_part_has_no_related_video_and_points_to_part_2(self):
         s = series_section({"name": "X", "part": 1, "of": 2})
@@ -913,6 +920,15 @@ class LongMain(unittest.TestCase):
         self.assertIn("its 4 timestamps make the video's chapters", txt)
         self.assertNotIn("Shorts", txt)
         self.assertNotIn("## Cover", txt)
+
+    def test_a_long_series_part_has_no_shorts_step(self):
+        M = meta(lang="pt", series=SERIES); del M["cover"]
+        self.write("meta.json", M)
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        txt = self.read()
+        self.assertIn("## Series", txt)
+        self.assertNotIn("Related video", txt)
 
     def test_refused_chapters_are_a_warning_without_timestamps(self):
         self.write("edit.json", {"level": 1, "chapters": LONG_CHAPTERS[:2]})

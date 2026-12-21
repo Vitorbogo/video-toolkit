@@ -20,7 +20,8 @@ No key = no check.
 
 Series: the optional "series" {"name", "part", "of", "previous" (part N-1's video folder), "days" ([min, max],
 default SERIES_DAYS)} adds a "Series" section: when to post (relative to the previous part, never a date), the
-Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
+Related video step (a short's: YouTube links a Short to another video that way; not on a long video), the playlist and
+the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
@@ -134,15 +135,16 @@ def series_errors(s):
     return errors
 
 
-def series_section(s):
-    """publish.md's "Series" block. Dates are relative to the previous part (no date from today: same input, same file)."""
+def series_section(s, kind="short"):
+    """publish.md's "Series" block. Dates are relative to the previous part (no date from today: same input, same file).
+    kind: the video's (preset.kind); the Related video step is a Short's, so a long video gets none."""
     part, of = s["part"], s["of"]
     lo, hi = s.get("days", SERIES_DAYS)
     days = f"{lo} day" if lo == hi == 1 else f"{lo} days" if lo == hi else f"{lo} to {hi} days"
     o = [f"**{s['name']}**: part {part} of {of}.\n"]
     o.append("- When: " + ("post it first; every later part waits for it." if part == 1 else
                            f"{days} after part {part - 1} is up. Never two parts the same day."))
-    if part > 1:
+    if part > 1 and kind == "short":
         prev = f"`{s['previous']}`" if s.get("previous") else f"part {part - 1}"
         o.append(f"- Related video (YouTube Shorts): YouTube Studio > Content > open this Short > Related video: "
                  f"pick {prev} > Save (needs advanced features; part {part - 1} must be public or unlisted).")
@@ -491,7 +493,7 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, ki
         o.append("## Subtitles\n\n" + "\n".join(
             f"- `{f}`: upload it as the video's subtitles (YouTube Studio > Subtitles > the video's language > "
             "Upload file > With timing)." for f in subs) + "\n")
-    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"]))
+    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"], kind))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
     read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
                for p, label in (("tiktok", "TikTok"), ("youtube", "YouTube")) if M["hashtags"][p]]
