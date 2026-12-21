@@ -27,7 +27,7 @@ one goes up). An author's other cadence lives in profile/<author>/channel.md; th
 Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
 the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
 so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
-there are none, and none is needed.
+there are none, and none is needed: a leftover .srt there is neither listed nor checked.
 
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
@@ -50,6 +50,7 @@ from vtk import ff
 from vtk import lang as lng
 from vtk import levels
 from vtk import preset
+from vtk import srt
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -71,7 +72,7 @@ OLD_KEYS = {"titulos": "titles", "descricao": "description", "legenda_tiktok": "
             "comentario_fixado": "pinned_comment", "notas": "notes"}
 PLATFORMS = ("tiktok", "youtube")
 
-RX_SRT = re.compile(r"^captions\.(\w+)\.srt$")  # src/vtk/srt.py's file name
+RX_SRT = re.compile("^" + re.escape(srt.FILE).replace(re.escape("{lang}"), r"(\w+)") + "$")  # srt.py's file name
 RX_HASHTAG = re.compile(r"^#\w+$")
 RX_HASH_IN_TEXT = re.compile(r"(?<![\w&/])#\w+")
 RX_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
@@ -354,9 +355,12 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     return errors, warnings
 
 
-def subtitles(v, spoken, long):
+def subtitles(v, spoken, long, level):
     """(the .srt files of v's folder, sorted; errors): a long video needs the spoken language's (any, when the
-    language is unknown), and none may be older than plan.json."""
+    language is unknown), and none may be older than plan.json. Below the captions' level: none, and no error (a
+    leftover .srt is not this edit's)."""
+    if not levels.runs("captions", level):
+        return [], []
     names = sorted(f for f in os.listdir(v.dir) if RX_SRT.match(f)) if os.path.isdir(v.dir) else []
     errors = []
     if long and not any(spoken in (None, RX_SRT.match(f).group(1)) for f in names):
@@ -505,7 +509,7 @@ def main(argv=None):
         errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
     used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
-    subs, e2 = subtitles(v, spoken, kind == "long" and levels.runs("captions", level))
+    subs, e2 = subtitles(v, spoken, kind == "long", level)
     errors += e2
     if M is not None and P is not None:
         M = nfc(M)

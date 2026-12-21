@@ -215,8 +215,10 @@ def blur_graph(boxes, size, src="v0", tag=""):
 
 
 def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, captions=True, hook=None, brand=None):
-    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: the clean clip's,
-    which leaves the captions out (ev, wt, subtitles, lang) and the hook, and never equals the captioned clip's.
+    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: a clip with nothing
+    drawn over the picture, which leaves the captions out (ev, wt, subtitles, lang) and the hook: the clean clip's,
+    and also a bare captioned clip's (no captions burned and no hook), which is the same picture, so the same hash.
+    A captioned clip that draws something never equals the clean clip's.
     hook = {"spec": hook.check()'s, "end": its end in clip time} on a clip it is drawn on, else None; with the
     preset's "hook" block and brand (colors, title font) it is part of the hash."""
     clean = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}

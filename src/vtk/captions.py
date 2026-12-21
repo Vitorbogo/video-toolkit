@@ -22,7 +22,7 @@ fit (text edited in review) is split again.
 """
 import os
 
-from vtk import lang
+from vtk import lang, preset
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_FONT = "assets/fonts/Poppins-ExtraBold.ttf"
@@ -46,7 +46,7 @@ def burned(P, edit):
     on a value other than true or false."""
     v = edit.get("burn_captions")
     if v is None:
-        return P.get("kind", "short") == "short"
+        return preset.kind(P) == "short"
     if not isinstance(v, bool):
         raise ValueError(f"\"burn_captions\" in edit.json must be true or false, not {v!r}")
     return v

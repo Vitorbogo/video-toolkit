@@ -7,7 +7,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import publish, video
+from vtk import publish, srt, video
 
 with open(os.path.join(ROOT, "presets", "publish.json"), encoding="utf-8") as f:
     P = json.load(f)
@@ -577,6 +577,18 @@ class Main(unittest.TestCase):
         rc, out = self.run_main()
         self.assertEqual(rc, 1)
         self.assertIn("ERROR: captions.pt.srt is older than plan.json", out)
+
+    def test_below_the_captions_level_a_leftover_srt_is_not_checked_or_listed(self):
+        self.write("edit.json", {"level": 1})
+        self.write("captions.pt.srt", self.SRT)
+        self.write("plan.json", [])
+        os.utime(os.path.join(self.vdir, "captions.pt.srt"), (1, 1))
+        self.assertEqual(self.run_main()[0], 0)
+        self.assertNotIn("## Subtitles", self.read().decode("utf-8"))
+
+    def test_the_file_name_pattern_is_srt_py_s(self):
+        self.assertEqual(publish.RX_SRT.match(srt.FILE.format(lang="pt")).group(1), "pt")
+        self.assertIsNone(publish.RX_SRT.match("captions.pt.srt.stale"))
 
     def run_name_only(self, name):
         buf = io.StringIO()
