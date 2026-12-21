@@ -170,6 +170,37 @@ class Ci(unittest.TestCase):
         self.assertEqual(p.returncode, 130, out + err)
         self.assertNothingLeft()
 
+    def test_a_worktree_left_by_a_killed_run_is_swept_by_the_next(self):
+        """SIGKILL skips the EXIT trap. The next bin/ci removes that vtk-ci.* worktree, and only that one: not one
+        whose bin/ci still runs, nor one with the same name outside its temp dir."""
+        hang = os.path.join(self.tmp, "hanging")
+        self.env["CI_HANG"] = hang
+        self.write("a"); self.commit("feature: a", "a")
+        self.advance_main("b")
+        p = subprocess.Popen(["bin/ci", "--merged"], cwd=self.repo, env=self.env, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.time() + 30
+        while not os.path.exists(hang) and time.time() < deadline and p.poll() is None: time.sleep(0.05)
+        self.assertTrue(os.path.exists(hang), "the merged suite never started")
+        os.killpg(p.pid, signal.SIGKILL); p.wait(timeout=30)
+        [stale] = os.listdir(self.scratch)
+        alive = os.path.join(self.scratch, "vtk-ci.alive1")   # its bin/ci (this test's process) still runs
+        elsewhere = os.path.join(self.tmp, "vtk-ci.other1")   # not in bin/ci's temp dir
+        for d, pid in ((alive, os.getpid()), (elsewhere, 999999)):
+            os.mkdir(d)
+            self.write("pid", "%d\n" % pid, repo=d)
+            self.git("worktree", "add", "-q", "--detach", os.path.join(d, "tree"), "main")
+        del self.env["CI_HANG"]
+        r = self.ci()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(sorted(os.listdir(self.scratch)), ["vtk-ci.alive1"])
+        listed = self.git("worktree", "list", "--porcelain")
+        self.assertNotIn(stale, listed)
+        self.assertIn(alive, listed); self.assertIn(elsewhere, listed)
+        for d in (alive, elsewhere):
+            self.git("worktree", "remove", "--force", os.path.join(d, "tree")); shutil.rmtree(d)
+        self.assertNothingLeft()
+
     def test_e2e_runs_the_long_flow_after_the_suite(self):
         r = self.ci("--e2e")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
