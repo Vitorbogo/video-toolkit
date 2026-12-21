@@ -222,6 +222,18 @@ class Main(unittest.TestCase):
         short, long = out.split("long videos")
         self.assertIn("video-a", short); self.assertIn("video-l", long)
 
+    def test_an_unreadable_preset_compares_under_kind_unknown(self):
+        self.run_main("set", "--name", "video-a", "--age", "48h", "--date", "2026-12-08", "--views", "1200")
+        self.write("video-x", "publish.md", "# Publish")
+        self.run_main("set", "--name", "video-x", "--age", "48h", "--date", "2026-12-08", "--views", "300")
+        self.write("video-x", "preset.json", {"base": "presets/no-such-base.json"})  # broken after the snapshot
+        rc, out = self.run_main("compare", "--age", "48h")
+        self.assertEqual(rc, 0)
+        self.assertIn("note: video-x: preset unreadable", out)
+        short, unknown = out.split("kind unknown (")
+        self.assertIn("video-a", short); self.assertNotIn("video-a", unknown)
+        self.assertIn("video-x", unknown); self.assertIn("viewed %", unknown)
+
     def test_compare_lists_both_ages_and_the_videos_missing_each(self):
         self.write("video-b", "publish.md", "# Publish")  # published, no numbers yet
         self.write("draft", "edit.json", {})  # not published: not part of the comparison

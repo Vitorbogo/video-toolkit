@@ -111,6 +111,7 @@ COLUMNS = (("video", None), ("hook", "hook"), ("cover", "cover"), ("title", "tit
            ("views", "views"), ("viewed %", "viewed_pct"), ("avg viewed %", "avg_viewed_pct"),
            ("drops at s", "drops_s"), ("read on", "date"))
 LONG_COLUMNS = tuple(c for c in COLUMNS if c[1] != "viewed_pct")  # a long video has no swiped metric
+UNKNOWN = "unknown"  # the kind of a video whose preset can't be read (kinds_of)
 
 
 def _cell(v):
@@ -132,20 +133,20 @@ def _table(title, logs, names, age, columns):
 def compare(logs, age, kinds=None):
     """The comparison at one age: one row per video that has that snapshot (what it used, then its numbers), then
     the videos that don't, listed by name. logs: {video name: stats.json content, or None (no stats.json)}.
-    kinds: {video name: preset kind}, "short" when absent; long videos get their own table, without "viewed %".
+    kinds: {video name: preset kind}, "short" when absent; long videos get their own table, without "viewed %", and
+    a video whose preset can't be read (UNKNOWN) its own, with every column.
     A value not legible (null) or not known shows as "?"."""
     kinds = kinds or {}
     have = sorted(n for n, S in logs.items() if S and age in S.get("snapshots", {}))
     missing = sorted(n for n in logs if n not in have)
-    short = [n for n in have if kinds.get(n, "short") == "short"]
-    long = [n for n in have if n not in short]
-    if not have:
-        out = [f"No video has a {age} snapshot."]
-    else:
-        out = _table(f"At {age}:", logs, short, age, COLUMNS) if short else []
-        if long:
-            out += ([""] if out else []) + _table(f"At {age}, long videos (no \"viewed %\": the Shorts feed's metric):",
-                                                  logs, long, age, LONG_COLUMNS)
+    out = [] if have else [f"No video has a {age} snapshot."]
+    for k, title, columns in (("short", f"At {age}:", COLUMNS),
+                              ("long", f"At {age}, long videos (no \"viewed %\": the Shorts feed's metric):",
+                               LONG_COLUMNS),
+                              (UNKNOWN, f"At {age}, kind unknown (the video's preset can't be read):", COLUMNS)):
+        names = [n for n in have if kinds.get(n, "short") == k]
+        if names:
+            out += ([""] if out else []) + _table(title, logs, names, age, columns)
     if missing:
         out.append(f"Missing the {age} snapshot: {', '.join(missing)}")
     return "\n".join(out)
@@ -169,9 +170,17 @@ def used_by(v, previous=None, title_pattern=None):
             "duration_s": dur}
 
 
-def kinds_of(names):
-    """{name: the preset kind of videos/<name>/} (preset.kind; a folder without preset.json is a short)."""
-    return {n: preset.kind(workspace.Video(n).preset()) for n in names}
+def kinds_of(names, notes):
+    """{name: the preset kind of videos/<name>/} (preset.kind; a folder without preset.json is a short). A preset
+    that can't be read (a missing base, a bad "kind") is UNKNOWN, with a line appended to notes: one bad folder
+    doesn't stop the comparison of the others."""
+    kinds = {}
+    for n in names:
+        try: kinds[n] = preset.kind(workspace.Video(n).preset())
+        except (OSError, ValueError, SystemExit) as e:
+            kinds[n] = UNKNOWN
+            notes.append(f"note: {n}: preset unreadable ({e}); compared under \"kind unknown\"")
+    return kinds
 
 
 def published():
@@ -210,7 +219,9 @@ def main(argv=None):
 
     if a.cmd == "compare":
         logs = published()
-        k = kinds_of(logs)
+        notes = []
+        k = kinds_of(logs, notes)
+        for x in notes: print(x)
         print("\n\n".join(compare(logs, age, k) for age in ((a.age,) if a.age else AGES)))
         return 0
 

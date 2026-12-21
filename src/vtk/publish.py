@@ -384,10 +384,14 @@ def main(argv=None):
             "no transcript.json and no \"lang\" in edit.json"
     except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
         errors.append(str(e))
+    kind = "short"
+    try: kind = preset.kind(v.preset())
+    except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
+        errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
     if M is not None and P is not None:
         M = nfc(M)
         e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken,
-                                cover=not skipped, kind=preset.kind(v.preset()))
+                                cover=not skipped, kind=kind)
         errors += e2
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")

@@ -374,6 +374,14 @@ class Main(unittest.TestCase):
         self.assertNotIn("Short", out)
         self.assertIn("(0 warning(s))", out)
 
+    def test_an_unreadable_preset_is_an_error_not_a_traceback(self):
+        for bad in ({"base": "presets/no-such-base.json"}, {"kind": "medium"}):
+            self.write("preset.json", bad)
+            rc, out = self.run_main()
+            self.assertEqual(rc, 1)
+            self.assertIn("ERROR: video preset unreadable", out)
+            self.assertFalse(os.path.exists(self.out))
+
     def test_hashtags_shown_as_the_platform_reads_them(self):
         self.write("meta.json", meta(hashtags={"tiktok": ["#UsarIA", "#Prompt", "#Ação"], "youtube": ["#ClaudeCode"]}))
         self.assertEqual(self.run_main()[0], 0)
