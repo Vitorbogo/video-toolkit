@@ -121,11 +121,15 @@ python3 src/vtk/sfx.py check --name <name>   # sfx.json against plan.json
 python3 src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <final video s>
 #    videos/<name>/illustration/ (HyperFrames project from the style's example, brand.css, fonts) + style.json;
 #    --force replaces an existing project. Styles and variants: presets/illustration/styles/*/style.md
-python3 src/vtk/illustration.py previews [--out work/previews]   # every style x variant in the author's brand:
+#    Sized from the video's preset: 882x850 vertical, 1920x1080 on 16:9 with the camera's corner reserved
+python3 src/vtk/illustration.py previews [--out work/previews] [--preset presets/youtube-horizontal.json]   # every style x variant in the author's brand:
 #    lint + snapshot each, prints the contact-sheet paths (skill branding)
 python3 src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--style S [--variant V]]
 #    every style x variant rendered and put through render.py --panel (stand-in gray recording): fails when the
-#    panel shows as a box against canvas.bg or comes out blank. ~3 min for all; needs Node
+#    panel shows as a box against canvas.bg, comes out blank or has anything but the ground under the 16:9 camera.
+#    ~3 min for all; needs Node
+python3 src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every 0.5 s: refuses it
+#    when blank or with anything but the ground under the camera (its preset's reserved area)
 # 3. preview and final: resumes where it stopped and redoes only the clips whose piece, preset or options changed
 #    output: render/c00.mov... (picture only, cut at the picture edit points), render/sound.wav (the sound track,
 #    PCM, cut at the plan's pieces), render/list.txt and, when all are ready, render/final.mov (no drift at the joins)

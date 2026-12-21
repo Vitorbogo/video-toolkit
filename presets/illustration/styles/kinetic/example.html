@@ -2,14 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=882, height=850" />
+    <meta name="viewport" content="width={{panel-w}}, height={{panel-h}}" />
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
     <link rel="stylesheet" href="assets/brand.css" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 882px; height: 850px; overflow: hidden; background: var(--ground); }
-      #root { position: relative; width: 882px; height: 850px; font-family: "brand-text"; color: var(--ink); }
-      #words { position: absolute; inset: 0; }
+      html, body { width: var(--panel-w); height: var(--panel-h); overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: var(--panel-w); height: var(--panel-h); font-family: "brand-text"; color: var(--ink); }
+      /* the content box: clear of the camera on a 16:9 canvas (--content-*, assets/brand.css) */
+      #words { position: absolute; left: var(--content-x); top: var(--content-y); width: var(--content-w); height: var(--content-h); }
 
       /* keywords: brand title font, ink; .acc is the one word that matters */
       .kw { font-family: "brand-title"; font-weight: 800; line-height: 1; white-space: nowrap; color: var(--ink);
@@ -30,7 +31,7 @@
     </style>
   </head>
   <body>
-    <div id="root" data-variant="word" data-composition-id="main" data-start="0" data-duration="12" data-width="882" data-height="850">
+    <div id="root" data-variant="word" data-composition-id="main" data-start="0" data-duration="12" data-width="{{panel-w}}" data-height="{{panel-h}}">
       <div id="words" class="clip" data-start="0" data-duration="12" data-track-index="0">
         <!-- "Good habits..." -->
         <div class="kw" data-at="0.4">habits</div>
@@ -55,9 +56,12 @@
       const brand = getComputedStyle(document.documentElement);
       const muted = brand.getPropertyValue("--muted").trim();
 
-      // Size from the character count (no text measuring: fonts may still be loading when this runs).
-      // Tuned for Poppins ExtraBold; lower MAX if a wider brand font touches the edge.
-      const WIDTH = 760, HEIGHT = 730, EM = 0.64, MAX = { word: 170, number: 280, stack: 100 };
+      // Size from the character count (no text measuring: fonts may still be loading when this runs), in the content
+      // box less a 61 px margin each side and 60 px top and bottom. Tuned for Poppins ExtraBold; lower MAX if a wider
+      // brand font touches the edge.
+      const px = (v) => parseFloat(brand.getPropertyValue(v));
+      const WIDTH = px("--content-w") - 122, HEIGHT = px("--content-h") - 120, EM = 0.64,
+            MAX = { word: 170, number: 280, stack: 100 };
       const label = (el) => el.textContent.trim().replace(/\s+/g, " ");
       const fit = (chars, max) => Math.min(max, Math.floor(WIDTH / (chars * EM)));
       if (variant === "stack") {
