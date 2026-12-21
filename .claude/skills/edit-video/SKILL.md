@@ -242,6 +242,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   `publish.py` lists it in `publish.md` and refuses a long video without one (from level 2), or with one older
   than `plan.json`.
   Burned in (`"burn_captions": true`), the horizontal presets draw one discreet line (`"style": "line"`) left of
-  the camera box: look at it on the preview.
+  the camera box in the `pip` view, and centered across the canvas in the `camera` and `screen` views (craft rule:
+  centered on what the viewer sees, never under the camera; `captions.for_view`): look at it on the preview.
 - **Temporary files of yours:** `.mkv`/`.mp4`, never `.mov` (the guard blocks `rm` on any `.mov`).
 - **Changed a toolkit script?** Run `.venv/bin/python -m unittest discover tests` before going on.

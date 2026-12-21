@@ -48,7 +48,7 @@
     "color": "line"
   },
   "subtitles": {
-    "_note": "Burned in only when edit.json has \"burn_captions\": true (a long video's captions go to captions.<lang>.srt, src/vtk/srt.py). style \"line\" (src/vtk/captions.py): one discreet line at the bottom, wrapped by pixel width inside x..x+w (canvas px: here left of the camera box, which ends at the bottom-right corner), no word highlight unless \"highlight_word\": true. max_chars_per_line/event: how cuts.py breaks the sentences into captions.",
+    "_note": "Burned in only when edit.json has \"burn_captions\": true (a long video's captions go to captions.<lang>.srt, src/vtk/srt.py). style \"line\" (src/vtk/captions.py): one discreet line at the bottom, wrapped by pixel width inside x..x+w (canvas px: here left of the camera box, which ends at the bottom-right corner; in the camera and screen views, which have no box, the line spans the canvas with x kept at both edges: captions.for_view), no word highlight unless \"highlight_word\": true. max_chars_per_line/event: how cuts.py breaks the sentences into captions.",
     "style": "line",
     "font_file": "assets/fonts/Poppins-Bold.ttf",
     "size": 44,

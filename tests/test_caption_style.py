@@ -4,7 +4,7 @@ default), and render.py drawing them only when captions.burned says so.
 
     python3 -m unittest discover tests
 """
-import contextlib, io, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest, unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -51,6 +51,21 @@ class Styles(unittest.TestCase):
         self.assertLessEqual(sub["x"] + sub["w"], x)
         sub = CAM["subtitles"]
         self.assertEqual(sub["x"] * 2 + sub["w"], CAM["canvas"]["w"])  # camera only: centered
+
+    def test_the_line_area_follows_the_view(self):
+        W, sub = YT["canvas"]["w"], YT["subtitles"]; bx, _, bw, _ = preset.camera_box(YT)
+        area = lambda P, v: (captions.for_view(P, v)["x"], captions.for_view(P, v)["w"])
+        self.assertIs(captions.for_view(YT, None), sub)  # no views: the preset's area
+        self.assertIs(captions.for_view(YT, "pip"), sub)  # already clear of the camera box
+        for v in ("camera", "screen"):  # no camera box: centered on the canvas, the preset's margin at both edges
+            self.assertEqual(area(YT, v), (sub["x"], W - 2 * sub["x"]))
+        self.assertIs(captions.for_view(VERT, "camera"), VERT["subtitles"])  # karaoke: untouched
+        wide = dict(YT, subtitles=dict(sub, w=W - 2 * sub["x"]))  # an area under the box: it ends x before it
+        self.assertEqual(area(wide, "pip"), (sub["x"], bx - 2 * sub["x"]))
+        left = dict(wide, layout=dict(YT["layout"], camera=dict(YT["layout"]["camera"], x=0)))  # box bottom-left
+        self.assertEqual(area(left, "pip"), (bw + sub["x"], W - 2 * sub["x"] - bw))
+        top = dict(wide, layout=dict(YT["layout"], camera=dict(YT["layout"]["camera"], y=0)))  # box top-right
+        self.assertIs(captions.for_view(top, "pip"), top["subtitles"])
 
     def test_preset_refuses_an_unknown_style_or_an_area_off_the_canvas(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
@@ -138,10 +153,10 @@ class Rendered(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
-    def band(self, path):
-        """x of the white pixels in the caption band at 0.5 s."""
+    def band(self, path, t=0.5):
+        """x of the white pixels in the caption band at t s."""
         sub = self.P["subtitles"]; c1 = 1080 - sub["margin_v"]; c0 = c1 - captions.strip_height(sub)
-        px = ff.grab(path, 0.5, f"crop=1920:{c1 - c0}:0:{c0}", (1920, c1 - c0))
+        px = ff.grab(path, t, f"crop=1920:{c1 - c0}:0:{c0}", (1920, c1 - c0))
         return [i % 1920 for i in range(len(px) // 3) if WHITE(px[3 * i:3 * i + 3])]
 
     def test_a_long_video_has_no_captions_on_the_picture_by_default(self):
@@ -159,6 +174,101 @@ class Rendered(unittest.TestCase):
         self.assertGreater(len(xs), 100)
         self.assertTrue(sub["x"] <= min(xs) and max(xs) < sub["x"] + sub["w"], (min(xs), max(xs)))
         self.assertEqual(self.band(self.res[True].clean), [])
+
+
+
+@media.skip_without_ffmpeg
+class RenderedViews(unittest.TestCase):
+    """A burned-in line on a youtube-horizontal render that switches pip -> camera at the join: left of the camera
+    box in pip, centered on the canvas in camera."""
+    PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]},
+            {"s": 1.0, "e": 1.9, "ev": [[0.0, 0.9, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        rec = media.recording(os.path.join(cls.d, "wide.mov"), d=2,
+                              video="color=c=blue:s=640x360:r=30:d=2,drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+        p = os.path.join(cls.d, "yt.json")
+        dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
+              "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 480, 270], "slide_crop": [320, 180, 0, 0]}}, p)
+        cls.P = preset.load(p)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cls.res = render.render_plan(cls.PLAN, cls.P, rec, os.path.join(cls.d, "out"), burn=True,
+                                         shots=[{"from": 1.0, "to": 1.95, "view": "camera"}])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d)
+
+    def test_the_line_is_centered_on_the_view_it_sits_in(self):
+        with open(os.path.join(self.res.out, "views.json"), encoding="utf-8") as f:
+            self.assertEqual([v["view"] for v in json.load(f)], ["pip", "camera"])
+        sub = self.P["subtitles"]
+        for t, view, (x0, x1) in ((0.4, "pip", (sub["x"], sub["x"] + sub["w"])), (1.2, "camera", (sub["x"], 1920 - sub["x"]))):
+            xs = Rendered.band(self, self.res.final, t)
+            self.assertGreater(len(xs), 100, view)
+            self.assertTrue(x0 <= min(xs) and max(xs) < x1, (view, min(xs), max(xs)))
+            self.assertLess(abs((min(xs) + max(xs)) / 2 - (x0 + x1) / 2), 8, (view, min(xs), max(xs)))
+
+
+
+@media.skip_without_ffmpeg
+class ShownOrBare(unittest.TestCase):
+    """render_plan's clip loop, every case: short/long x level 1 (no captions step) / 3 (captions and clean.mp4) x
+    burn True/False/None (by kind). Captions are drawn only at the captions' level and when burn (or, absent, the
+    kind) says so; a long video's camera-view clip gets the centered area; a clip that draws nothing is the clean
+    picture, so its clean clip is a byte copy."""
+    PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]},
+            {"s": 1.0, "e": 1.9, "ev": [[0.0, 0.9, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = tempfile.mkdtemp()
+        cls.long_rec = media.recording(os.path.join(cls.d, "wide.mov"), d=2, video="color=c=blue:s=640x360:r=30:d=2,"
+                                       "drawbox=x=480:y=270:w=160:h=90:color=red:t=fill")
+        dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
+              "source": {"w": 640, "h": 360, "camera_crop": [160, 90, 480, 270], "slide_crop": [320, 180, 0, 0]}},
+             os.path.join(cls.d, "yt.json"))
+        cls.short_rec = media.recording(os.path.join(cls.d, "rec.mov"), d=2)
+        cls.P = {"long": preset.load(os.path.join(cls.d, "yt.json")),
+                 "short": preset.load(media.tiny_preset(os.path.join(cls.d, "tiny.json")))}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.d)
+
+    def test_every_case(self):
+        real = captions.overlay
+        for kind in ("short", "long"):
+            P = self.P[kind]
+            rec = self.long_rec if kind == "long" else self.short_rec
+            shots = [{"from": 1.0, "to": 1.95, "view": "camera"}] if kind == "long" else None
+            for level in (1, 3):
+                for burn in (True, False, None):
+                    with self.subTest(kind=kind, level=level, burn=burn):
+                        out = os.path.join(self.d, f"{kind}-{level}-{burn}"); drawn = []
+                        def spy(seg, folder, prefix, sub, *a, **k):
+                            drawn.append((prefix, sub)); return real(seg, folder, prefix, sub, *a, **k)
+                        with unittest.mock.patch.object(captions, "overlay", spy), \
+                                contextlib.redirect_stdout(io.StringIO()):
+                            res = render.render_plan(self.PLAN, P, rec, out, level=level, burn=burn, shots=shots,
+                                                     scale=0.5 if kind == "long" else 1.0,
+                                                     clean_video=os.path.join(out, "clean.mp4"))
+                        draw = level >= 2 and (burn if burn is not None else kind == "short")
+                        self.assertEqual([p for p, _ in drawn], ["c00-cap", "c01-cap"] if draw else [])
+                        if draw and kind == "long":  # pip: the preset's area; camera: centered on the canvas
+                            sub = P["subtitles"]
+                            self.assertEqual([(s["x"], s["w"]) for _, s in drawn],
+                                             [(sub["x"], sub["w"]), (sub["x"], 1920 - 2 * sub["x"])])
+                        self.assertIsNotNone(res.final)
+                        if level < 3:
+                            self.assertIsNone(res.clean)
+                            continue
+                        for n in (0, 1):
+                            with open(os.path.join(out, f"c{n:02d}.mov"), "rb") as a, \
+                                    open(os.path.join(out, f"c{n:02d}-clean.mov"), "rb") as b:
+                                self.assertEqual(a.read() == b.read(), not draw, n)
 
 
 if __name__ == "__main__":

@@ -4,10 +4,12 @@ where a sentence breaks is caption_text.py, at cut time. The preset's subtitles 
     the spoken word in "highlight";
   - "line" (the horizontal presets): one discreet line at the bottom, wrapped by pixel width (the font at "size")
     inside the caption area "x"/"w" (canvas px; absent: the whole width), each line of a caption shown in turn while
-    its words are spoken, no word highlight unless "highlight_word": true.
+    its words are spoken, no word highlight unless "highlight_word": true. With views (src/vtk/shots.py) the area
+    follows each clip's view: for_view().
 Whether captions are burned in at all: burned(), edit.json "burn_captions" over the default by the preset's kind.
 Craft rule: a short's are burned (the feed plays it muted) and a long video's are not (YouTube viewers turn uploaded
-subtitles on or off; its captions go to an .srt, src/vtk/srt.py).
+subtitles on or off; its captions go to an .srt, src/vtk/srt.py). Craft rule: the line is centered on the picture the
+viewer sees and never under the camera box, so its area follows the clip's view (for_view).
 
 Each plan.json piece has "ev": [[x0, x1, text], ...] (times relative to the piece start) and, when it came from
 cuts.py, "wt": [[start of each word], ...], parallel to "ev". If the text was edited in review and the number of
@@ -50,6 +52,25 @@ def burned(P, edit):
     if not isinstance(v, bool):
         raise ValueError(f"\"burn_captions\" in edit.json must be true or false, not {v!r}")
     return v
+
+
+def for_view(P, view):
+    """P's subtitles for a clip shown in `view` (src/vtk/shots.py; None: a preset without views), with the line
+    style's caption area moved to fit that view (craft rule, module docstring); the same dict when nothing moves
+    (karaoke, or no view). In "camera" and "screen" (no camera box) it spans the canvas, the area's x kept at both
+    edges; in "pip" it ends x before the box (preset.camera_box) when the box sits beside the caption strip, on the
+    box's wider side."""
+    sub = P["subtitles"]
+    if view is None or style(sub) != "line": return sub
+    W = P["canvas"]["w"]; m = sub.get("x", 0); x0, x1 = m, m + sub.get("w", W - m)
+    if view != "pip":
+        x0, x1 = m, W - m
+    else:
+        bx, by, bw, bh = preset.camera_box(P)
+        bottom = P["canvas"]["h"] - sub["margin_v"]
+        if by < bottom and bottom - strip_height(sub) < by + bh and bx < x1 and x0 < bx + bw:
+            x0, x1 = max(((x0, min(x1, bx - m)), (max(x0, bx + bw + m), x1)), key=lambda a: a[1] - a[0])
+    return sub if (x0, x1 - x0) == (sub.get("x", 0), sub.get("w", W - m)) else dict(sub, x=x0, w=x1 - x0)
 
 
 def split(n, cost):

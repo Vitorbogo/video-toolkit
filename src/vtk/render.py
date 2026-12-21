@@ -568,8 +568,9 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         hk = None if ends[n] is None else {"spec": hook, "end": ends[n]}
         shown = c if draw else dict(c, ev=[], wt=[])  # the captions the captioned clip draws
         bare = not draw and hk is None  # the captioned clip draws nothing: the clean picture
+        sub = captions.for_view(P, c.get("view")) if draw else P["subtitles"]  # the caption area of the clip's view
         for tag in ("", "-clean") if clean_path else ("",):
-            h = clip_hash(c if tag else shown, z, P, cam_extra, scale, crf, video, pn, lang,
+            h = clip_hash(c if tag else shown, z, dict(P, subtitles=sub), cam_extra, scale, crf, video, pn, lang,
                           captions=not tag and not bare, hook=hk, brand=brand)
             base = os.path.join(out, f"c{n:02d}{tag}")
             if not ready(out, n, h, tag):
@@ -578,7 +579,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                     shutil.copyfile(os.path.join(out, f"c{n:02d}.mov"), base + ".mov")
                     with open(base + ".json", "w", encoding="utf-8") as f: json.dump({"hash": h, "frames": nq, "z": z}, f)
                     done[tag] += 1; continue
-                caption = None if tag or bare else captions.overlay(shown, out, f"c{n:02d}-cap", P["subtitles"],
+                caption = None if tag or bare else captions.overlay(shown, out, f"c{n:02d}-cap", sub,
                                                                     even(P["canvas"]["w"]), scale, lp)
                 drawn = None
                 if hk and not tag:
