@@ -35,6 +35,13 @@ class SkillCommands(unittest.TestCase):
                     if OLD_PROFILE.search(line): bad.append(f"{os.path.relpath(path, ROOT)}:{n}: {line.strip()[:100]}")
         self.assertEqual(bad, [], "write profile/<author>/<file> (src/vtk/authors.py):\n" + "\n".join(bad))
 
+    def test_the_long_form_reference_is_checked_and_pointed_to(self):
+        """edit-video's long-form.md is a skill file these checks read, and SKILL.md points a horizontal video to it."""
+        ref = os.path.join(ROOT, ".claude", "skills", "edit-video", "long-form.md")
+        self.assertIn(ref, SKILLS)
+        with open(os.path.join(os.path.dirname(ref), "SKILL.md"), encoding="utf-8") as f: skill = f.read()
+        self.assertRegex(skill, r"horizontal video .*read `long-form\.md`")
+
     def test_the_profile_check_catches_a_flat_path(self):
         self.assertTrue(OLD_PROFILE.search("read `profile/brand.md`"))
         self.assertFalse(OLD_PROFILE.search("read `profile/<author>/brand.md`; no `profile/` yet"))

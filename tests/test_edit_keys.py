@@ -9,7 +9,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import cuts
 
-SKILL = os.path.join(ROOT, ".claude", "skills", "edit-video", "SKILL.md")
+# the edit-video skill: SKILL.md and the reference it points a long video to, where a long-only key says when
+SKILL = [os.path.join(ROOT, ".claude", "skills", "edit-video", f) for f in ("SKILL.md", "long-form.md")]
 # keys the engine reads from its spec that never come from edit.json: cuts.decide sets "short_words" from the
 # language preset, and zoom_plan gets its own {"style", "punch_in"} (from --zoom)
 NOT_EDIT = {"short_words", "punch_in"}
@@ -39,7 +40,9 @@ def undocumented(keys, *texts):
 
 class EditKeys(unittest.TestCase):
     def setUp(self):
-        with open(SKILL, encoding="utf-8") as f: self.skill = f.read()
+        self.skill = ""
+        for path in SKILL:
+            with open(path, encoding="utf-8") as f: self.skill += f.read()
 
     def test_every_key_read_is_declared(self):
         read = read_keys(source("cuts.py")) | read_keys(source("engine.py")) | set(cuts.PRESET_LISTS)
@@ -51,7 +54,7 @@ class EditKeys(unittest.TestCase):
 
     def test_every_key_is_in_the_docstring_and_the_skill(self):
         self.assertEqual(undocumented(cuts.EDIT_KEYS + PAUSES_KEYS, cuts.__doc__, self.skill), [],
-                         "edit.json key missing from the cuts.py docstring or .claude/skills/edit-video/SKILL.md")
+                         "edit.json key missing from the cuts.py docstring or the edit-video skill (SKILL.md, long-form.md)")
 
     def test_the_checks_catch_a_new_key(self):
         self.assertEqual(read_keys('x = spec.get("tempo", 1)\nif "beat" in spec: y = edit["swing"]\n'

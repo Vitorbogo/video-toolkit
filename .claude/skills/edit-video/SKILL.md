@@ -9,23 +9,29 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 `<name>` is a short nickname for the video (e.g. `instructions`). Every output goes to `videos/<name>/` (outside git). The original stays in the video's files folder given in `profile/<author>/recording.md`; with no folder there, ask where it is.
 
-**Author profile.** A video belongs to one author, and each author's preferences live in their own folder: `profile/<author>/` below is the folder `authors.py which --name <name>` prints. On a new recording, if it may be someone else's than the profile you know (a friend's video, a name you haven't seen), ask whose it is. Step 2 writes their slug into `"author"` in `edit.json`, always: with no `"author"`, adding a second profile later leaves the video with none and `which` refuses it. Before step 2, read `profile/<author>/recording.md` (setup, habits on camera, files), `profile/<author>/voice.md` (voice treatment) and `profile/<author>/brand.md` ("Look" for the preset, "Covers" for step 7). Their entries override this skill's defaults; a part the folder lacks means the default. No profile for this author yet: `authors.py new --author <slug>`, then fill it as `profile.example/README.md` says; when it makes a second profile it lists the videos with no `"author"`: set each one's with the author. `which` reports a flat `profile/` (an older clone's single profile): confirm the author's name with them, run `authors.py migrate --author <slug>` (it moves, never deletes) and update the lines it lists.
+👀 **Opening questions.** On a new recording, after step 1 and before step 2, ask the author three things in one message, each with your proposal and its reason, and wait for the answers:
+1. **Format:** `layout.py --name <name> --video RECORDING.mov` prints the proposed format (vertical or horizontal) and why, and writes nothing. A landscape recording within a Short's 3 min has none: ask whether it is a Short or a horizontal video.
+2. **Edit level:** run `.venv/bin/python src/vtk/levels.py` and show its four lines, one per level; propose the one the author's `profile/<author>/brand.md` "Level" gives (none there: 4, the whole flow).
+3. **Whose video:** propose the profile `authors.py which` prints; ask outright when there are several, or when the recording may be someone else's (a friend's video, a name you haven't seen).
+
+Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.json` (the slug is the folder name `which` prints), then go on to step 2 with the format. **A horizontal video is a long one (`"kind": "long"`): read `long-form.md`, in this folder, now**; it adds to steps 2 to 8. Resuming an edit: the answers are in `edit.json` and `preset.json` (horizontal: read `long-form.md` again); ask only what is missing.
+
+**Author profile.** A video belongs to one author, and each author's preferences live in their own folder: `profile/<author>/` below is the folder `authors.py which --name <name>` prints. `"author"` goes in `edit.json` always, even with one profile: with no `"author"`, adding a second profile later leaves the video with none and `which` refuses it. Before step 2, read `profile/<author>/recording.md` (setup, habits on camera, files), `profile/<author>/voice.md` (voice treatment) and `profile/<author>/brand.md` ("Look" for the preset, "Covers" for step 7). Their entries override this skill's defaults; a part the folder lacks means the default. No profile for this author yet: `authors.py new --author <slug>`, then fill it as `profile.example/README.md` says; when it makes a second profile it lists the videos with no `"author"`: set each one's with the author. `which` reports a flat `profile/` (an older clone's single profile): confirm the author's name with them, run `authors.py migrate --author <slug>` (it moves, never deletes) and update the lines it lists.
 
 **Languages.** Talk to the author in the language the author writes in. Captions, cover texts (`thumb.json`) and metadata are in the video's spoken language (`pt` or `en`, `"lang"` in `transcript.json`).
 
-**Edit level.** At the start of every video, before step 2, ask how much editing it gets: run `.venv/bin/python src/vtk/levels.py` and show its four lines, one per level (propose the one `profile/<author>/brand.md` "Level" gives, if any). Write the answer as `"level"` in `videos/<name>/edit.json` (left out: 4, the whole flow). Then run `levels.py --name <name>`, show its output and skip every step it marks `skips`: the scripts its line names and what goes with them here (captions: the caption text at Review 1; hook, sound effects, illustrations: their proposals at Review 1; cover: step 7). The scripts read the same table and print `skipped: level N` if run anyway. Run the rest of the flow in order. **Raising the level** later: change `"level"` and never re-run `cuts.py` (the plan and Review 1 stand); run `levels.py --name <name>` again and do what now `runs` that was skipped before (`voice.py`, the proposals at Review 1's place), then steps 5 and 6 again.
+**Edit level.** Run `levels.py --name <name>`, show its output and skip every step it marks `skips`: the scripts its line names and what goes with them here (captions: the caption text at Review 1; hook, sound effects, illustrations: their proposals at Review 1; cover: step 7). The scripts read the same table and print `skipped: level N` if run anyway. Run the rest of the flow in order. **Raising the level** later: change `"level"` and never re-run `cuts.py` (the plan and Review 1 stand); run `levels.py --name <name>` again and do what now `runs` that was skipped before (`voice.py`, the proposals at Review 1's place), then steps 5 and 6 again.
 
 ## Steps
 
 1. **Environment.** Python packages live in `.venv/`: run every script with `.venv/bin/python`, never `python3` (README's commands included; each shell call starts without the environment activated). Check `ffmpeg -version`, `ffprobe -version` and `.venv/bin/python -c "import PIL, numpy, sherpa_onnx, mediapipe"`, and the models `models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/` and `models/face_landmarker.task` (how to download: README, "Transcription model"). Without `.venv/`: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt` (ffmpeg: `brew install ffmpeg` on a Mac, `sudo apt install ffmpeg python3-venv` on Debian/Ubuntu) and say what you installed. **Done when** the four commands run without error.
 
-2. **Format and video preset.** First write `{"author": "<slug>"}` into `videos/<name>/edit.json`, even with one profile: the slug is the folder name `authors.py which` prints (with several profiles, the one whose video it is). Then propose the format, confirm with the author: `layout.py --name <name> --video RECORDING.mov` prints the proposed format (vertical or horizontal) and why, and writes nothing. 👀 Tell the author the proposal and its reason (a landscape recording within a Short's 3 min has none: ask whether it is a Short or a horizontal video) and wait for the answer. Then run it again with `--format vertical|horizontal`, extract frames from the whole recording (e.g. 5 s, 30 s, middle, end) and look at each one, whatever it wrote.
+2. **Video preset.** With the format the author confirmed (opening questions), run `layout.py --name <name> --video RECORDING.mov --format vertical|horizontal`, extract frames from the whole recording (e.g. 5 s, 30 s, middle, end) and look at each one, whatever it wrote.
    - **Portrait** (a phone: 9:16, 3:4...): it writes a camera-only `preset.json` (`presets/camera-vertical.json`, or `camera-horizontal.json`: no slide panel, the camera fills the canvas) with the largest centered crop of the canvas's shape. On the frames, move `camera_crop`'s `x`/`y` (same size) so the face stays inside it all video long.
    - **Landscape**: it writes nothing and asks for a choice. A screen to show (screen recording with the camera window): measure the camera window and the slide/screen panel (`width, height, x, y` in recording pixels) and write `videos/<name>/preset.json` with only what changes:
      `{"base": "presets/tiktok-vertical.json", "source": {"w": .., "h": .., "camera_crop": [..], "slide_crop": [..]}}`.
-     Horizontal: base `presets/youtube-horizontal.json` (the screen fills the canvas, so `slide_crop` is 16:9; the camera is a picture-in-picture, `camera_crop` 16:9) plus the `"canvas": {"fps": N}` the message gives: a horizontal video keeps the recording's frame rate, and `render.py` refuses another.
+     Horizontal: base `presets/youtube-horizontal.json` (`long-form.md`, step 2).
      Only the camera (nothing on screen worth showing): run it again with `--camera-only` (full-height crop of the canvas's shape), unless the video will get an illustration: `--panel` needs the slide panel, so keep the screen + camera base (`tiktok-vertical`, `youtube-horizontal`) with `camera_crop` around the face.
-   - **4K**: a horizontal video renders 1920x1080, a 4K recording too. Only when the author asks for a 4K upload (for this video, or as a standing choice in `profile/<author>/recording.md` "Setup", such as "always 4K when I record in 4K"), write `"resolution": "4k"` in `edit.json`: the final render comes out 3840x2160, every size in the preset doubled, several times slower; the preview stays light and the covers 1280x720. A `"camera"` shot upscales the camera window twice as much as at 1080p, a softness the 540p preview can't show: judge it on a frame of the 4K render. `cuts.py` and `render.py` refuse it for a recording under 3840x2160 (the message gives its size) or a vertical video, and `render.py` refuses an illustration (`--panel`, drawn at 1920x1080) at 4K: tell the author (4K without the illustration, or the illustration at 1080p), never upscale.
    An old preset copied whole (with `fontsdir` `/usr/share/...`) no longer runs: rewrite it as a `"base"` plus only what changes, as above. A camera-only preset made by hand before `camera-vertical.json` (an off-canvas 2x2 slide): redo it with `layout.py --format vertical --force`.
    **Camera look** (`profile/<author>/brand.md` "Look" gives one for this setup, or the picture looks pale, too warm or too cold): `look.py --name <name>` (`--lut` for each `.cube` the author keeps, `--video` for the SDR copy of an HDR recording) draws the same frames under every `camera_filter` look into `looks.jpg`. Show it, then set the chosen key as `camera_filter.mode` in the video's preset (a new look, or a stronger `temperature`, goes in as a new key: format in `src/vtk/look.py`).
    **Done when** a 1-piece preview (step 5) shows face and screen whole (camera only: the face, edge to edge), with no black border or crop.
@@ -36,7 +42,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words and with punctuation; keys don't chain; write the key as the caption shows it, kept words only: a filler or cut word inside the phrase stops it matching; an empty value deletes the phrase), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `intro`, `outro`, `jcut`, `lcut`, `pause`, `max_duration`, `hook`, `shots`, `punch`, `level`, `burn_captions`, `chapters`, `resolution`, `soft_retake_cues`, and the engine's `retake_cues`, `fillers`, `extra_fillers`, `style`, `pauses`, `stutters`, `retakes`, `voiced_gaps` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
    - **Engine keys** (the defaults suit a talking-head short; leave them out unless one of these applies): a crutch of the author's the language preset lacks (`profile/<author>/recording.md`) goes in `"fillers"` when it is one word that is never ordinary speech (a phrase there never matches), else in `"extra_fillers"` (a phrase, or a word cut only next to a comma), `"retake_cues"` for an author cue that always means start over; `"style"` (`"tight"`, `"podcast"`) or `"pauses"` (`{"max": s}`) only when `profile/<author>/brand.md` ("Cuts") asks for another pace; `"stutters"`, `"retakes"` or `"voiced_gaps"` `false` only when, at Review 1, that automatic cut keeps removing what the author wants kept (a repetition said on purpose).
-   - **Max duration:** for a short (preset `"kind": "short"`), if `profile/<author>/brand.md` ("Cuts") gives the author's max length, write it into `"max_duration"` (seconds) in `edit.json`; left out, `cuts.py` warns above the default 60 s. A long video gets `"max_duration"` only when the author asks for one for that video (that entry is a short's); left out, `cuts.py` sets no target. `cuts.py` never reads `profile/`.
+   - **Max duration** (a short): if `profile/<author>/brand.md` ("Cuts") gives the author's max length, write it into `"max_duration"` (seconds) in `edit.json`; left out, `cuts.py` warns above the default 60 s. `cuts.py` never reads `profile/`.
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
    - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. It also cuts some it guesses with no cue: a short unfinished sentence (8 words or fewer, no final punctuation) when the next one opens with the same words, and the sentence before a `"retake_cues"` cue when the restart shares half its words; `edit-plan.md` shows both as "retake", so check them at Review 1. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/<author>/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
@@ -56,39 +62,12 @@ The author runs nothing: you run everything and stop at the **review checkpoints
    - **Sound in kept pauses** (`edit-plan.md`): before Review 1, listen to each item (its range in the recording, or
      its pitch and level against the words around it). A stutter, an "ééé" or a stray sound: `trim` it, leaving
      ~0.05 s before the next word's onset. The end of a word the transcript timed short stays.
-   - **Hook** (text over the opening, `"hook"` in `edit.json`), only for a short (preset `"kind": "short"`; a long
-     video gets one only when the author asks) and only if `profile/<author>/brand.md` ("Hook") is not
+   - **Hook** (text over the opening, `"hook"` in `edit.json`; a short), only if `profile/<author>/brand.md` ("Hook") is not
      `rejected`: at Review 1 propose one from the author's own first sentence (a few of its words, in the spoken
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
-   - **Views** (horizontal screen + camera only, `youtube-horizontal`): every stretch is the pip (the screen, the
-     camera in its corner box) unless `"shots"` says otherwise. At Review 1 propose a `"camera"` shot where the screen
-     shows nothing worth seeing (an intro, a talking stretch), each with its recording times and why; write only the
-     approved ones: `"shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]` (recording time). `"screen"` (no camera)
-     only fits a recording whose `slide_crop` leaves the camera window out: when the window is inside it (the
-     shipped geometry: the camera recorded in a corner of the screen) the screen view would show that window, so
-     `cuts.py` and `render.py` refuse it. A change moves onto a join within 0.5 s (else a hard cut), and no stretch
-     between two changes is under 0.5 s: `edit-plan.md`'s "Shots" says where each shot lands, or why it is not in
-     the video (cut away, under 0.5 s once on the joins, too short); show it at Review 1.
-     **The pip's frame** (border, radius, brand color slot: the preset's `views`) is none by default. If
-     `profile/<author>/brand.md` ("Look") gives the author's frame, write it into `views` of the video's
-     `preset.json`. A radius is refused while the recording's camera window sits under the pip box's corners (they
-     would uncover its square corners): there, a border only.
-   - **Chapters** (a long video, preset `"kind": "long"`; a short has none): before the first `cuts.py` run, propose
-     chapters from `transcript.txt`, one where the topic changes, each with a short title in the spoken language, the
-     first at 0. Once the author confirms them, write `"chapters": [{"at": <recording s>, "title": "..."}]` in
-     `edit.json`. `edit-plan.md` then groups the removals by chapter, each with its length before and after the cuts.
-     A list that breaks YouTube's rules is refused in its warnings (see Gotchas): fix it with the author.
-   - 👀 **Review 1, a long video: one chapter at a time,** in order, after the `Opening:` line and the warnings. Per
-     chapter: its line in the `## Chapters` table, the count of obvious cuts (silence, filler, stutter, a retake a cue
-     confirmed: accepted, don't list them unless asked) and every doubtful cut and possible retake in full, with the caption text of that
-     stretch. Once the author approves it, write the stamp `edit-plan.md` gives into its `"approved"` and go on to
-     the next: a resumed edit starts at the first chapter not `yes` in the table (`changed`: its cuts or possible retakes changed since,
-     ask again). The rest of Review 1 below holds for the whole video.
-     **A chapter's preview:** once a chapter is approved, offer to render it before reviewing the next one:
-     `render.py --name <name> --video RECORDING.mov --preview --chapter N` writes `render_prev/chapterNN.mov` (540p,
-     its slice of the sound, no voice chain). The whole preview (step 5) reuses those clips, and a later change
-     re-renders only the chapter it touches. Only chapters `edit-plan.md` groups by (not refused) can be rendered alone.
+   - **A long video:** chapters (before the first run), Review 1 one chapter at a time with a preview per chapter,
+     views (`"shots"`), the pip's frame, the `.srt` and burned-in captions: `long-form.md`, step 4.
    - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes, a long video's "Subtitles refused") and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
    - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/<author>/brand.md` ("Cuts")
      wants them: in the same review, propose a few pauses to hold, each with its sentence and why: after a question
@@ -105,17 +84,14 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      in each item: `[t, "camera"]`) and run again with `--force`.
    - **L-cuts** (the mirror: the next piece's picture comes in under the last words of the one before), only if
      `profile/<author>/brand.md` uses them: same way, from "L-cut candidates", into `"lcut"`.
-   - **Burned-in captions on a long video** (`"burn_captions": true` in `edit.json`), only if `profile/<author>/brand.md`
-     ("Look") wants them or the author asks: by default a long video gets an `.srt` and no captions on the picture.
-     `false` takes them off a short (only on the author's request: a short is watched muted).
+   - **Captions off a short** (`"burn_captions": false`): only on the author's request (a short is watched muted).
    **Done when** cuts and captions are approved.
 
 5. **Preview** (`render.py --name <name> --video RECORDING.mov --preview`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J/L-cut lead, a closed mouth; the hook, if any, readable and gone by its `until`; each shot's view where `edit-plan.md`'s "Shots" says it landed). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one, and `render.py`'s `punch-in:` lines (how many joins alternate, which were skipped or refused and why; also in `render_prev/punch.json`). **Done when** the preview is approved; changes go back to `edit.json` (step 4).
-   A long video: the chapters already previewed alone (`--chapter`) are not encoded again.
 
-6. **Final.** `render.py --name <name> --video RECORDING.mov` (no `--preview`), into `videos/<name>/render`, plus `clean.mp4` (no captions, for the covers) and, for a long video from level 2 (the captions' level), `captions.<lang>.srt` (a short's on request: `srt.py --name <name>`). Then `postaudio.py --name <name>`: it reads `render/final.mov`, writes `final.mp4` and mixes `sfx.json` when it exists (`--no-sfx` to skip it), after checking it against `plan.json` (a refusal names the cue to fix in `sfx.json`; a duration refusal means `final.mov` came from another plan: render again). **Done when** `postaudio.py` ends with `ok (chain on)` (the preset's `loudnorm.I`: -14 LUFS, or the lower target `voice.py` wrote for a noisy recording, e.g. -16.2; peak ≤ -1.5 dBTP, `normalization_type=linear`), or with `ok (chain off)` (peak ≤ -1.5 dBTP; the loudness is the recording's own, no target). The ok line ends with what the final limiter did: `limiter idle`, or `limiter -1.9 dB (true peak in -0.6 dBTP, limit -2.5)`, the most it took off the loudest peak. In chain on the pre-limiter comes before it: `pre-limiter -3.0 dB (peak in -0.5 dBTP, limit -3.5)` (`pre-limiter off` when linear gain needed none; `pre-limiter limit ... (peak in not measured)` for a fixed `pre_limiter`). In chain on the final limiter is usually idle because the pre-limiter already took the peaks down: the total peak reduction is pre-limiter + final limiter, and that total is what compares with chain off, where the final limiter is the only one. In chain off on a phone recording a cut of about 2 dB is normal (it peaks near 0 dBFS); tell the author the figure. A `chain off: ignoring ...` line lists chain settings the preset carries (usually from its base) that off does not use: not an error. Never mix the final by hand: it skips the effects check and the peak check.
+6. **Final.** `render.py --name <name> --video RECORDING.mov` (no `--preview`), into `videos/<name>/render`, plus `clean.mp4` (no captions, for the covers) and a long video's `.srt` (`long-form.md`, step 6; a short's on request: `srt.py --name <name>`). Then `postaudio.py --name <name>`: it reads `render/final.mov`, writes `final.mp4` and mixes `sfx.json` when it exists (`--no-sfx` to skip it), after checking it against `plan.json` (a refusal names the cue to fix in `sfx.json`; a duration refusal means `final.mov` came from another plan: render again). **Done when** `postaudio.py` ends with `ok (chain on)` (the preset's `loudnorm.I`: -14 LUFS, or the lower target `voice.py` wrote for a noisy recording, e.g. -16.2; peak ≤ -1.5 dBTP, `normalization_type=linear`), or with `ok (chain off)` (peak ≤ -1.5 dBTP; the loudness is the recording's own, no target). The ok line ends with what the final limiter did: `limiter idle`, or `limiter -1.9 dB (true peak in -0.6 dBTP, limit -2.5)`, the most it took off the loudest peak. In chain on the pre-limiter comes before it: `pre-limiter -3.0 dB (peak in -0.5 dBTP, limit -3.5)` (`pre-limiter off` when linear gain needed none; `pre-limiter limit ... (peak in not measured)` for a fixed `pre_limiter`). In chain on the final limiter is usually idle because the pre-limiter already took the peaks down: the total peak reduction is pre-limiter + final limiter, and that total is what compares with chain off, where the final limiter is the only one. In chain off on a phone recording a cut of about 2 dB is normal (it peaks near 0 dBFS); tell the author the figure. A `chain off: ignoring ...` line lists chain settings the preset carries (usually from its base) that off does not use: not an error. Never mix the final by hand: it skips the effects check and the peak check.
 
-7. **Cover.** `face.py --name <name>` and look at `face_candidates.jpg`. Write `thumb.json` (following `profile/<author>/brand.md` "Covers", texts in the video's language, `"time_s": "auto"` and `"face_x": "auto"` in the variants) and run `thumb.py --name <name>`. A variant can try another arrangement with `"layout"`: `reaction` (big face, 2 short uppercase lines; run `face.py --name <name> --expression reaction` first, for `face_reaction.json`), `screen_banner` (the slide panel + a banner; not for camera-only videos) or `boxed` (title on boxes over the face); copy the author's default layout and `"expression"` from "Covers". **A long video** (`"kind": "long"` in its preset): `thumb.py` makes only the 16:9, its primary cover; add `"formats": ["youtube", "vertical"]` to `thumb.json` only when the author asks for a 9:16. Propose 3 variants (`v1`, `v2`, `v3`), each with another layout, expression or text, for YouTube's Test & Compare. 👀 **Review 3:** show the covers in `videos/<name>/covers/` and wait for the variant choice: update `cover` in `meta.json` (without "PROVISIONAL"). **Done when** the cover is chosen.
+7. **Cover.** `face.py --name <name>` and look at `face_candidates.jpg`. Write `thumb.json` (following `profile/<author>/brand.md` "Covers", texts in the video's language, `"time_s": "auto"` and `"face_x": "auto"` in the variants) and run `thumb.py --name <name>`. A variant can try another arrangement with `"layout"`: `reaction` (big face, 2 short uppercase lines; run `face.py --name <name> --expression reaction` first, for `face_reaction.json`), `screen_banner` (the slide panel + a banner; not for camera-only videos) or `boxed` (title on boxes over the face); copy the author's default layout and `"expression"` from "Covers". **A long video:** the 16:9 only, 3 variants for YouTube's Test & Compare (`long-form.md`, step 7). 👀 **Review 3:** show the covers in `videos/<name>/covers/` and wait for the variant choice: update `cover` in `meta.json` (without "PROVISIONAL"). **Done when** the cover is chosen.
 
 8. **Publish.** `levels.py --name <name>` says whether `publish.md` is required or optional: when optional (the cuts of a video someone else publishes, say), ask the author whether they want it; if they decline, skip `meta.json` and `publish.py`, and the video is done once `final.mp4` is delivered (copied, if there is a folder). Otherwise run `publish.py --name <name>` until it exits without `ERROR` (a level that skips the cover: no `"cover"` in `meta.json`, and `publish.py` checks no cover; a long video's chapters go into its description: skill `publish-video`). If `profile/<author>/recording.md` gives a files folder for the video, copy `final.mp4`, the covers (`covers/`, when the level made them) and `publish.md` there, under the file names it gives. **Done when** the files are copied (if there is a folder) and you delivered `publish.md`, or `final.mp4` when the author declined `publish.md` at level 1. Then ask for the numbers at 48 h and 7 days (skill `publish-video`, "After publishing").
 
@@ -124,7 +100,6 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 - **A script error is to be read and its cause fixed**, not worked around. Crop outside the frame, resolution different from the preset's, missing font, audio off target, unsupported or undetected language: all stop the script on purpose.
 - **Redoing is running the same command.** `render.py` resumes where it stopped and redoes only the clips whose piece, preset or option changed. If the shell kills long processes, run in stages with `--budget`.
 - **The clips are cached by content** (`render/clips/<hash>.mov`, not by their place): a cut that moves later clips in the timeline does not redo them, and an older render's `c00.mov`... are moved there, not redone. `--jobs N` encodes N clips at once.
-- **The recording is never split into files, and the sound is processed once:** a chapter is a stretch of the one plan, and its preview's sound is a slice of the whole `sound.wav`. `postaudio.py` (voice chain, loudness) runs on the whole `render/final.mov` (what `--name` reads), never with `--in` on a `chapterNN.mov`: a chapter measured alone would land at another level than its neighbours. `postaudio.py` refuses an `--in` that does not last as long as `plan.json` (with `--name` or `--plan`).
 - **The original `.mov` stays until the video is published** (the hook blocks deleting it or moving it to the trash). Your own test files: use `.mp4` or `.mkv`.
 - **`plan.json` is generated.** Hand edits to it are lost on the next `--force` (the previous one goes to `plan.json.bak`). Every decision goes in `edit.json`.
 - **A short hesitation inside a sentence stays whole** (craft rule, `src/vtk/pauses.py`): `cuts.py` doesn't cut a
@@ -143,11 +118,9 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   on 3 of 31 tails. The meter misreads a hand over the mouth, a pout and a face in profile, so only a mouth still
   open at the cut counts and a turned face is not measured: if a listed tail looks wrong on the preview, look at its
   frames before blaming the cut.
-- **The opening decides whether the viewer stays** (a short, preset `"kind": "short"`: the Shorts feed autoplays it
-  in place of the cover). `edit-plan.md`'s `Opening:` line gives the final time of the first word (counting `intro`,
-  cuts and J-cuts; a warning above 0.5 s, for a short only) and the first ~2 s of captions. A long video gets the same
-  line and the same reading at Review 1, without the 0.5 s warning: its intro matters for retention too, but no feed
-  autoplays it. At Review 1, read that first second and say: any technical jargon or unexplained term in it, and
+- **The opening decides whether the viewer stays** (a short: the Shorts feed autoplays it in place of the cover;
+  a long video: `long-form.md`, step 4). `edit-plan.md`'s `Opening:` line gives the final time of the first word
+  (counting `intro`, cuts and J-cuts; a warning above 0.5 s) and the first ~2 s of captions. At Review 1, read that first second and say: any technical jargon or unexplained term in it, and
   whether it opens on a concrete symptom ("your export keeps failing at 99%") or a contrarian opinion, or on a
   preamble ("today I'm going to show you..."). **Point out, never rewrite** the author's script: the fix is theirs
   (a cut that starts later, `intro`, a retake, or leaving it as is).
@@ -161,30 +134,16 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   or a restatement is the first candidate). For a short also (the Shorts feed's): the tip or main point lands by
   ~15 s, and the video ends on the strongest line, not on a recap or a sign-off. **Propose, never rewrite** the
   author's text: they decide which ranges go, or keep the length.
-- **YouTube's chapter rules** (craft rule, `src/vtk/chapters.py`): the first chapter starts at 0:00, there are at
-  least 3, and each lasts 10 s or more of final video; with one broken YouTube shows no chapters at all. `cuts.py`
-  checks them on the plan and refuses the whole list (a warning in `edit-plan.md`, the review falls back to one group):
-  merge a short chapter into a neighbour, or move the first `"at"` to before the first word. `publish.py` checks them
-  again on the final video and writes no timestamps for a refused list (a warning in `publish.md`). The numbers live
-  in `presets/publish.json` (`limits.youtube.chapters`).
 - **A recording the app cut off** (Instagram stories stop at 60 s) ends mid-sentence: `cut` the unfinished words,
   and say so at Review 1.
 - **Trimming an "éé" Parakeet missed, right before a word:** Parakeet often starts that next word a few hundredths
   early, so `cuts.py` warns that the `trim` "cuts part of" it. Check the onset on the waveform or the lips (an "M"
   closes them) before moving the `trim`: the warning is often only the transcriber's early start.
-- **Covers show on the channel tab, in search and on shelves**, not in the Shorts feed (it autoplays the opening), so
+- **A short's covers show on the channel tab, in search and on shelves**, not in the Shorts feed (it autoplays the opening), so
   they matter less than the opening. The channel's profile grid crops covers to 3:4: text and face stay in the
   central band (`safe`, y 240-1680 on 9:16). `thumb.py` checks every layout box against it and refuses a picture
   enlarged past `layouts.max_zoom` (a split strip in a big face box): use a taller `"face_region"` or another layout.
-- **A long video's cover is the 16:9** (YouTube shows it in the feed, search and suggestions; it decides the click),
-  and its face comes from the video's own 16:9 frame: the camera box of its layout, the whole frame on
-  `camera-horizontal`, the picture-in-picture box on `youtube-horizontal` (480x270: a face layout that enlarges it
-  past `layouts.max_zoom` is refused, and so is the default arrangement, which would enlarge it 2.67x: propose
-  `screen_banner` there). `thumb.py`
-  refuses two variants that draw the same 16:9 (Test & Compare learns nothing from twins) and any 16:9 over YouTube's
-  thumbnail size or file-size limit (`presets/publish.json` `limits.youtube.thumbnail`; a busy frame compresses
-  worse: pick another).
-- **The cover uses the final render at 1080×1920**, and so does `face.py`: with `--name` both read `clean.mp4`, the
+- **The cover uses the final render** (1080×1920 for a short), and so does `face.py`: with `--name` both read `clean.mp4`, the
   final render's picture without the captions (the final `render.py --name` writes it; the same frames as
   `final.mp4`, so `face.json` and `covers.json` times hold for both), else `final.mp4`; never the preview. Any other
   `render.py --name` (a preview, another `--out`) deletes `clean.mp4`: run the final again before the covers.
@@ -250,9 +209,6 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   "Punch-in" and `render.py`'s lines. The vertical screen + camera layout and the pip get none: the camera is a box
   there. `render/punch.json` records the joins the render punched: `sfx.py check` and `postaudio.py` refuse a whoosh
   on one (one transition per join); render again, it leaves a join with a whoosh unchanged.
-- **The `"camera"` view scales the camera window up to the whole canvas** (a 480x270 window is 4x on 1920x1080):
-  check it on the preview, and if it looks soft keep that stretch on the pip. The crop must keep the canvas's shape
-  there too (`render.py` refuses it, it would stretch).
 - **A phone recording can be stored landscape with a rotation** (`.MOV`/`.mp4`): `layout.py` and `render.py` read
   it upright (ffprobe's rotation), so measure crops on upright frames (`ffmpeg -i REC -ss T -frames:v 1 f.png`
   rotates them for you).
@@ -267,15 +223,5 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   mic: digital silence in the pauses, about -90 dBFS) keep the default. With under 1 s of pauses to measure, the
   device decides: a phone (from the recording's metadata) gets the near-neutral chain at its own level, from that
   same one-phone A/B; on a phone with a better mic, listen and say so to the author.
-- **A long video's captions are an `.srt`** (`src/vtk/srt.py`, craft rules): at most 2 lines of 42 characters, each
-  cue 1-7 s on screen, none across a join unless a piece is too short to hold 1 s of its words. A cue that breaks
-  one is listed under "Subtitles refused" in `edit-plan.md` (from level 2): fix it at Review 1 in `edit.json` (a
-  `keep` that lengthens a tiny piece, a `replace` for a word over 42 characters), never the `.srt` by hand. Left
-  unfixed, the final render writes no `.srt` (it says why) and `publish.py` refuses the video.
-  `publish.py` lists it in `publish.md` and refuses a long video without one (from level 2), or with one older
-  than `plan.json`.
-  Burned in (`"burn_captions": true`), the horizontal presets draw one discreet line (`"style": "line"`) left of
-  the camera box in the `pip` view, and centered across the canvas in the `camera` and `screen` views (craft rule:
-  centered on what the viewer sees, never under the camera; `captions.for_view`): look at it on the preview.
 - **Temporary files of yours:** `.mkv`/`.mp4`, never `.mov` (the guard blocks `rm` on any `.mov`).
 - **Changed a toolkit script?** Run `.venv/bin/python -m unittest discover tests` before going on.

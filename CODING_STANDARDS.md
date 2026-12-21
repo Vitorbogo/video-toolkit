@@ -52,8 +52,8 @@ closer than the spacing rule allows (#34).
 The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a new form of an existing one) goes in:
 
 - the `src/vtk/cuts.py` docstring, with its format and what it does;
-- the `edit-video` skill (`.claude/skills/edit-video/SKILL.md`): the step or gotcha that says when to use it (step
-  4's key list only names it).
+- the `edit-video` skill (`.claude/skills/edit-video/SKILL.md`, or `long-form.md` beside it for a key only a long
+  video uses): the step or gotcha that says when to use it (step 4's key list only names it).
 
 **Look for:** that each new key has a real line in both files, saying *when* to use it, not only a mention. That
 the key is named in both is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key
