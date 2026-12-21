@@ -1,0 +1,80 @@
+#!/bin/sh
+# The local CI: the checks to pass before a push or a PR, run by the pre-push hook (.githooks/pre-push).
+# Stages in order, stopping at the first that fails; one line per stage, and for a failed one its failing tests and
+# its log (in this checkout's git dir, overwritten each run).
+#   bin/ci              the suite (bin/test) in this checkout, as it is (uncommitted changes included)
+#   bin/ci --merged     then HEAD merged with origin/main (fetched first) in a temporary detached worktree, and the
+#                       suite there: a branch green on its own can be red once merged. Skipped when HEAD already
+#                       contains origin/main and nothing is uncommitted (the suite above ran on that very tree).
+#                       Leaves no worktree, branch or stash behind, Ctrl-C included.
+#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow)
+CDPATH= cd -- "$(dirname -- "$0")/.." || exit 1
+merged= e2e=
+for arg in "$@"; do
+  case $arg in
+    --merged) merged=1 ;;
+    --e2e) e2e=1 ;;
+    *) echo "usage: bin/ci [--merged] [--e2e]" >&2; exit 2 ;;
+  esac
+done
+logs=$(git rev-parse --path-format=absolute --git-dir)/ci || exit 1
+mkdir -p "$logs" || exit 1
+
+tmp=
+cleanup() {
+  [ -n "$tmp" ] || return 0
+  git worktree remove --force "$tmp/tree" >/dev/null 2>&1
+  rm -rf "$tmp"
+  git worktree prune
+  tmp=
+}
+trap cleanup EXIT
+trap 'echo "bin/ci: interrupted" >&2; exit 130' INT
+trap 'exit 143' TERM
+
+# stage <name> <log> <dir> <command...>: runs the command in dir, prints the stage's line; fails when it does
+stage() {
+  name=$1 log=$logs/$2 dir=$3; shift 3
+  (cd "$dir" && env "$@") >"$log" 2>&1
+  status=$?
+  ran=$(sed -n 's/^Ran \([0-9]*\) tests* in .*/\1/p' "$log" | tail -n 1)
+  result=$(grep -E '^(OK|FAILED)( \(.*\))?$' "$log" | tail -n 1)
+  if [ "$status" -eq 0 ]; then echo "$name: ${ran:+$ran }${result:-OK}"; return 0; fi
+  if [ -n "$result" ]; then
+    echo "$name: ${ran:+$ran }$result"
+    grep -E '^(FAIL|ERROR): ' "$log" | sed 's/^/  /'
+  else
+    echo "$name: FAILED (exit $status), the log's end:"
+    tail -n 20 "$log" | sed 's/^/  /'
+  fi
+  echo "  log: $log"
+  return 1
+}
+
+stage suite suite.log . bin/test || exit 1
+
+if [ -n "$merged" ]; then
+  name="merged with origin/main"
+  git fetch -q origin main 2>"$logs/fetch.log" || echo "$name: fetch failed, using the local origin/main ($logs/fetch.log)"
+  main=$(git rev-parse -q --verify 'origin/main^{commit}') || { echo "$name: FAILED (no origin/main)"; exit 1; }
+  head=$(git rev-parse HEAD) || exit 1
+  if git merge-base --is-ancestor "$main" "$head" && [ -z "$(git status --porcelain)" ]; then
+    echo "$name: OK (HEAD contains origin/main $(git rev-parse --short "$main"), nothing uncommitted: the suite above)"
+  else
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/vtk-ci.XXXXXX") || exit 1
+    git worktree add -q --detach "$tmp/tree" "$main" >"$logs/merge.log" 2>&1 \
+      || { echo "$name: FAILED (no temporary worktree)"; sed 's/^/  /' "$logs/merge.log"; exit 1; }
+    if ! git -C "$tmp/tree" merge -q --no-commit --no-ff "$head" >>"$logs/merge.log" 2>&1; then
+      echo "$name: FAILED (git merge failed)"
+      git -C "$tmp/tree" diff --name-only --diff-filter=U | sed 's/^/  conflict: /'
+      echo "  log: $logs/merge.log"
+      exit 1
+    fi
+    stage "$name" merged.log "$tmp/tree" bin/test || exit 1
+  fi
+fi
+
+if [ -n "$e2e" ]; then
+  stage e2e e2e.log . VTK_E2E=1 bin/test tests.test_e2e_long || exit 1
+fi
+exit 0

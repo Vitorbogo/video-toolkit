@@ -1,0 +1,20 @@
+#!/bin/sh
+# Refuses a push to main (branch + PR, never main) and runs bin/ci --merged before a push to any other branch.
+# Enable it once per clone: git config core.hooksPath .githooks. Skip it in an emergency: git push --no-verify.
+# git passes one line per ref: <local ref> <local sha> <remote ref> <remote sha>.
+check=
+while read -r lref lsha rref rsha; do
+  case $rref in
+    refs/heads/main) echo "pre-push: refused: no push to main; push a branch and open a PR" >&2; exit 1 ;;
+    refs/heads/*) ;;
+    *) continue ;;   # a tag, a note: no branch to test
+  esac
+  case $lsha in *[!0]*) ;; *) continue ;; esac   # deleting a remote branch: nothing to test
+  if [ "$lsha" != "$(git rev-parse HEAD)" ]; then
+    echo "pre-push: refused: $lref is not this checkout's HEAD, so bin/ci here would not test it; push it from its own checkout" >&2
+    exit 1
+  fi
+  check=1
+done
+[ -n "$check" ] || exit 0
+exec "$(git rev-parse --show-toplevel)/bin/ci" --merged
