@@ -216,9 +216,10 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
 - **A new cut technique (L-cut, a new transition...) gets a variant render watched by the author before it gets
   code:** `variants.py` renders one join N ways (hard cut, punch-in, J/L-cut lengths) and checks they have the same
   length. A join is judged on its ~6 s excerpt; a voice treatment still needs full previews.
-- **The default voice chain brings up the noise of a noisy recording** (craft rule, `voice.py`): the 2:1
-  compressor and the gain to -14 LUFS lift the quiet parts with the voice. Measured on a phone recording (noise
-  -49 dBFS in the pauses, -16 LUFS): the compressor took the speech 6 dB down and the gain gives those 6 dB back to
+- **The default voice chain brings up the noise of a noisy recording** (craft rule, `voice.py`): the
+  compressor (the preset's `compressor`) and the gain to the preset's `loudnorm` `I` lift the quiet parts with the
+  voice. Measured on a phone recording (noise -49 dBFS in the pauses, -16 LUFS, a 2:1 compressor and a -14 LUFS
+  target): the compressor took the speech 6 dB down and the gain gives those 6 dB back to
   the pauses too, so the noise would end near -41 dBFS, not -47. By ear: the default chain sounded worse (more mic noise), and the near-neutral chain sounded
   like the raw recording, as did `chain off` (its 2-3 dB of peak limiting is inaudible). Gated recordings (a Mac's
   mic: digital silence in the pauses, about -90 dBFS) keep the default. With under 1 s of pauses to measure, the
