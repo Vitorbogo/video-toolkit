@@ -33,7 +33,9 @@ Which sounds the author approved or rejected, and how much they like effects at 
    hits (for the whoosh, the cut). `vol` is optional; the catalog default already sits under the voice.
    At a J-cut or an L-cut (`marks` prints "J-cut: picture changes at ..." or "L-cut: ...") the cut you see is that
    time, not the piece start. A join takes one transition: `check --plan` refuses a whoosh on a join that already
-   has one (a J-cut, an L-cut, or a zoom change: the punch-in or punch-out between two pieces).
+   has one (a J-cut, an L-cut, or a zoom change: the punch-in or punch-out between two pieces), and a join the final
+   render punched in (`render/punch.json`): a whoosh written after that render needs `render.py` again, which leaves
+   a join with a whoosh unchanged.
 4. `.venv/bin/python src/vtk/sfx.py check --name <name>`.
 5. Show the list to the author together with the cuts review, with the sentence for each moment. They approve or
    remove.

@@ -127,6 +127,10 @@ One stretch of the picture timeline, rendered as one file.
 Cached under the hash of what it shows, not its place in the timeline.
 _Avoid_: segment
 
+**Punch-in**:
+A change of the camera's framing at a join (render.py zooms it, from the eye line) so a jump cut reads as an edit. On a camera-full stretch it alternates 1x / the preset's scale by itself from level 2 (`src/vtk/punch.py`); edit.json's `"zoom"` is the author's own and wins over it; it replaces a `cuts.py --zoom` zoom.
+_Avoid_: zoom (alone: that is any scale change, the author's included)
+
 **Render variant**:
 One excerpt of a plan rendered one of N ways by `variants.py` (hard cut, punch-in, a J-cut length), to compare side by side. Not a style variant.
 _Avoid_: variant (alone)

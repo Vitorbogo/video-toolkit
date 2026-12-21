@@ -40,7 +40,7 @@ class Table(unittest.TestCase):
     def test_one_line_per_level_from_the_table(self):
         self.assertEqual(levels.lines(), [
             "1 cuts: silences, mistakes and repeats removed, rendered with the recording's own sound",
-            "2 basic: + voice chain and loudness, captions",
+            "2 basic: + voice chain and loudness, captions, punch-in",
             "3 full: + zooms, sound effects, hook, cover",
             "4 animated: + illustrations"])
 
@@ -111,7 +111,7 @@ class Scripts(Folder):
         self.level(n); calls = []
         with mock.patch.object(postaudio, "run", lambda *a: calls.append(a)):
             _, out = self.run_main(postaudio.main, ["--name", "clip"])
-        inp, o, audio, cues, tl = calls[0]
+        inp, o, audio, cues, tl, punched = calls[0]
         return postaudio.mode(audio), list(cues), out
 
     def test_postaudio_level_1_has_no_voice_chain_and_no_effects(self):

@@ -69,7 +69,15 @@ ffmpeg filter string or an object with a LUT, its mix, a white balance and vibra
 --name <name> draws the same frames under every look, to pick one by looking.
 
 Zoom (optional): a plan.json piece with "z": 1.1 zooms only the camera window (slide and captions don't change).
-Without "z", or "z": 1, no zoom. Maximum 1.2 (skill rule).
+Without "z", or "z": 1, no zoom. Maximum MAX_ZOOM (punch.MAX_SCALE).
+
+Punch-in (src/vtk/punch.py, its craft rules there): where the camera fills the canvas (a camera-only preset, the
+"camera" view), its scale alternates between 1.0 and the preset's "punch" "scale" at each join, through the same zoom
+(zoom_crop), except on a join with a J/L-cut, a whoosh (sfx.json, when the level runs the sound effects), a view
+change, the author's zoom (a plan "z" that draws at this level) or a piece under punch.MIN_PIECE. edit.json "punch"
+(render_plan's punch) turns it off or leaves one join unchanged; RenderResult.punch says where it was skipped or
+refused, and out/punch.json keeps those lines and the joins it punched (written with final.mov: sfx.py check and
+postaudio.py refuse a whoosh on one). A clip at 1.0 keeps its hash: turning it on redoes only the punched clips.
 
 Illustration (optional, skill illustrations): --panel videos/<name>/illustration.mp4 puts that video in place of the
 cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.slide; slide_crop is not used (but is
@@ -84,9 +92,9 @@ Before rendering, checks the recording (ff.probe, which reads a rotated recordin
 crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the
 views drawn).
 
-In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=, chapters=,
-chapter=, jobs=) -> RenderResult (what was rendered, final.mov or None); every problem raises RenderError, which main()
-turns into the exit message.
+In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=, burn=, punch=,
+cues=, chapters=, chapter=, jobs=) -> RenderResult (what was rendered, final.mov or None); every problem raises
+RenderError, which main() turns into the exit message.
 
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file. A caption's
@@ -98,9 +106,9 @@ has captions. A cue that breaks a caption-file rule skips it (an older one is re
 render goes on: cuts.py listed the cue in edit-plan.md, and publish.py refuses a long video without its .srt.
 
 Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
-level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
-"illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every level: raising the
-level re-renders, it never re-cuts.
+level in levels.STEPS, render leaves it out: "captions", "punch" (the punch-in), "zoom" (the plan's "z"), "hook",
+"cover" (clean.mp4) and "illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every
+level: raising the level re-renders, it never re-cuts.
 
 4K (edit.json "resolution": "4k" with --name, src/vtk/preset.py output_scale): the final render (no --preview, no
 other --out, no --scale) runs at --scale 2, 3840x2160 from the 1080p preset, every pixel size (canvas, layout,
@@ -123,9 +131,10 @@ from vtk import lang as lng
 from vtk import levels
 from vtk import shots as shots_mod
 from vtk import chapters as chapters_mod
+from vtk import punch as punch_mod
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
-MAX_ZOOM = 1.2  # above this the zoom is too noticeable
+MAX_ZOOM = punch_mod.MAX_SCALE  # above this the zoom is too noticeable
 STRETCH_PX = 2  # a camera crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
@@ -157,6 +166,7 @@ class RenderResult:
     files: list = field(default_factory=list)  # each picture clip's captioned file (clips/<key>.mov), in order
     chapters: list = field(default_factory=list)  # one line per chapter rendered: its clips rendered and cached
     chapter: str | None = None  # --chapter's chapterNN.mov, once its clips are ready
+    punch: list = field(default_factory=list)  # punch.scales' lines: the punch-ins, where skipped or refused
 
 
 def zoom_crop(crop, z, eye=EYE_LINE):
@@ -392,12 +402,13 @@ def sound_cmd(plan, nframes, P, video, out):
             "-c:a", "pcm_s16le", "-ar", str(AR), "-f", "wav", out]
 
 
-def clips(tl, zooms, switches=None, frame=None, bounds=()):
+def clips(tl, zooms, switches=None, frame=None, punch=None, bounds=()):
     """check_plan's (Timeline, zooms) -> the picture clips: [(piece-like dict, frames, zoom, start in the final video)].
     The dict is what clip_cmd and clip_hash read: camera source "s"/"e", captions "ev"/"wt" relative to the clip,
     blur of that recording window and, when the slide comes from another piece, "ss"/"bs". switches: shots.switches'
     [(frame, view)] (None: a preset without views): a clip is also cut where the view changes, and gets "view" (a pip
-    also gets `frame`, shots.frame's). bounds: more final frames to cut at (where each chapter starts)."""
+    also gets `frame`, shots.frame's). punch: punch.scales' per piece: the zoom of its camera-full clips (a camera-only
+    preset's, the "camera" view's) where not None. bounds: more final frames to cut at (where each chapter starts)."""
     out, cuts = [], sorted({f for f, _ in switches or []} | set(bounds))
     for p in tl.clips():
         edges = [p.f0] + [f for f in cuts if p.f0 < f < p.f0 + p.n] + [p.f0 + p.n]
@@ -411,7 +422,8 @@ def clips(tl, zooms, switches=None, frame=None, bounds=()):
             if switches:
                 c["view"] = [v for f, v in switches if f <= a][-1]
                 if c["view"] == "pip" and frame: c["frame"] = frame
-            out.append((c, b - a, zooms[p.cam], t0))
+            full = c.get("view") in (None, "camera")  # punch.scales gives None on a preset with no camera-full clip
+            out.append((c, b - a, punch[p.cam] if full and punch and punch[p.cam] is not None else zooms[p.cam], t0))
     return out
 
 
@@ -514,7 +526,7 @@ def sound(outdir, plan, nframes, P, video):
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
                 lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, burn=None,
-                chapters=None, chapter=None, jobs=1):
+                punch=None, cues=(), chapters=None, chapter=None, jobs=1):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
@@ -522,16 +534,17 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     clean_video: path of the uncaptioned picture (videos/<name>/clean.mp4), written once every clean clip is ready and
     deleted until then; None: not made. hook: edit.json's "hook" (src/vtk/hook.py; None: no overlay), drawn with
     brand (brand.load()'s slots; None: the default brand) on the captioned clips before its "until". level: the
-    edit level (src/vtk/levels.py): below it the captions, the plan's zooms, the hook, the panel and clean_video are
-    left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
+    edit level (src/vtk/levels.py): below it the captions, the punch-in, the plan's zooms, the hook, the panel and
+    clean_video are left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
     (src/vtk/shots.py; None: views.default throughout), on a preset with views; the pip's frame color is a brand slot
     too, and out/views.json is written with final.mov. chapters: a long video's (chapters.parse; None or []: none),
     used only when they keep their craft rules (chapters.refusal None), as cuts.py does: the clips are cut where each
     starts, and RenderResult.chapters says what each one rendered. chapter: N (from 1) renders only chapter N's clips,
-    into out/chapterNN.mov with its slice of sound.wav (no final.mov, views.json or clean_video). jobs: clips encoded
-    at once. burn: draw the captions (captions.burned; None: by P's kind); False draws none. A captioned clip with no
-    captions drawn and no hook is the clean picture: its clean clip has the same hash, so the same file (one encode).
-    Raises RenderError."""
+    into out/chapterNN.mov with its slice of sound.wav (no final.mov, views.json, punch.json or clean_video). jobs:
+    clips encoded at once. burn: draw the captions (captions.burned; None: by P's kind); False draws none. A captioned
+    clip with no captions drawn and no hook is the clean picture: its clean clip has the same hash, so the same file
+    (one encode). punch: edit.json's "punch" (src/vtk/punch.py; None: on), with cues (sfx.json's: a whoosh
+    takes its join) from level 2; its lines in RenderResult.punch. Raises RenderError."""
     skipped = []
     def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
         line = used and levels.skipped(step, level)
@@ -539,6 +552,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         return bool(line)
     show_captions = not skip("captions", any(c.get("ev") for c in plan))
     if skip("zoom", any(float(c.get("z", 1)) > 1.001 for c in plan)): plan = [dict(c, z=1) for c in plan]
+    zoomed = punch_mod.zoomed(plan)  # the author's zooms that draw: they win over a punch-in
     if skip("hook", hook is not None): hook = None
     if skip("illustration", bool(panel)): panel = None
     if skip("cover", bool(clean_video)):  # no covers at this level: an older clean.mp4 would not match this render
@@ -597,6 +611,12 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         frame = shots_mod.frame(views, brand) if views and "pip" in used else None
     except shots_mod.ShotsError as e:
         raise RenderError(f"render: {e}")
+    wants = len(plan) > 1 and punch is not False and (punch_mod.camera_full(P, used or (None,)) or bool(punch))
+    try:  # each piece's punch-in (src/vtk/punch.py), unless the level leaves it out
+        pz, punch_lines, punched = ((None, [], []) if skip("punch", wants)
+                                    else punch_mod.scales(tl, P, switches, punch, zoomed, cues))
+    except punch_mod.PunchError as e:
+        raise RenderError(f"render: {e}")
     errs = check_source(P["source"], size, plan, **camera_shape(P, used))
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
@@ -614,7 +634,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
     draw = show_captions and (captions.burned(P, {}) if burn is None else burn)  # the captions on the picture
-    pics = clips(tl, zooms, switches, frame, [f0 for _, f0, _ in parts[1:]])
+    pics = clips(tl, zooms, switches, frame, pz, [f0 for _, f0, _ in parts[1:]])
     ends = hook_ends(pics, hook and hook["until"])
     tags = ("", "-clean") if clean_path and chapter is None else ("",)
     hks = [None if e is None else {"spec": hook, "end": e} for e in ends]
@@ -637,15 +657,19 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
                        lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines,
-                       files=[os.path.join(clipdir, clip_key(h) + ".mov") for h in hashes[""]])
+                       files=[os.path.join(clipdir, clip_key(h) + ".mov") for h in hashes[""]], punch=punch_lines)
 
-    views_path = os.path.join(out, workspace.VIEWS)
+    views_path, punch_path = os.path.join(out, workspace.VIEWS), os.path.join(out, workspace.PUNCH)
     if chapter is None:  # a chapter render leaves the whole render's files as they are
         if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
-        if os.path.exists(views_path): os.remove(views_path)  # the same: written with final.mov
+        for path in (views_path, punch_path, os.path.join(out, "final.mov")):
+            if os.path.exists(path): os.remove(path)  # the same: written with final.mov (an older final.mov would
+            # outlive its punch.json if this run stops early, and postaudio would then miss its punched joins)
     else:  # an older chapterNN.mov would sit next to a newer sound.wav: written again once its clips are ready
         for f in (f"chapter{chapter:02d}.mov", f"list-chapter{chapter:02d}.txt"):
             if os.path.exists(os.path.join(out, f)): os.remove(os.path.join(out, f))
+    punch_record = {"lines": punch_lines + [x for x in skipped if x.startswith("punch-in")],
+                    "joins": [{"n": k, "t": round(tl.joins()[k].sound, 6)} for k in punched]}
 
     even = lambda x: int(round(x * scale / 2)) * 2
     jobs_of = {}  # hash -> [(clip, tag)]: two clips with the same hash are one encode
@@ -728,6 +752,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
             with open(views_path, "w", encoding="utf-8") as f:
                 json.dump([{"from": round(a / fps, 6), "to": round(b / fps, 6), "view": v}
                            for (a, v), b in zip(switches, ends)], f, indent=1)
+        if punch_record["lines"]:
+            with open(punch_path, "w", encoding="utf-8") as f: json.dump(punch_record, f, ensure_ascii=False, indent=1)
     if clean_path and done["-clean"] == len(pics):
         concat(out, [clip_key(h) for h in hashes["-clean"]], clean_path, "list-clean")
         res.clean = clean_path
@@ -801,6 +827,9 @@ def main(argv=None):
     if factor > 1 and a.panel and levels.runs("illustration", level):
         check_panel(P, a.panel, factor, resolution)
     shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
+    punch = v.edit().get("punch") if v else None  # edit.json's (src/vtk/punch.py); without --name, on
+    sfx = v.path(workspace.SFX) if v and levels.runs("sfx", level) else None  # its whooshes take their joins
+    cues = workspace.load(sfx) if sfx and os.path.exists(sfx) else ()
     branded = hook is not None or P.get("views") is not None  # the hook and the pip's frame draw with the brand
     try:  # a long video's (src/vtk/chapters.py); a short never reads them
         chs = chapters_mod.parse(v.edit().get("chapters")) if v and preset.kind(P) == "long" else []
@@ -816,12 +845,12 @@ def main(argv=None):
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
-                        clean_video=clean if final else None, hook=hook, shots=shots,
+                        clean_video=clean if final else None, hook=hook, shots=shots, punch=punch, cues=cues,
                         brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level, burn=burn,
                         chapters=chs, chapter=a.chapter, jobs=a.jobs)
     except RenderError as e:
         raise SystemExit(str(e))
-    for line in r.shots: print(line)
+    for line in r.shots + r.punch: print(line)
     if a.chapter is not None:  # render_plan printed its clips
         print(f"chapter {a.chapter}:", r.chapter or "run again to finish; it only comes out with all its clips")
         return r

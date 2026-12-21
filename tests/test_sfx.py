@@ -111,6 +111,15 @@ class Name(unittest.TestCase):
         out = self.main(["check", "--name", "clip"])
         self.assertIn("#1: t=8.0 outside the video", out)
 
+    def test_check_name_refuses_a_whoosh_on_a_join_the_final_render_punched(self):
+        self.write("sfx.json", [{"t": 4.0, "sound": "whoosh-short"}])
+        self.assertEqual(self.main(["check", "--name", "clip"]), "ok: 1 effects\n")
+        os.mkdir(os.path.join(self.dir, "render"))
+        self.write(os.path.join("render", "punch.json"), {"lines": [], "joins": [{"n": 0, "t": 4.0}]})
+        out = self.main(["check", "--name", "clip"])
+        self.assertIn("#0: whoosh at 4.0s on the join 4.00s-4.00s, which has punch-in and whoosh", out)
+        self.assertIn("run render.py again", out)
+
     def test_check_explicit_sfx_wins(self):
         self.write("sfx.json", [{"t": 8.0, "sound": "click"}])
         other = os.path.join(self.tmp.name, "other.json")
