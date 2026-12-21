@@ -2,16 +2,18 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=882, height=850" />
+    <meta name="viewport" content="width={{panel-w}}, height={{panel-h}}" />
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
     <link rel="stylesheet" href="assets/brand.css" />
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
-      html, body { width: 882px; height: 850px; overflow: hidden; background: var(--ground); }
-      #root { position: relative; width: 882px; height: 850px; font-family: "brand-text"; color: var(--ink); }
+      html, body { width: var(--panel-w); height: var(--panel-h); overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: var(--panel-w); height: var(--panel-h); font-family: "brand-text"; color: var(--ink); }
+      /* the content box: clear of the camera on a 16:9 canvas (--content-*, assets/brand.css) */
+      #stage { position: absolute; left: var(--content-x); top: var(--content-y); width: var(--content-w); height: var(--content-h); }
 
       /* spreadsheet */
-      #sheet { position: absolute; left: 61px; top: 170px; width: 760px; height: 470px; background: var(--surface);
+      #sheet { position: absolute; left: calc((100% - 760px) / 2); top: calc((100% - 470px) / 2 - 20px); width: 760px; height: 470px; background: var(--surface);
                border-radius: 22px; border: 2px solid var(--line); overflow: hidden; }
       .bar { height: 56px; background: color-mix(in srgb, var(--surface), var(--ink) 6%); display: flex; align-items: center; padding: 0 22px; gap: 10px; }
       .dot { width: 14px; height: 14px; border-radius: 50%; background: color-mix(in srgb, var(--surface), var(--ink) 12%); }
@@ -40,8 +42,9 @@
     </style>
   </head>
   <body>
-    <div id="root" data-variant="default" data-composition-id="main" data-start="0" data-duration="19.2" data-width="882" data-height="850">
-      <div id="sheet" class="clip" data-start="0" data-duration="19.2" data-track-index="0">
+    <div id="root" data-variant="default" data-composition-id="main" data-start="0" data-duration="19.2" data-width="{{panel-w}}" data-height="{{panel-h}}">
+      <div id="stage" class="clip" data-start="0" data-duration="19.2" data-track-index="0">
+      <div id="sheet">
         <div class="bar"><div class="dot"></div><div class="dot"></div><div class="dot"></div>
           <div class="fname">boss_spreadsheet.xlsx</div></div>
         <div class="fx"><span class="lbl">fx</span><span id="formula"></span></div>
@@ -55,12 +58,13 @@
         </table>
       </div>
 
-      <div id="boss" class="clip" data-start="0" data-duration="19.2">
+      <div id="boss">
         <img id="worker" src="assets/man_office_worker_3d_default.png" />
         <img id="angry" src="assets/face_with_symbols_on_mouth_3d.png" />
         <img id="anger" src="assets/anger_symbol_3d.png" />
       </div>
-      <div id="fast" class="clip" data-start="0" data-duration="19.2">⚡ in 2 seconds</div>
+      <div id="fast">⚡ in 2 seconds</div>
+      </div>
     </div>
     <script>
       window.__timelines = window.__timelines || {};
