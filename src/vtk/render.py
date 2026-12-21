@@ -57,6 +57,13 @@ ffmpeg filter string or an object with a LUT, its mix, a white balance and vibra
 Zoom (optional): a plan.json piece with "z": 1.1 zooms only the camera window (slide and captions don't change).
 Without "z", or "z": 1, no zoom. Maximum 1.2 (skill rule).
 
+Punch-in (src/vtk/punch.py, its craft rules there): where the camera fills the canvas (a camera-only preset, the
+"camera" view), its scale alternates between 1.0 and the preset's "punch" "scale" at each join, through the same zoom
+(zoom_crop), except on a join with a J/L-cut, a whoosh (sfx.json, when the level runs the sound effects), a view
+change or a piece with a plan zoom. edit.json "punch" (render_plan's punch) turns it off or sets one join's scale;
+RenderResult.punch says where it was skipped or refused. A clip at 1.0 keeps its hash: turning it on redoes only the
+punched clips.
+
 Illustration (optional, skill illustrations): --panel videos/<name>/illustration.mp4 puts that video in place of the
 cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.slide; slide_crop is not used (but is
 still checked). Panel shorter than the video: freezes on the last frame.
@@ -78,9 +85,9 @@ Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoke
 line break follows the spoken language (lang.break_cost): main() resolves it as cuts.py does (caption_lang).
 
 Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
-level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
-"illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every level: raising the
-level re-renders, it never re-cuts.
+level in levels.STEPS, render leaves it out: "captions", "punch" (the punch-in), "zoom" (the plan's "z"), "hook",
+"cover" (clean.mp4) and "illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every
+level: raising the level re-renders, it never re-cuts.
 """
 import argparse, hashlib, json, math, os, re, sys, time
 from dataclasses import dataclass, field
@@ -93,6 +100,7 @@ from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, loo
 from vtk import lang as lng
 from vtk import levels
 from vtk import shots as shots_mod
+from vtk import punch as punch_mod
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
@@ -124,6 +132,7 @@ class RenderResult:
     lcuts: int = 0
     skipped: list = field(default_factory=list)  # levels.skipped()'s lines: what the edit level left out
     shots: list = field(default_factory=list)  # shots.switches' lines: where each edit.json shot landed
+    punch: list = field(default_factory=list)  # punch.scales' lines: the punch-ins, where skipped or refused
 
 
 def zoom_crop(crop, z, eye=EYE_LINE):
@@ -357,12 +366,13 @@ def sound_cmd(plan, nframes, P, video, out):
             "-c:a", "pcm_s16le", "-ar", str(AR), "-f", "wav", out]
 
 
-def clips(tl, zooms, switches=None, frame=None):
+def clips(tl, zooms, switches=None, frame=None, punch=None):
     """check_plan's (Timeline, zooms) -> the picture clips: [(piece-like dict, frames, zoom, start in the final video)].
     The dict is what clip_cmd and clip_hash read: camera source "s"/"e", captions "ev"/"wt" relative to the clip,
     blur of that recording window and, when the slide comes from another piece, "ss"/"bs". switches: shots.switches'
     [(frame, view)] (None: a preset without views): a clip is also cut where the view changes, and gets "view" (a pip
-    also gets `frame`, shots.frame's)."""
+    also gets `frame`, shots.frame's). punch: punch.scales' per piece: the zoom of its camera-full clips (a camera-only
+    preset's, the "camera" view's) where not None."""
     out, cuts = [], [f for f, _ in switches or []]
     for p in tl.clips():
         edges = [p.f0] + [f for f in cuts if p.f0 < f < p.f0 + p.n] + [p.f0 + p.n]
@@ -376,7 +386,8 @@ def clips(tl, zooms, switches=None, frame=None):
             if switches:
                 c["view"] = [v for f, v in switches if f <= a][-1]
                 if c["view"] == "pip" and frame: c["frame"] = frame
-            out.append((c, b - a, zooms[p.cam], t0))
+            full = c.get("view") in (None, "camera")  # punch.scales gives None on a preset with no camera-full clip
+            out.append((c, b - a, punch[p.cam] if full and punch and punch[p.cam] is not None else zooms[p.cam], t0))
     return out
 
 
@@ -455,7 +466,8 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None):
+                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, punch=None,
+                cues=()):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
@@ -463,16 +475,18 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     clean_video: path of the uncaptioned picture (videos/<name>/clean.mp4), written once every clean clip is ready and
     deleted until then; None: not made. hook: edit.json's "hook" (src/vtk/hook.py; None: no overlay), drawn with
     brand (brand.load()'s slots; None: the default brand) on the captioned clips before its "until". level: the
-    edit level (src/vtk/levels.py): below it the captions, the plan's zooms, the hook, the panel and clean_video are
-    left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
+    edit level (src/vtk/levels.py): below it the captions, the punch-in, the plan's zooms, the hook, the panel and
+    clean_video are left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
     (src/vtk/shots.py; None: views.default throughout), on a preset with views; the pip's frame color is a brand slot
-    too, and out/views.json is written with final.mov. Raises RenderError."""
+    too, and out/views.json is written with final.mov. punch: edit.json's "punch" (src/vtk/punch.py; None: on), with
+    cues (sfx.json's: a whoosh takes its join) from level 2; its lines in RenderResult.punch. Raises RenderError."""
     skipped = []
     def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
         line = used and levels.skipped(step, level)
         if line: skipped.append(line); print(line)
         return bool(line)
     show_captions = not skip("captions", any(c.get("ev") for c in plan))
+    zoomed = punch_mod.zoomed(plan)  # before the level drops the zooms: the author's zoom still wins over a punch-in
     if skip("zoom", any(float(c.get("z", 1)) > 1.001 for c in plan)): plan = [dict(c, z=1) for c in plan]
     if skip("hook", hook is not None): hook = None
     if skip("illustration", bool(panel)): panel = None
@@ -523,6 +537,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         frame = shots_mod.frame(views, brand) if views and "pip" in used else None
     except shots_mod.ShotsError as e:
         raise RenderError(f"render: {e}")
+    wants = len(plan) > 1 and punch is not False and punch_mod.camera_full(P, used)
+    try:  # each piece's punch-in (src/vtk/punch.py), unless the level leaves it out
+        pz, punch_lines = (None, []) if skip("punch", wants) else punch_mod.scales(tl, P, switches, punch, zoomed, cues)
+    except punch_mod.PunchError as e:
+        raise RenderError(f"render: {e}")
     errs = check_source(P["source"], size, plan, **camera_shape(P, used))
     if errs:
         raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
@@ -539,13 +558,14 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     except look.LookError as e:
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
-    pics = clips(tl, zooms, switches, frame)
+    pics = clips(tl, zooms, switches, frame, pz)
     ends = hook_ends(pics, hook and hook["until"])
     clean(out, len(pics))
     sound(out, plan, tl.frames, P, video)
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
-                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines)
+                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines,
+                       punch=punch_lines)
 
     if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
     views_path = os.path.join(out, workspace.VIEWS)
@@ -639,15 +659,18 @@ def main(argv=None):
     hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
     level = levels.of_video(v)
     shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
+    punch = v.edit().get("punch") if v else None  # edit.json's (src/vtk/punch.py); without --name, on
+    sfx = v.path(workspace.SFX) if v and levels.runs("sfx", level) else None  # its whooshes take their joins
+    cues = workspace.load(sfx) if sfx and os.path.exists(sfx) else ()
     branded = hook is not None or P.get("views") is not None  # the hook and the pip's frame draw with the brand
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
-                        clean_video=clean if final else None, hook=hook, shots=shots,
+                        clean_video=clean if final else None, hook=hook, shots=shots, punch=punch, cues=cues,
                         brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level)
     except RenderError as e:
         raise SystemExit(str(e))
-    for line in r.shots: print(line)
+    for line in r.shots + r.punch: print(line)
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"
           + (f"; {r.jcuts} J-cuts" if r.jcuts else "") + (f"; {r.lcuts} L-cuts" if r.lcuts else ""))
     if r.final:

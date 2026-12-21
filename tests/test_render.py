@@ -713,6 +713,16 @@ class Name(unittest.TestCase):
             render.main(["--video", "rec.mov", "--plan", "p.json", "--out", "o"])
         self.assertIn("--preset or --name is required", err.getvalue())
 
+    def test_punch_comes_from_edit_json_and_the_whooshes_from_sfx_json_at_their_level(self):
+        c = self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
+        self.assertEqual((c["punch"], c["cues"]), (None, ()))  # no key: on; no sfx.json: no whoosh
+        cues = [{"t": 1.0, "sound": "whoosh-short"}]
+        dump(cues, os.path.join(self.dir, "sfx.json"))
+        for level, want in ((3, cues), (2, ())):  # below the sfx step's level no whoosh is mixed: none takes a join
+            dump({"punch": False, "level": level}, os.path.join(self.dir, "edit.json"))
+            c = self.main(["--name", "clip", "--video", "rec.mov", "--preview"])
+            self.assertEqual((c["punch"], c["cues"]), (False, want), level)
+
     def test_shots_come_from_edit_json_and_a_views_preset_gets_the_brand(self):
         self.assertIsNone(self.main(["--name", "clip", "--video", "rec.mov", "--preview"])["shots"])
         dump({"shots": [{"from": 1, "to": 2, "view": "camera"}]}, os.path.join(self.dir, "edit.json"))
