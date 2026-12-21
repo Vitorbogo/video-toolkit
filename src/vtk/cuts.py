@@ -20,8 +20,8 @@ stream starts later (src/vtk/clock.py). plan.json, edit-plan.md and edit.json ar
 before that clock (no "clock": "pts") was measured on the audio's own samples, ~0.1 s early, and so was the edit.json
 written against it: cuts.py refuses it until `src/vtk/clock.py --name <name> --video RECORDING.mov` converts the video
 once (otherwise edit-plan.md and edit.json would read different clocks). The conversion moves the edit.json times read
-off the transcript or the audio (cut, keep, trim, jcut, lcut, pause, intro, outro); zoom, blur and chapters were read
-off the picture and stay.
+off the transcript or the audio (cut, keep, trim, jcut, lcut, pause, intro, outro); zoom and blur were read off the
+picture and stay, and so do chapters (a YouTube timestamp is whole seconds: the ~0.1 s is nothing).
 
 edit.json (optional; times in seconds in the original recording). Every key is in EDIT_KEYS below; the engine's
 (cut, keep, fillers, style...: src/vtk/engine.py) and ours (trim, zoom, blur, lang...):
@@ -96,6 +96,17 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             Left out: 4 (every step, as before levels). cuts.py only checks it (anything but 1-4 is
                             refused, before the slow part): the plan is the same at every level, so raising it never
                             re-runs the cuts; render.py and the later scripts skip what the level leaves out
+  "chapters": [{"at": 0, "title": "Intro"}, {"at": 95.2, "title": "Setup", "approved": "3f9a1c2e"}]  a long video's
+                            chapters (preset kind "long"; a short never reads them), "at" in recording time: the
+                            agent proposes them from the transcript, the author confirms. edit-plan.md then groups the
+                            removals by chapter, each with its length before and after the cuts: the obvious ones
+                            (silence, filler, stutter, a retake a cue confirmed) accepted and collapsed with a count,
+                            the rest (a retake the engine only guessed among them) in full, for the author to review
+                            chapter by chapter. "approved": the stamp edit-plan.md gives for that chapter once the
+                            author approves it; it changes when the chapter's cuts or possible retakes change, which
+                            asks again. YouTube's rules (craft rules, src/vtk/chapters.py: the first at 0:00, at least
+                            3, each 10 s or more of final video) refuse the whole list in edit-plan.md's warnings; a
+                            bad form (not a list, no title, an "at" not after the one before) exits before the slow part
   "shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]  the view of a stretch of a horizontal screen + camera
                             video, drawn by render.py (src/vtk/shots.py): "pip" (the screen, the camera in its corner
                             box), "camera" (the camera fills the canvas) or "screen" (no camera). The rest takes the
@@ -135,10 +146,12 @@ it (src/vtk/timeline.py; an old plan's piece-relative "blur" is still read). "j"
 (lead < 0) into this piece (render.py).
 """
 import argparse, json, math, os, shutil, sys
+from typing import NamedTuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import caption_text
+from vtk import chapters
 from vtk import clock
 from vtk import engine as ev
 from vtk import ff
@@ -174,6 +187,7 @@ EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", 
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validates it; the scripts after the cuts use it
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
+EDIT_KEYS += ("chapters",)  # a long video's (src/vtk/chapters.py): the review by chapter and the YouTube timestamps
 EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
 
 
@@ -256,8 +270,16 @@ def finish(words, reason, spans, fps, total, warnings):
     return final
 
 
+class Removal(NamedTuple):
+    start: float
+    end: float
+    why: str               # "filler, silence": what edit-plan.md shows
+    words: str             # the removed words in it
+    guessed: bool = False  # it removes a retake the engine guessed (engine.GUESSED_RETAKE): no cue confirmed it
+
+
 def removals(words, reason, spans, total, trims=(), fps=30.0):
-    """Removals from the final pieces (opening, gaps, end): (start, end, reasons, words).
+    """Removals from the final pieces (opening, gaps, end): [Removal].
     Reasons = those of the removed words inside, "trim" if an edit.json trim covers the gap, and "silence" when most
     of it has no word. A gap under MIN_ROW (or one frame) is no row: it shows as "0.0 s" and there is nothing to
     review (an opening of one frame; a gap between pieces is at least MIN_GAP)."""
@@ -270,7 +292,8 @@ def removals(words, reason, spans, total, trims=(), fps=30.0):
         if any(min(y, float(t[1])) - max(x, float(t[0])) > 0.01 for t in trims): why.add("trim")
         why = sorted(why)
         if sum(max(0, overlap(x, y, w)) for w, _ in ins) < (y - x) / 2 or not why: why.append("silence")
-        out.append((x, y, ", ".join(why), " ".join(w["w"] for w, r in ins if r)))
+        out.append(Removal(x, y, ", ".join(why), " ".join(w["w"] for w, r in ins if r),
+                           any(r == ev.GUESSED_RETAKE for _, r in ins)))
     return out
 
 
@@ -458,12 +481,14 @@ def opening(plan, fps):
 
 
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
-           max_duration=None, kind="short", shots=()):
+           max_duration=None, kind="short", chs=None, shots=()):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
     max_duration = edit.json's "max_duration" (None: DEFAULT_MAX_DURATION for a short, no target for a long video).
     kind = the preset's (preset.kind): the opening warning and the default target are a "short"'s only.
+    chs = a long video's chapters (chapters.parse, that keep chapters.refusal's rules; None: one group): its removals are
+    grouped by chapter (by_chapter) in place of the one table. A short ignores them.
     shots = shots.switches()' lines for edit.json "shots" (where each lands, or why it is not in the video)."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
@@ -530,12 +555,63 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     if shots:
         o.append("## Shots (views; recording time -> final time; judge them on the preview)\n")
         o += [f"- {line}" for line in shots] + [""]
-    if maybe:
+    if maybe and short:  # a long video's go in their chapter
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")
         o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in maybe] + [""]
-    o += ["## Removals\n", "| Original | Removed | Reason | Words |", "|---|---|---|---|"]
-    o += [f"| {mmss(s)} | {e - s:.1f} s | {why} | {txt[:80]} |" for s, e, why, txt in removed]
+    if short: o += ["## Removals\n"] + table(removed)
+    else: o += by_chapter(plan, removed, maybe, chs or [], total, fps)
     return "\n".join(o) + "\n"
+
+
+def table(rows):
+    """edit-plan.md's table of removals."""
+    return (["| Original | Removed | Reason | Words |", "|---|---|---|---|"]
+            + [f"| {mmss(s)} | {e - s:.1f} s | {why} | {txt[:80]} |" for s, e, why, txt, *_ in rows])
+
+
+def by_chapter(plan, removed, maybe, chs, total, fps):
+    """A long video's removals, chapter by chapter (src/vtk/chapters.py): a summary, then each chapter's approval, its
+    obvious cuts collapsed with a count, its doubtful ones in full and its possible retakes. chs = chapters that keep
+    the craft rules (chapters.refusal None), or [] for one group, the whole video."""
+    tl = timeline.Timeline(plan, fps)
+    o = [] if chs else ["No chapters to group by (none in edit.json, or refused: see the warnings): propose them from "
+                        "the transcript (where the topic changes, each with a title), and once the author confirms them "
+                        "write \"chapters\" and run again with --force.\n"]
+    spans = chapters.spans(chs, tl) or [chapters.Span(0, "Whole video", (0.0, plan[-1]["e"]), (0.0, tl.duration))]
+    groups, retakes = (chapters.group(removed, chs), chapters.group(maybe, chs)) if chs else ([removed], [maybe])
+    stamps = [chapters.signature(g, rt) for g, rt in zip(groups, retakes)]
+    state = [("no" if c.approved is None else "yes" if c.approved == st else "changed")
+             for c, st in zip(chs, stamps)] or ["-"]
+    ends = [sp.rec[1] for sp in spans[:-1]] + [total]  # the last chapter runs to the recording's end
+    ob = [[r for r in g if chapters.obvious(r.why, r.guessed)] for g in groups]
+    o += ["## Chapters (reviewed one at a time: the obvious cuts are accepted, the doubtful ones are the author's; "
+          "Starts is final time)\n", "| # | Starts | Title | Before -> after | Obvious | Doubtful | Approved |",
+          "|---|---|---|---|---|---|---|"]
+    o += [f"| {sp.n + 1} | {ev.stamp(sp.final[0])} | {sp.title} | {ev.stamp(end - sp.rec[0])} -> "
+          f"{ev.stamp(sp.final[1] - sp.final[0])} | {len(k)} | {len(g) - len(k)} | {st} |"
+          for sp, end, g, k, st in zip(spans, ends, groups, ob, state)] + [""]
+    for sp, end, g, k, st, stamp, rt in zip(spans, ends, groups, ob, state, stamps, retakes):
+        o.append(f"## Chapter {sp.n + 1}: {sp.title}\n" if chs else "## Whole video\n")
+        o.append(f"Recording {mmss(sp.rec[0])}-{mmss(end)}, final {ev.stamp(sp.final[0])}-{ev.stamp(sp.final[1])}.")
+        if chs:
+            o.append({"no": f"Not approved yet: once the author approves it, write \"approved\": \"{stamp}\" in its "
+                            "item of \"chapters\".",
+                      "yes": "Approved.",
+                      "changed": "Approved, but its cuts or possible retakes changed since: review it again "
+                                 f"(then \"approved\": \"{stamp}\")."}[st])
+        kinds = {}
+        for r in k: kinds[r.why] = kinds.get(r.why, 0) + 1
+        o.append(f"\nObvious cuts, accepted: {len(k)}"
+                 + (" (" + "; ".join(f"{why}: {n}" for why, n in kinds.items()) + ")." if k else "."))
+        if k: o += ["\n<details><summary>The obvious cuts</summary>\n"] + table(k) + ["\n</details>"]
+        doubt = [r for r in g if not chapters.obvious(r.why, r.guessed)]
+        o.append(f"\nDoubtful cuts, to review: {len(doubt)}." + ("\n" if doubt else ""))
+        if doubt: o += table(doubt)
+        if rt:
+            o.append("\nPossible retakes (not cut: decide and put them in \"cut\" in edit.json):\n")
+            o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in rt]
+        o.append("")
+    return o
 
 
 def main():
@@ -572,6 +648,8 @@ def main():
     except hook.HookError as e: sys.exit(f"ERROR: {e}")
     try: levels.of(edit)
     except levels.LevelError as e: sys.exit(f"ERROR: {e}")
+    try: chs = chapters.parse(edit.get("chapters")) if preset.kind(P) == "long" else []  # a short never reads them
+    except chapters.ChapterError as e: sys.exit(f"ERROR: {e}")
     try:  # the shots' form before the slow part; against the recording's length below
         views = shots_mod.views(P)
         shots_mod.check(edit.get("shots"), math.inf, views, P)
@@ -600,12 +678,16 @@ def main():
         sys.exit(f"cuts: {e}")
     try: hook.check(edit.get("hook"), timeline.Timeline(plan, fps).frames[0] / fps)
     except hook.HookError as e: sys.exit(f"ERROR: {e} (plan.json not written)")
+    why_chs = chs and chapters.refusal(chs, timeline.Timeline(plan, fps))
+    if why_chs:  # craft rule: the whole list goes, as YouTube does; the review falls back to one group
+        warnings.append(f"chapters refused: {why_chs}. Fix \"chapters\" in edit.json and run again with --force")
+        chs = []
     shot_lines = shots_mod.switches(timeline.Timeline(plan, fps), shots, views["default"])[1] if shots else []
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
     md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
-                max_duration=max_duration, kind=preset.kind(P), shots=shot_lines)
+                max_duration=max_duration, kind=preset.kind(P), chs=chs, shots=shot_lines)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

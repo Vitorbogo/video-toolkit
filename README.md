@@ -112,6 +112,9 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      style, pauses, extra_fillers  engine.py keys
 #      level 2                       edit level, 1 to 4 (left out: 4): python3 src/vtk/levels.py lists what each
 #                                    adds; the later scripts skip what it leaves out and say so
+#      chapters [{"at": 0, "title": "Intro"}, ...]  a long video's chapters (src/vtk/chapters.py): edit-plan.md
+#                                    groups the removals by chapter (obvious ones collapsed, doubtful ones in full),
+#                                    each approved with its "approved" stamp; YouTube's rules refuse a broken list
 #    zoom is optional and off: only if the jump cuts feel abrupt (--zoom suggests, edit.json decides)
 #    --no-scenes ignores slide changes when placing cuts
 #    --force rebuilds plan.json (the previous one goes to plan.json.bak); captions edited directly in plan.json are lost

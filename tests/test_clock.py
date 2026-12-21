@@ -19,7 +19,7 @@ OLD = {"source": "x", "audio": "/r.mov", "duration": 10.0, "lang": "pt",
 EDIT = {"lang": "pt", "style": "podcast", "replace": {"a": "b"}, "pauses": {"max": 0.5},
         "cut": [[0.9, 5.6, "note"]], "keep": [[94.9, 96.1]], "trim": [[10.42, 10.95, "smack"]],
         "blur": [[2.0, 3.0, 10, 20, 30, 40, "plate"]], "zoom": [[12.0, 1.1]], "jcut": [[72.63, "both", "n"]],
-        "lcut": [[40.0, 0.25]], "pause": [[30.0, 1.2, "n"]], "chapters": [[0, "Intro"], [95.0, "Two"]],
+        "lcut": [[40.0, 0.25]], "pause": [[30.0, 1.2, "n"]], "chapters": [{"at": 0, "title": "Intro"}, {"at": 95.0, "title": "Two"}],
         "intro": 7.0, "outro": 65.5}
 
 
@@ -33,7 +33,7 @@ class Shift(unittest.TestCase):
         self.assertEqual(e["lcut"], [[40.1, 0.25]])  # the length is not a time
         self.assertEqual(e["pause"], [[30.1, 1.2, "n"]])
         self.assertEqual((e["intro"], e["outro"]), (7.1, 65.6))  # measured on the audio (RMS), per the skill
-        # read off the picture (a frame, a player): already pts, they stay
+        # read off the picture (a frame, a player): already pts, they stay; chapters are whole-second timestamps
         for k in ("blur", "zoom", "chapters"): self.assertEqual(e[k], EDIT[k])
         for k in ("lang", "style", "replace", "pauses"): self.assertEqual(e[k], EDIT[k])
         self.assertEqual(EDIT["cut"], [[0.9, 5.6, "note"]])  # the original is not touched

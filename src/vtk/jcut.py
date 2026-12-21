@@ -130,7 +130,7 @@ def silent_footage(A, B):
 def gap_reasons(removed, a, b):
     """Reasons of the removals between a and b (recording time), from cuts.removals()."""
     out = set()
-    for x, y, why, _ in removed:
+    for x, y, why, *_ in removed:
         if y > a + 0.005 and x < b - 0.005: out |= {w.strip() for w in why.split(",")}
     return out
 
