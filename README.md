@@ -109,7 +109,7 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      shots [{"from": 12, "to": 31.5, "view": "camera"}]  horizontal screen + camera: the view of a stretch
 #                                    (pip, camera, screen; the rest the preset's views.default): edit-plan.md
 #                                    "Shots" says where each lands; drawn by render.py
-#      punch [{"at": 41.2, "scale": 1.0}]  the punch-in on one join (src/vtk/punch.py; false: none in this video)
+#      punch [{"at": 41.2, "punch": false}]  no change of framing on that join (src/vtk/punch.py; false: none in this video)
 #      style, pauses, extra_fillers  engine.py keys
 #      level 2                       edit level, 1 to 4 (left out: 4): python3 src/vtk/levels.py lists what each
 #                                    adds; the later scripts skip what it leaves out and say so

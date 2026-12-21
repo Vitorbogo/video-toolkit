@@ -599,7 +599,8 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
         o.append("## Shots (views; recording time -> final time; judge them on the preview)\n")
         o += [f"- {line}" for line in shots] + [""]
     if punch_lines:
-        o.append("## Punch-in (drawn by render.py; joins in final time; judge it on the preview)\n")
+        o.append("## Punch-in (drawn by render.py; joins in final time; as of this run's edit level and sfx.json: a later "
+                 "change of either is in render.py's lines and punch.json; judge it on the preview)\n")
         o += [f"- {line}" for line in punch_lines] + [""]
     if maybe and short:  # a long video's go in their chapter
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")

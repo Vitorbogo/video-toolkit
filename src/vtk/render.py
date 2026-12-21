@@ -590,8 +590,9 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
 
     if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
     views_path, punch_path = os.path.join(out, workspace.VIEWS), os.path.join(out, workspace.PUNCH)
-    for path in (views_path, punch_path):
-        if os.path.exists(path): os.remove(path)  # the same: written with final.mov
+    for path in (views_path, punch_path, os.path.join(out, "final.mov")):
+        if os.path.exists(path): os.remove(path)  # the same: written with final.mov (an older final.mov would
+        # outlive its punch.json if this run stops early, and postaudio would then miss its punched joins)
     punch_record = {"lines": punch_lines + [x for x in skipped if x.startswith("punch-in")],
                     "joins": [{"n": k, "t": round(tl.joins()[k].sound, 6)} for k in punched]}
 
