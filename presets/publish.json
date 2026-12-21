@@ -28,7 +28,7 @@
   "checklist": [
     "Audio from postaudio.py (its ok line), not the render's track mixed by hand",
     "Burned-in captions checked on a phone (the TikTok interface does not cover the text)",
-    "Cover chosen as recommended above",
+    {"step": "cover", "text": "Cover chosen as recommended above"},
     "Listen to the splices with headphones before posting",
     "Keep the original recording until the video is published"
   ]

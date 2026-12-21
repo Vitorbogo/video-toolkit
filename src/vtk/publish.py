@@ -5,6 +5,9 @@ The creative part (titles, description, hashtags, cover recommendation) is writt
 videos/<name>/meta.json, following .claude/skills/publish-video/SKILL.md, in the language spoken in the video.
 This script is the DETERMINISTIC part: checks types and platform limits (presets/publish.json), hashtag format,
 the chosen cover (thumb.json + files in covers/) and the duration, and builds the final file.
+Below the cover's edit level (edit.json "level", src/vtk/levels.py) there is no cover: meta.json needs no "cover"
+(one left there is ignored, with a WARNING), thumb.json and covers/ are not checked, and publish.md says nothing about
+a cover. A checklist item {"step": ..., "text": ...} in presets/publish.json is listed only when that step runs.
 Same inputs (meta.json, thumb.json, preset, video duration) = same publish.md, byte for byte (no date).
 Exits with code 1 on any ERROR: nothing is generated and an old publish.md becomes publish.md.stale.
 WARNINGS go at the top of publish.md.
@@ -22,7 +25,8 @@ one goes up). An author's other cadence lives in profile/<author>/channel.md; th
 
 Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
 the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
-so is an .srt older than plan.json (it may hold captions the plan no longer has).
+so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
+there are none, and none is needed.
 
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
@@ -31,6 +35,7 @@ import argparse, json, os, re, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import ff
 from vtk import lang as lng
+from vtk import levels
 from vtk import preset as preset_mod
 from vtk import video as workspace
 
@@ -150,10 +155,11 @@ def duration(video):
         raise ValueError(f"could not read the duration of {video}: {e}")
 
 
-def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
+def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: file names in covers/ or None;
-    spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None (not checked)."""
+    spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None (not checked);
+    cover: False below the cover's level: "cover", thumb and covers are not checked."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -162,6 +168,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
         return [f"meta.json uses the old Portuguese key '{k}': rename it to '{OLD_KEYS[k]}'" for k in old], []
     has = lambda k: k in M and M[k] not in ("", [], {}, None)
     for k in FIELDS:
+        if k == "cover" and not cover: continue
         if not has(k): errors.append(f"required field missing or empty: {k} ({FIELDS[k]})")
     for k in ("description", "tiktok_caption", "hashtags_reason"):
         if has(k) and not text(M[k]): errors.append(f"{k} must be text")
@@ -177,7 +184,9 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
                 if p not in h: errors.append(f"hashtags.{p} missing (empty list [] if there are none)")
                 elif not (isinstance(h[p], list) and all(isinstance(x, str) for x in h[p])): errors.append(f"hashtags.{p} must be a list of texts")
     c = M.get("cover")
-    if has("cover"):
+    if "cover" in M and not cover:
+        warnings.append("\"cover\" in meta.json ignored: this video's edit level makes no cover")
+    elif has("cover"):
         if not isinstance(c, dict): errors.append('cover must be {"variant": "...", "reason": "..."}')
         else:
             for k in ("variant", "reason"):
@@ -251,6 +260,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None):
         elif dur > yt["short_max_duration_s"]:
             warnings.append(f"video is {dur:.1f} s long: above {yt['short_max_duration_s']} s, YouTube does not treat it as a Short (it becomes a regular vertical video).")
 
+    if not cover:
+        return errors, warnings
     var, reason = M["cover"]["variant"], M["cover"]["reason"]
     if reason.strip().upper().startswith("PROVIS"):
         errors.append("cover still provisional: look at the thumb.py covers and update cover.variant and cover.reason")
@@ -284,14 +295,32 @@ def subtitles(v, spoken, long):
     return names, errors
 
 
-def render(name, M, P, dur, thumb, warnings, used=None, subs=()):
-    """Builds publish.md. Depends only on the inputs (no date, no absolute path).
-    used: covers/covers.json from thumb.py (actual times, including the neutral-face "auto" ones). subs: the .srt
-    file names (subtitles())."""
-    yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
+def cover_section(M, thumb, used):
     var = M["cover"]["variant"]
     files = cover_files(var)
     vinfo = next((v for v in (thumb or {}).get("variants") or [] if isinstance(v, dict) and v.get("name") == var), None)
+    o = ["## Cover\n", f"**Recommended: variant {var}.** {M['cover']['reason']}\n",
+         f"- Files: `{files['9x16']}` (vertical) and `{files['16x9']}` (YouTube)"]
+    t = ((used or {}).get(var) or {}).get("vertical", {}).get("time_s")
+    if t is None and vinfo and isinstance(vinfo.get("vertical"), dict):
+        t = vinfo["vertical"].get("time_s")
+    if isinstance(t, (int, float)) and not isinstance(t, bool):
+        o.append(f"- TikTok: in the cover editor, pick the frame at ~{t:g} s (the frame used in variant {var}).")
+    o.append("- YouTube: upload the 16:9 cover as a custom thumbnail. _For Shorts, check whether Studio accepts a custom thumbnail in your case (not verified)._\n")
+    return o
+
+
+def checklist(P, level):
+    """The preset's checklist at this level: a {"step", "text"} item only when levels.runs(step)."""
+    return [c if isinstance(c, str) else c["text"] for c in P["checklist"]
+            if isinstance(c, str) or levels.runs(c["step"], level)]
+
+
+def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, subs=()):
+    """Builds publish.md. Depends only on the inputs (no date, no absolute path).
+    used: covers/covers.json from thumb.py (actual times, including the neutral-face "auto" ones);
+    level: the edit level: no cover section below the cover's. subs: the .srt file names (subtitles())."""
+    yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     clip = lambda s, n: " ".join(s[:n].split()) + ("…" if len(s) > n else "")  # on a single line
     mmss = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
     o = [f"# Publish — {name}\n"]
@@ -299,15 +328,7 @@ def render(name, M, P, dur, thumb, warnings, used=None, subs=()):
              + (f" · duration {mmss(dur)}" if dur else "") + "_\n")
     if warnings:
         o.append("> [!warning] Warnings\n" + "\n".join(f"> - {x}" for x in warnings) + "\n")
-    o.append("## Cover\n")
-    o.append(f"**Recommended: variant {var}.** {M['cover']['reason']}\n")
-    o.append(f"- Files: `{files['9x16']}` (vertical) and `{files['16x9']}` (YouTube)")
-    t = ((used or {}).get(var) or {}).get("vertical", {}).get("time_s")
-    if t is None and vinfo and isinstance(vinfo.get("vertical"), dict):
-        t = vinfo["vertical"].get("time_s")
-    if isinstance(t, (int, float)) and not isinstance(t, bool):
-        o.append(f"- TikTok: in the cover editor, pick the frame at ~{t:g} s (the frame used in variant {var}).")
-    o.append("- YouTube: upload the 16:9 cover as a custom thumbnail. _For Shorts, check whether Studio accepts a custom thumbnail in your case (not verified)._\n")
+    if levels.runs("cover", level): o += cover_section(M, thumb, used)
     o.append("## TikTok\n")
     o.append("Caption (paste all of it):\n\n```text\n" + tiktok_caption(M) + "\n```\n")
     o.append(f"Before \"more\" (~{tt['caption_visible']} characters): {clip(M['tiktok_caption'], tt['caption_visible'])}\n")
@@ -332,7 +353,7 @@ def render(name, M, P, dur, thumb, warnings, used=None, subs=()):
         o.append("As the platform reads them (lowercase; check for an accidental word across the joins):\n\n"
                  + "\n".join(read_as) + "\n")
     if M.get("notes"): o.append("## Notes\n\n" + M["notes"] + "\n")
-    o.append("## Before posting\n\n" + "\n".join(f"- [ ] {c}" for c in P["checklist"]) + "\n")
+    o.append("## Before posting\n\n" + "\n".join(f"- [ ] {c}" for c in checklist(P, level)) + "\n")
     return "\n".join(o)
 
 
@@ -372,6 +393,11 @@ def main(argv=None):
     def optional_json(f):
         return (read_json(v.path(f), f, errors) if os.path.exists(v.path(f)) else None) or {}
     edit, transcript = optional_json("edit.json"), optional_json("transcript.json")
+    level = levels.DEFAULT
+    try: level = levels.of(edit)
+    except levels.LevelError as e: errors.append(f"{v.path('edit.json')}: {e}")
+    skipped = levels.skipped("cover", level)
+    if skipped: print(f"publish: {skipped}")
     spoken = why_unchecked = None
     try: spoken, _ = lng.resolve(edit, transcript)  # the language cuts.py used
     except lng.Undetected as e:  # too little text to tell: warn (issue #20's decision)
@@ -379,11 +405,12 @@ def main(argv=None):
             "no transcript.json and no \"lang\" in edit.json"
     except ValueError as e:  # unsupported code: cuts.py refuses it, so publish does too
         errors.append(str(e))
-    subs, e2 = subtitles(v, spoken, preset_mod.kind(v.preset()) == "long")
+    subs, e2 = subtitles(v, spoken, preset_mod.kind(v.preset()) == "long" and levels.runs("captions", level))
     errors += e2
     if M is not None and P is not None:
         M = nfc(M)
-        e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken)
+        e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken,
+                                cover=not skipped)
         errors += e2
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
@@ -400,7 +427,8 @@ def main(argv=None):
     try:
         with open(os.path.join(covers, "covers.json"), encoding="utf-8") as f: used = json.load(f)
     except (OSError, ValueError): pass
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f: f.write(render(v.name, M, P, dur, thumb, warnings, used, subs))
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, subs))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

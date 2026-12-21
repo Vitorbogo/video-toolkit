@@ -726,6 +726,12 @@ class NameCaptions(unittest.TestCase):
         self.assertIn("subtitles: " + srt_path, self.log)
         self.assertIn("Oi, tudo bem?", read(srt_path))
 
+    def test_no_srt_below_the_captions_level(self):
+        self.long()
+        dump({"lang": "pt", "level": 1}, os.path.join(self.dir, "edit.json"))
+        self.main(["--name", "clip", "--video", "rec.mov"])
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "captions.pt.srt")))
+
     def test_a_short_gets_no_srt_from_the_render(self):
         dump(self.CAPTIONED, os.path.join(self.dir, "plan.json"))
         self.main(["--name", "clip", "--video", "rec.mov"])

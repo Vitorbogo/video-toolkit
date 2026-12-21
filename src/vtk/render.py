@@ -67,8 +67,13 @@ Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoke
 line break follows the spoken language (lang.break_cost): main() resolves it as cuts.py does (caption_lang).
 Burned in or not: captions.burned (edit.json "burn_captions"; by default a short's are and a long video's are not);
 the preset's subtitles "style" draws them ("line" on the horizontal presets). The final render of a long video
-(kind "long") also writes videos/<name>/captions.<lang>.srt (src/vtk/srt.py), before any clip: a cue that breaks a
-caption-file rule stops it there.
+(kind "long") also writes videos/<name>/captions.<lang>.srt (src/vtk/srt.py), before any clip, when its edit level
+has captions: a cue that breaks a caption-file rule stops it there.
+
+Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
+level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
+"illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every level: raising the
+level re-renders, it never re-cuts.
 """
 import argparse, hashlib, json, math, os, re, shutil, sys, time
 from dataclasses import dataclass, field
@@ -79,6 +84,7 @@ if os.path.join(ROOT, "src") not in sys.path:
 from vtk import preset, video as workspace
 from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, srt, timeline, transitions
 from vtk import lang as lng
+from vtk import levels
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = 1.2  # above this the zoom is too noticeable
@@ -108,6 +114,7 @@ class RenderResult:
     camera_filter: str = ""
     jcuts: int = 0
     lcuts: int = 0
+    skipped: list = field(default_factory=list)  # levels.skipped()'s lines: what the edit level left out
 
 
 def zoom_crop(crop, z, eye=EYE_LINE):
@@ -386,16 +393,30 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None, clean_video=None, hook=None, brand=None, burn=None):
+                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, burn=None):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
     the slide. lang: spoken language code, for the caption line breaks (None: punctuation and balance only).
     clean_video: path of the uncaptioned picture (videos/<name>/clean.mp4), written once every clean clip is ready and
     deleted until then; None: not made. hook: edit.json's "hook" (src/vtk/hook.py; None: no overlay), drawn with
-    brand (brand.load()'s slots; None: the default brand) on the captioned clips before its "until". burn: draw the
-    captions (captions.burned; None: by P's kind); False draws none, and a clean clip with no hook is a copy of its
-    captioned one. Raises RenderError."""
+    brand (brand.load()'s slots; None: the default brand) on the captioned clips before its "until". level: the
+    edit level (src/vtk/levels.py): below it the captions, the plan's zooms, the hook, the panel and clean_video are
+    left out, each with its line in RenderResult.skipped (also printed). burn: draw the captions (captions.burned;
+    None: by P's kind); False draws none. A captioned clip with no captions drawn and no hook is the clean picture:
+    its clean clip is a copy. Raises RenderError."""
+    skipped = []
+    def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
+        line = used and levels.skipped(step, level)
+        if line: skipped.append(line); print(line)
+        return bool(line)
+    show_captions = not skip("captions", any(c.get("ev") for c in plan))
+    if skip("zoom", any(float(c.get("z", 1)) > 1.001 for c in plan)): plan = [dict(c, z=1) for c in plan]
+    if skip("hook", hook is not None): hook = None
+    if skip("illustration", bool(panel)): panel = None
+    if skip("cover", bool(clean_video)):  # no covers at this level: an older clean.mp4 would not match this render
+        if os.path.exists(clean_video): os.remove(clean_video)
+        clean_video = None
     # ffmpeg runs with cwd=out (the caption list points to the PNGs there): relative paths used to break
     out, video = os.path.abspath(out), os.path.abspath(video)
     clean_path = clean_video and os.path.abspath(clean_video)
@@ -445,14 +466,14 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     except look.LookError as e:
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
-    if burn is None: burn = captions.burned(P, {})
+    draw = show_captions and (captions.burned(P, {}) if burn is None else burn)  # the captions on the picture
     pics = clips(tl, zooms)
     ends = hook_ends(pics, hook and hook["until"])
     clean(out, len(pics))
     sound(out, plan, tl.frames, P, video)
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
-                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0))
+                       lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped)
 
     if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
 
@@ -461,19 +482,20 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     for n, (c, nq, z, start) in enumerate(pics):
         pn = (panel, start) if panel else None
         hk = None if ends[n] is None else {"spec": hook, "end": ends[n]}
-        shown = c if burn else dict(c, ev=[], wt=[])  # the captions the captioned clip draws
+        shown = c if draw else dict(c, ev=[], wt=[])  # the captions the captioned clip draws
+        bare = not draw and hk is None  # the captioned clip draws nothing: the clean picture
         for tag in ("", "-clean") if clean_path else ("",):
-            h = clip_hash(c if tag else shown, z, P, cam_extra, scale, crf, video, pn, lang, captions=not tag, hook=hk,
-                          brand=brand)
+            h = clip_hash(c if tag else shown, z, P, cam_extra, scale, crf, video, pn, lang,
+                          captions=not tag and not bare, hook=hk, brand=brand)
             base = os.path.join(out, f"c{n:02d}{tag}")
             if not ready(out, n, h, tag):
                 if time.time() - t0 > budget: break
-                if tag and not burn and hk is None:  # the captioned clip is already this picture
+                if tag and bare:  # the captioned clip is already this picture
                     shutil.copyfile(os.path.join(out, f"c{n:02d}.mov"), base + ".mov")
                     with open(base + ".json", "w", encoding="utf-8") as f: json.dump({"hash": h, "frames": nq, "z": z}, f)
                     done[tag] += 1; continue
-                caption = None if tag else captions.overlay(shown, out, f"c{n:02d}-cap", P["subtitles"],
-                                                            even(P["canvas"]["w"]), scale, lp)
+                caption = None if tag or bare else captions.overlay(shown, out, f"c{n:02d}-cap", P["subtitles"],
+                                                                    even(P["canvas"]["w"]), scale, lp)
                 drawn = None
                 if hk and not tag:
                     try:
@@ -542,18 +564,20 @@ def main(argv=None):
     if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
     hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
+    level = levels.of_video(v)
     try:
         burn = captions.burned(P, v.edit() if v else {})
     except ValueError as e:
         raise SystemExit(f"render: {e}")
-    if final and preset.kind(P) == "long":
+    if final and preset.kind(P) == "long" and levels.runs("captions", level):
         try: print("subtitles:", srt.write(v, plan, P))
         except srt.SrtError as e: raise SystemExit(str(e))
     try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
                         clean_video=clean if final else None, hook=hook,
-                        brand=brand_mod.for_author(authors.author_of(v)) if hook is not None else None, burn=burn)
+                        brand=brand_mod.for_author(authors.author_of(v)) if hook is not None else None,
+                        level=level, burn=burn)
     except RenderError as e:
         raise SystemExit(str(e))
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"

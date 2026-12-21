@@ -93,6 +93,11 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             false for none. Left out: a short's are burned (watched muted in the feed), a long video's
                             are not: its final render writes captions.<lang>.srt to upload (src/vtk/srt.py). Set it
                             only when the author asks; anything but true or false is refused. cuts.py never reads it
+  "level": 2                how much editing the video gets, 1 to 4, each adding to the one below. Which steps each
+                            level runs: the table in src/vtk/levels.py (`levels.py` prints the lines the skill shows).
+                            Left out: 4 (every step, as before levels). cuts.py only checks it (anything but 1-4 is
+                            refused, before the slow part): the plan is the same at every level, so raising it never
+                            re-runs the cuts; render.py and the later scripts skip what the level leaves out
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -129,6 +134,7 @@ from vtk import ff
 from vtk import hook
 from vtk import jcut
 from vtk import lang as lng
+from vtk import levels
 from vtk import pauses
 from vtk import preset
 from vtk import tails
@@ -153,6 +159,7 @@ REASONS = {"cut": "cut by hand", "short": "short piece"}  # engine reason -> edi
 PRESET_LISTS = ("fillers", "extra_fillers", "retake_cues", "soft_retake_cues")  # added to the language preset's
 EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", "outro", "jcut", "lcut", "pause",
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
+EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validates it; the scripts after the cuts use it
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 EDIT_KEYS += ("burn_captions",)  # read by src/vtk/render.py (captions.burned), not here
 
@@ -544,6 +551,8 @@ def main():
         sys.exit(f"ERROR: \"max_duration\" in edit.json must be a number of seconds above 0, not {max_duration!r}")
     try: hook.check(edit.get("hook"), math.inf)  # its text, style and keys before the slow part; "until" below
     except hook.HookError as e: sys.exit(f"ERROR: {e}")
+    try: levels.of(edit)
+    except levels.LevelError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: total = ff.probe(a.video).duration

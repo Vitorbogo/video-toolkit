@@ -28,6 +28,8 @@ In thumb.json: "time_s": "auto" uses the candidate at the variant's position (A 
 weights = same result.
 
   python3 src/vtk/face.py --name <name>     # reads videos/<name>/clean.mp4, else final.mp4 (or --video)
+With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it reads nothing and says
+it skipped.
 Requires: pip install mediapipe numpy Pillow, and the model at models/face_landmarker.task (see README).
 """
 import argparse, json, math, os, subprocess, sys
@@ -35,7 +37,7 @@ import argparse, json, math, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import facestrip, ff, models, preset
+from vtk import facestrip, ff, levels, models, preset
 from vtk import video as workspace
 
 MODEL = os.path.join(models.folder(), "face_landmarker.task")
@@ -342,6 +344,9 @@ def main(argv=None):
                     "thumb.json layout asks for")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": facestrip.source})
+    skipped = levels.skipped("cover", levels.of_video(v))
+    if skipped:
+        print(f"face: {skipped}"); return None
     if not os.path.isfile(a.video): sys.exit("face: video not found: %s" % a.video)
     P = preset.load(a.preset)
     if a.candidates: P.setdefault(a.expression, {})["candidates"] = a.candidates
