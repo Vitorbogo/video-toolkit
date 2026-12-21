@@ -39,3 +39,9 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 <!-- Default layout: (none = the default arrangement | reaction | screen_banner | boxed): the agent writes it as
      "layout" in thumb.json. Default expression: (neutral | reaction): "expression" in thumb.json (otherwise the
      layout's). -->
+
+## Level
+
+<!-- The edit level the author usually wants (1 cuts, 2 basic, 3 full, 4 animated: src/vtk/levels.py), if any: the
+     agent proposes it when it asks at the start of each video and writes the answer as "level" in edit.json. Left
+     out = the agent asks with no proposal. -->

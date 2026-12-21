@@ -101,3 +101,9 @@ _Avoid_: segment
 **Render variant**:
 One excerpt of a plan rendered one of N ways by `variants.py` (hard cut, punch-in, a J-cut length), to compare side by side. Not a style variant.
 _Avoid_: variant (alone)
+
+## Edit level
+
+**Edit level**:
+How much editing one video gets, `"level"` in its edit.json, 1 to 4, each adding to the one below: cuts, basic (voice chain, loudness, captions), full (zooms, sound effects, hook, cover), animated (illustrations). Left out: 4. Any layout takes any level. The table: `src/vtk/levels.py`.
+_Avoid_: tier, mode, quality
