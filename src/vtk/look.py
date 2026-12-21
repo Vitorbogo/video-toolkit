@@ -3,10 +3,10 @@
 draws a sheet of the same frames under every look, so a look is picked by looking at it.
 
 A camera_filter entry is either an ffmpeg filter string ("" = none), used as is, or an object:
-  {"lut": "profile/luts/x.cube", "lut_mix": 0.6, "temperature": 5600, "vibrance": 0.15, "filters": "eq=gamma=0.98"}
+  {"lut": "profile/<author>/luts/x.cube", "lut_mix": 0.6, "temperature": 5600, "vibrance": 0.15, "filters": "eq=gamma=0.98"}
 every key optional, applied in that order:
   lut          a 3D LUT (.cube), relative to the repository root or absolute. LUT files stay out of git (their
-               licences vary and the repo is public): the author keeps theirs in profile/luts/.
+               licences vary and the repo is public): the author keeps theirs in profile/<author>/luts/.
   lut_mix      0..1, how much of the LUT (default 1): the LUT is blended with the identity before it is used.
   temperature  white balance in kelvin (ffmpeg colortemperature): 6500 = neutral, lower = warmer, higher = cooler.
   vibrance     -2..2 (ffmpeg vibrance): saturates the dull colours more than the vivid ones (skin back after an
@@ -18,7 +18,7 @@ hash of the blended content, so a changed LUT or mix changes the clips' hash and
 
 Sheet:
   python3 src/vtk/look.py --name <name>                          # frames at 20/50/80% of the recording
-  python3 src/vtk/look.py --name <name> --at 5,30 --lut profile/luts/a.cube --lut profile/luts/b.cube
+  python3 src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube --lut profile/<author>/luts/b.cube
 One row per time, one column per camera_filter look of the preset (each --lut adds a column, the LUT alone), on the
 camera crop of the preset. Output: videos/<name>/looks.jpg (or --out). The recording comes from transcript.json
 (or --video, e.g. the SDR copy of an HDR recording).

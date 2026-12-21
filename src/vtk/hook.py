@@ -9,7 +9,7 @@ swiping. edit.json's "hook" puts a short sentence on screen there, the way a cov
 - style: "boxed" (the text on boxes, one per line: brand colors.ink box, colors.surface text, the BOXED slots that
   thumb.py's "boxed" cover layout draws with too) or "quote" (the text in
   quote marks, colors.ink with a colors.surface outline, over a thin colors.accent rule). Font: the brand's
-  fonts.title. Required: which look an author keeps is their preference (profile/brand.md, "Hook").
+  fonts.title. Required: which look an author keeps is their preference (profile/<author>/brand.md, "Hook").
 - until: final time (s) the hook leaves the screen; DEFAULT_UNTIL when left out. It must end inside the first piece
   (the opening sentence), so the hook never outlives the words it comes from.
 Left out: no overlay (the default; the video as it would be without the feature).
@@ -19,8 +19,8 @@ DEFAULT_UNTIL s (long enough to read a few words, short enough to be gone before
 preset's "hook" block "top" and must end above the caption strip (checked: a hook over the first caption line hides
 both); text that doesn't fit shrinks from "size" to "size_min", then is refused, like thumb.py's covers.
 
-The look comes from the brand slots (src/vtk/brand.py: presets/illustration/brand.json and the author's
-profile/brand.json over it, as the illustrations read them); sizes, padding and position from the preset's "hook"
+The look comes from the brand slots (src/vtk/brand.py: presets/illustration/brand.json and the video's author's
+profile/<author>/brand.json over it, as the illustrations read them); sizes, padding and position from the preset's "hook"
 block (presets/tiktok-vertical.json, presets/camera-vertical.json). render.py draws it on the captioned clips that
 start before `until` (final time, so a J/L-cut on the first join doesn't move it) and never on clean.mp4.
 """

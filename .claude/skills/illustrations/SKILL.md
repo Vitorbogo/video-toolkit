@@ -32,9 +32,9 @@ read:
 
 - `presets/illustration/styles/*/style.md`: one per style. **Fits / Doesn't fit** decides the style;
   **Structure**, **Motion**, **Assets** and **Gotchas** are the rules for writing it.
-- `profile/brand.md` → "Illustrations": the author's **pool** (approved styles, `decided`) and the rejections
-  (`rejected`, a whole style or one style + variant). Colors and fonts come from the brand (`profile/brand.json`
-  over `presets/illustration/brand.json`), already wired by `init`: the agent never picks them. To change them, or
+- `profile/<author>/brand.md` → "Illustrations": the author's **pool** (approved styles, `decided`) and the rejections
+  (`rejected`, a whole style or one style + variant). Colors and fonts come from the brand (`profile/<author>/brand.json`
+  over `presets/illustration/brand.json`; the video's `"author"`), already wired by `init`: the agent never picks them. To change them, or
   to rate the styles, use the `branding` skill.
 
 The style is chosen for this video's content: the style whose "Fits" matches what is said. Propose from the pool, or
