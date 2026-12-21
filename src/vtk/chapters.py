@@ -11,12 +11,15 @@ refuses the whole list, as YouTube does:
   - each lasts at least MIN_SECONDS (10 s) of final video.
 
 Obvious and doubtful cuts: a removal whose every reason is in OBVIOUS is accepted without review and listed collapsed
-(a silence the style cut, a filler from presets/fillers-<lang>.json, a stutter, a retake the engine confirmed); any
-other reason (a hand "cut" or "trim", a piece too short to keep: words lost) makes it doubtful, shown in full.
+(a silence the style cut, a filler from presets/fillers-<lang>.json, a stutter, a retake a spoken cue confirmed); any
+other reason (a hand "cut" or "trim", a piece too short to keep: words lost), or a retake the engine only guessed (two
+sentences opening alike, the sentence before a cue sharing words with the restart: engine.GUESSED_RETAKE, the row's
+"guessed"), makes it doubtful, shown in full.
 
-Approval: a chapter's stamp is signature() of its removals. Once the author approves the chapter, its "approved" gets
-that stamp; it lives in edit.json, so it survives cuts.py --force. A later change to the chapter's cuts changes the
-stamp, and the chapter is up for review again.
+Approval: a chapter's stamp is signature() of what its review shows: its removals and its possible retakes. Once the
+author approves the chapter, its "approved" gets that stamp; it lives in edit.json, so it survives cuts.py --force. A
+later change to the chapter's cuts, or a new possible retake in it, changes the stamp, and the chapter is up for review
+again.
 
     chs = parse(edit.get("chapters"))  # [Chapter(at, title, approved)], [] when left out; ChapterError on a bad form
     tl = timeline.Timeline(plan, fps)
@@ -24,7 +27,7 @@ stamp, and the chapter is up for review again.
     spans(chs, tl)                     # [Span(n, title, rec, final)]: what each chapter covers, both times
     refusal(chs, tl)                   # why the list breaks a craft rule above, or None
     group(rows, chs)                   # cuts.removals() rows -> one list per chapter
-    obvious(why), signature(rows)
+    obvious(why, guessed), signature(rows, retakes)
 Pure: no ffmpeg, no files.
 """
 import hashlib, json
@@ -101,18 +104,21 @@ def spans(chs, tl):
 
 
 def refusal(chs, tl):
-    """Why the chapters break a craft rule (module docstring), for edit-plan.md, or None when they keep them all."""
+    """Why the chapters break the craft rules (module docstring), every broken one, for edit-plan.md, or None when
+    they keep them all."""
+    out = []
     if len(chs) < MIN_CHAPTERS:
-        return f"{len(chs)} chapter(s): YouTube needs at least {MIN_CHAPTERS}"
-    first = final_time(tl, chs[0].at)
+        out.append(f"{len(chs)} chapter(s): YouTube needs at least {MIN_CHAPTERS}")
+    first = final_time(tl, chs[0].at) if chs else 0.0
     if first > 0:
-        return (f"the first chapter (\"{chs[0].title}\") starts at {first:.1f} s of final video: YouTube needs it at "
-                f"0:00 (its \"at\" at or before {tl.plan[0]['s']:.2f} s, where the first piece starts)")
+        out.append(f"the first chapter (\"{chs[0].title}\") starts at {first:.1f} s of final video: YouTube needs it "
+                   f"at 0:00 (its \"at\" at or before {tl.plan[0]['s']:.2f} s, where the first piece starts)")
     short = [f"chapter {s.n + 1} (\"{s.title}\") lasts {s.final[1] - s.final[0]:.1f} s" for s in spans(chs, tl)
              if s.final[1] - s.final[0] < MIN_SECONDS - 1e-6]
     if short:
-        return "; ".join(short) + f": YouTube needs at least {MIN_SECONDS:g} s each (merge it into a neighbour or move its start)"
-    return None
+        out.append("; ".join(short) + f": YouTube needs at least {MIN_SECONDS:g} s each (merge it into a neighbour or "
+                   "move its start)")
+    return "; ".join(out) or None
 
 
 def group(rows, chs):
@@ -125,12 +131,15 @@ def group(rows, chs):
     return out
 
 
-def obvious(why):
-    """Is a removal with these reasons (cuts.removals()' "filler, silence") accepted without review?"""
-    return all(r in OBVIOUS for r in why.split(", "))
+def obvious(why, guessed=False):
+    """Is a removal with these reasons (cuts.Removal's why, "filler, silence") accepted without review? Not when it
+    removes a retake the engine guessed (cuts.Removal's guessed), though it shows as "retake"."""
+    return not guessed and all(r in OBVIOUS for r in why.split(", "))
 
 
-def signature(rows):
-    """The approval stamp of a chapter's removals: 8 hex digits that change when any of its cuts changes."""
-    key = json.dumps([[round(a, 2), round(b, 2), why] for a, b, why, _ in rows])
+def signature(rows, retakes=()):
+    """The approval stamp of a chapter's review: 8 hex digits that change when any of its cuts (cuts.Removal) or
+    possible retakes (mark()'s [(t, take, restart)]) changes."""
+    key = json.dumps([[[round(a, 2), round(b, 2), why] for a, b, why, *_ in rows],
+                      [[round(t, 2), a, b] for t, a, b in retakes]])
     return hashlib.sha1(key.encode()).hexdigest()[:8]

@@ -121,7 +121,7 @@ One stretch of a long video, from its `"at"` (recording time) to the next chapte
 _Avoid_: section, part
 
 **Obvious cut**:
-A removal accepted without review: every reason it has is a silence, a filler, a stutter or a retake the engine confirmed. `edit-plan.md` lists them collapsed, with a count. Any other removal (a hand `cut` or `trim`, a piece too short to keep) is a **doubtful cut**, shown in full.
+A removal accepted without review: every reason it has is a silence, a filler, a stutter or a retake a spoken cue confirmed. A retake the engine only guessed (two sentences opening alike, with no cue) is a doubtful cut, though `edit-plan.md` shows it as "retake" too. `edit-plan.md` lists them collapsed, with a count. Any other removal (a hand `cut` or `trim`, a piece too short to keep) is a **doubtful cut**, shown in full.
 _Avoid_: safe cut, automatic cut
 
 **Approved chapter**:

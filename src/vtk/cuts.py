@@ -100,9 +100,10 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             chapters (preset kind "long"; a short never reads them), "at" in recording time: the
                             agent proposes them from the transcript, the author confirms. edit-plan.md then groups the
                             removals by chapter, each with its length before and after the cuts: the obvious ones
-                            (silence, filler, stutter, retake) accepted and collapsed with a count, the rest in full,
-                            for the author to review chapter by chapter. "approved": the stamp edit-plan.md gives for
-                            that chapter once the author approves it; it changes when the chapter's cuts change, which
+                            (silence, filler, stutter, a retake a cue confirmed) accepted and collapsed with a count,
+                            the rest (a retake the engine only guessed among them) in full, for the author to review
+                            chapter by chapter. "approved": the stamp edit-plan.md gives for that chapter once the
+                            author approves it; it changes when the chapter's cuts or possible retakes change, which
                             asks again. YouTube's rules (craft rules, src/vtk/chapters.py: the first at 0:00, at least
                             3, each 10 s or more of final video) refuse the whole list in edit-plan.md's warnings; a
                             bad form (not a list, no title, an "at" not after the one before) exits before the slow part
@@ -136,6 +137,7 @@ it (src/vtk/timeline.py; an old plan's piece-relative "blur" is still read). "j"
 (lead < 0) into this piece (render.py).
 """
 import argparse, json, math, os, shutil, sys
+from typing import NamedTuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -257,8 +259,16 @@ def finish(words, reason, spans, fps, total, warnings):
     return final
 
 
+class Removal(NamedTuple):
+    start: float
+    end: float
+    why: str               # "filler, silence": what edit-plan.md shows
+    words: str             # the removed words in it
+    guessed: bool = False  # it removes a retake the engine guessed (engine.GUESSED_RETAKE): no cue confirmed it
+
+
 def removals(words, reason, spans, total, trims=(), fps=30.0):
-    """Removals from the final pieces (opening, gaps, end): (start, end, reasons, words).
+    """Removals from the final pieces (opening, gaps, end): [Removal].
     Reasons = those of the removed words inside, "trim" if an edit.json trim covers the gap, and "silence" when most
     of it has no word. A gap under MIN_ROW (or one frame) is no row: it shows as "0.0 s" and there is nothing to
     review (an opening of one frame; a gap between pieces is at least MIN_GAP)."""
@@ -271,7 +281,8 @@ def removals(words, reason, spans, total, trims=(), fps=30.0):
         if any(min(y, float(t[1])) - max(x, float(t[0])) > 0.01 for t in trims): why.add("trim")
         why = sorted(why)
         if sum(max(0, overlap(x, y, w)) for w, _ in ins) < (y - x) / 2 or not why: why.append("silence")
-        out.append((x, y, ", ".join(why), " ".join(w["w"] for w, r in ins if r)))
+        out.append(Removal(x, y, ", ".join(why), " ".join(w["w"] for w, r in ins if r),
+                           any(r == ev.GUESSED_RETAKE for _, r in ins)))
     return out
 
 
@@ -540,7 +551,7 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
 def table(rows):
     """edit-plan.md's table of removals."""
     return (["| Original | Removed | Reason | Words |", "|---|---|---|---|"]
-            + [f"| {mmss(s)} | {e - s:.1f} s | {why} | {txt[:80]} |" for s, e, why, txt in rows])
+            + [f"| {mmss(s)} | {e - s:.1f} s | {why} | {txt[:80]} |" for s, e, why, txt, *_ in rows])
 
 
 def by_chapter(plan, removed, maybe, chs, total, fps):
@@ -553,11 +564,11 @@ def by_chapter(plan, removed, maybe, chs, total, fps):
                         "write \"chapters\" and run again with --force.\n"]
     spans = chapters.spans(chs, tl) or [chapters.Span(0, "Whole video", (0.0, plan[-1]["e"]), (0.0, tl.duration))]
     groups, retakes = (chapters.group(removed, chs), chapters.group(maybe, chs)) if chs else ([removed], [maybe])
-    stamps = [chapters.signature(g) for g in groups]
+    stamps = [chapters.signature(g, rt) for g, rt in zip(groups, retakes)]
     state = [("no" if c.approved is None else "yes" if c.approved == st else "changed")
              for c, st in zip(chs, stamps)] or ["-"]
     ends = [sp.rec[1] for sp in spans[:-1]] + [total]  # the last chapter runs to the recording's end
-    ob = [[r for r in g if chapters.obvious(r[2])] for g in groups]
+    ob = [[r for r in g if chapters.obvious(r.why, r.guessed)] for g in groups]
     o += ["## Chapters (reviewed one at a time: the obvious cuts are accepted, the doubtful ones are the author's; "
           "Starts is final time)\n", "| # | Starts | Title | Before -> after | Obvious | Doubtful | Approved |",
           "|---|---|---|---|---|---|---|"]
@@ -571,14 +582,14 @@ def by_chapter(plan, removed, maybe, chs, total, fps):
             o.append({"no": f"Not approved yet: once the author approves it, write \"approved\": \"{stamp}\" in its "
                             "item of \"chapters\".",
                       "yes": "Approved.",
-                      "changed": "Approved, but its cuts changed since: review it again (then \"approved\": "
-                                 f"\"{stamp}\")."}[st])
+                      "changed": "Approved, but its cuts or possible retakes changed since: review it again "
+                                 f"(then \"approved\": \"{stamp}\")."}[st])
         kinds = {}
-        for r in k: kinds[r[2]] = kinds.get(r[2], 0) + 1
+        for r in k: kinds[r.why] = kinds.get(r.why, 0) + 1
         o.append(f"\nObvious cuts, accepted: {len(k)}"
                  + (" (" + "; ".join(f"{why}: {n}" for why, n in kinds.items()) + ")." if k else "."))
         if k: o += ["\n<details><summary>The obvious cuts</summary>\n"] + table(k) + ["\n</details>"]
-        doubt = [r for r in g if not chapters.obvious(r[2])]
+        doubt = [r for r in g if not chapters.obvious(r.why, r.guessed)]
         o.append(f"\nDoubtful cuts, to review: {len(doubt)}." + ("\n" if doubt else ""))
         if doubt: o += table(doubt)
         if rt:

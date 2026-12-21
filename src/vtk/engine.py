@@ -33,6 +33,7 @@ RETAKE_CUES = ["let me start over", "let me say that again", "let me try that ag
                "let me rephrase that", "scratch that", "take two"]  # default; the language presets have their own
 RESTART_WINDOW = 20.0  # s: how far back from a retake cue the restarted take may begin
 RESTART_WORDS = 3      # opening words a restart must repeat to prove it restarts that take
+GUESSED_RETAKE = "retake: guessed"  # mark()'s reason for a retake no cue confirmed (shown as "retake", like "cut: note")
 FUNCTION_WORDS = {"a", "an", "the", "of", "to", "for", "and", "that", "with", "on", "in", "is", "our", "my",
                   "your", "their", "at", "by", "from", "as", "or", "but", "so", "i", "we", "it"}
 PRESETS = {
@@ -225,7 +226,8 @@ def cue_retakes(words, cw, reason, sents, spec):
     further back (within RESTART_WINDOW) only when the restart repeats it whole AND the words right before the cue
     were left unfinished ("E aí cola no.", "mostrar e..."): "A culpa é do cache. Já falei isso. De novo, a culpa
     é do cache." says it again on purpose.
-    "retake_cues" only ever mean "start over": with no restart found, the cue's own sentence still goes.
+    "retake_cues" only ever mean "start over": with no restart found, the cue's own sentence still goes, and the
+    sentence before it too when the next one shares half its words: that one a guess (GUESSED_RETAKE).
     "soft_retake_cues" ("pera aí", "de novo") are also ordinary speech: with no restart found, nothing is cut, and
     the cue is listed when it opens or closes its sentence."""
     found = ([(a, b, True) for a, b in find_cues(cw, spec.get("retake_cues", RETAKE_CUES))]
@@ -265,8 +267,9 @@ def cue_retakes(words, cw, reason, sents, spec):
                 start = a
                 break
         prev = next(((a, b) for a, b in sents if b == si - 1), None)
+        sure = start  # from here the cue confirms the retake; before it, a guess
         if start is None and strong:  # the cue's sentence goes; the one before only if the next repeats it
-            start = si
+            start = sure = si
             nb = next(((a, b) for a, b in sents if a == ce + 1), None)
             if prev and nb:
                 pa, na = set(cw[prev[0]:prev[1] + 1]), set(cw[nb[0]:nb[1] + 1])
@@ -274,7 +277,7 @@ def cue_retakes(words, cw, reason, sents, spec):
                     start = prev[0]
         if start is not None:
             for k in range(start, nxt):
-                reason[k] = reason[k] or "retake"
+                reason[k] = reason[k] or ("retake" if k >= sure else GUESSED_RETAKE)
         elif nxt not in listed and (opens or se < nxt):  # "Pera aí. Vamos de novo.": one entry
             listed.add(nxt)
             a = prev[0] if opens and prev else si
@@ -331,9 +334,9 @@ def mark(words, spec):
             if not same_open:
                 continue
             unfinished = words[b1]["w"][-1:] not in ".?!"
-            if unfinished and (b1 - a1 + 1) <= 8:
+            if unfinished and (b1 - a1 + 1) <= 8:  # no cue: a guess
                 for k in range(a1, b1 + 1):
-                    reason[k] = reason[k] or "retake"
+                    reason[k] = reason[k] or GUESSED_RETAKE
             else:
                 maybe.append((words[a1]["start"], " ".join(w["w"] for w in words[a1:b1 + 1]),
                               " ".join(w["w"] for w in words[a2:b2 + 1])))

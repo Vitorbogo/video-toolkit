@@ -245,8 +245,8 @@ class Decide(unittest.TestCase):
                    + phrase("Agora outra coisa.", 7.0))
         plan, removed, maybe = decide(self, ws, total=10.0)
         gaps = [(0.0, plan[0]["s"])] + [(p["e"], q["s"]) for p, q in zip(plan, plan[1:])] + [(plan[-1]["e"], 10.0)]
-        self.assertEqual([(a, b) for a, b, _, _ in removed], [(a, b) for a, b in gaps if b - a >= 0.05 - 1e-6])
-        self.assertAlmostEqual(sum(b - a for a, b, _, _ in removed) + sum(c["e"] - c["s"] for c in plan), 10.0, places=6)
+        self.assertEqual([(a, b) for a, b, *_ in removed], [(a, b) for a, b in gaps if b - a >= 0.05 - 1e-6])
+        self.assertAlmostEqual(sum(b - a for a, b, *_ in removed) + sum(c["e"] - c["s"] for c in plan), 10.0, places=6)
         md = cuts.report(plan, removed, maybe, 10.0, fps=30)
         self.assertEqual(md.count("\n| "), len(removed) + 1)
 
@@ -256,7 +256,7 @@ class Decide(unittest.TestCase):
         reason = [None] * len(ws)
         for s0 in (0.02, 1 / 30):
             rows = cuts.removals(ws, reason, [(s0, 1.0), (1.0 + 2 / 30, 2.0)], 2.01, fps=30.0)
-            self.assertEqual([(round(a, 3), round(b, 3)) for a, b, _, _ in rows], [(1.0, round(1 + 2 / 30, 3))])
+            self.assertEqual([(round(a, 3), round(b, 3)) for a, b, *_ in rows], [(1.0, round(1 + 2 / 30, 3))])
             self.assertNotIn(" 0.0 s |", cuts.report([{"s": s0, "e": 2.0, "ev": []}], rows, [], 2.01, fps=30))
 
     def test_audio_energy_extends_the_edges(self):

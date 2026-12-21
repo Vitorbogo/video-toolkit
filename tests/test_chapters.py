@@ -9,7 +9,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
-from vtk import chapters, cuts, timeline
+from vtk import chapters, cuts, engine as ev, timeline
 import chapters_fixture as F
 
 FPS = 30.0
@@ -103,6 +103,13 @@ class Rules(unittest.TestCase):
         self.assertRegex(why, r"^chapter 2 \(\"O objeto\"\) lasts \d\.\d s; chapter 3 \(\"Curto\"\) lasts \d\.\d s: ")
         self.assertIn("at least 10 s", why)
 
+    def test_every_broken_rule_at_once(self):
+        chs = chapters.parse([{"at": 5.0, "title": "Abertura"}, {"at": 60.0, "title": "Fim"}])
+        why = chapters.refusal(chs, self.tl)
+        self.assertIn("2 chapter(s): YouTube needs at least 3", why)
+        self.assertIn("starts at", why)
+        self.assertIn("chapter 2 (\"Fim\") lasts", why)
+
 
 class Classify(unittest.TestCase):
     def test_each_reason(self):
@@ -110,6 +117,7 @@ class Classify(unittest.TestCase):
             self.assertTrue(chapters.obvious(why), why)
         for why in ("cut by hand", "trim", "short piece", "trim, silence", "cut by hand, filler", "pause"):
             self.assertFalse(chapters.obvious(why), why)
+        self.assertFalse(chapters.obvious("retake, silence", guessed=True))  # no cue confirmed it
 
     def test_the_reasons_are_the_ones_removals_writes(self):
         # every reason cuts.removals() can write is sorted: the engine's word reasons (cuts.REASONS renames two)
@@ -119,8 +127,39 @@ class Classify(unittest.TestCase):
 
     def test_the_fixture_has_every_kind(self):
         rows = decide()[1]
-        kinds = {r for _, _, why, _ in rows for r in why.split(", ")}
+        kinds = {r for row in rows for r in row.why.split(", ")}
         self.assertEqual(kinds, {"silence", "filler", "stutter", "retake", "cut by hand", "trim"})
+
+
+class GuessedRetakes(unittest.TestCase):
+    """A retake only a cue confirms is obvious; one the engine guessed (a restarted opening, no cue) is doubtful.
+    What edit-plan.md shows stays "retake" either way."""
+
+    def removal(self, *parts, lang="pt"):
+        ws = F.say(*parts)
+        rows = cuts.decide(ws, {}, ws[-1]["end"] + 0.5, FPS, lang=lang)[1]
+        return next(r for r in rows if "retake" in r.why)
+
+    def test_a_restarted_opening_is_doubtful(self):
+        r = self.removal(("Você abre o arquivo antigo", 0.5), ("você abre o terminal e roda o comando.", 3.4))
+        self.assertEqual((r.why, r.words), ("retake, silence", "Você abre o arquivo antigo"))
+        self.assertTrue(r.guessed)
+        self.assertFalse(chapters.obvious(r.why, r.guessed))
+
+    def test_a_retake_a_cue_confirmed_is_obvious(self):
+        r = self.removal(("O segredo está no e.", 0.5), ("Vamos de novo.", 3.0), ("O segredo está no contexto.", 5.0))
+        self.assertIn("Vamos de novo.", r.words)
+        self.assertFalse(r.guessed)
+        self.assertTrue(chapters.obvious(r.why, r.guessed))
+
+    def test_a_strong_cue_confirms_its_own_sentence_not_the_one_before(self):
+        # with no restart found, "Let me start over." still goes; the sentence before it only by word overlap
+        ws = F.say(("Simple and cheap, that is the plan.", 0.5), ("Let me start over.", 4.0),
+                   ("The plan is simple and cheap.", 6.0))
+        reason, _ = ev.mark(ws, {"retake_cues": ev.RETAKE_CUES})
+        self.assertEqual(reason[:7], [ev.GUESSED_RETAKE] * 7)
+        self.assertEqual(reason[7:11], ["retake"] * 4)
+        self.assertEqual(reason[11:], [None] * 6)
 
 
 class LongReport(unittest.TestCase):
@@ -141,20 +180,21 @@ class LongReport(unittest.TestCase):
         self.assertEqual(sum(map(len, groups)), len(rows))  # every removal in one chapter
         for n, (title, g) in enumerate(zip(("Abertura", "O objeto", "Prazo e pagamento"), groups), 1):
             sec = section(self.md, f"Chapter {n}: {title}")
-            ob = [r for r in g if chapters.obvious(r[2])]
-            doubt = [r for r in g if not chapters.obvious(r[2])]
+            ob = [r for r in g if chapters.obvious(r.why, r.guessed)]
+            doubt = [r for r in g if not chapters.obvious(r.why, r.guessed)]
             self.assertIn(f"Obvious cuts, accepted: {len(ob)}", sec)
             self.assertEqual(sec.count("<details>"), 1 if ob else 0)
             self.assertIn(f"Doubtful cuts, to review: {len(doubt)}", sec)
             self.assertEqual(sec.count("\n| "), len(g) + (1 if ob else 0) + (1 if doubt else 0))
             details = sec.split("<details>")[1].split("</details>")[0] if ob else ""
-            for r in doubt: self.assertNotIn(r[2], details)
+            for r in doubt: self.assertNotIn(cuts.table([r])[2], details)
         two = section(self.md, "Chapter 2")
         self.assertIn("cut by hand | Isso aqui eu não sei se vale a pena dizer. |", two.split("</details>")[1])
         self.assertIn("trim, silence", two.split("</details>")[1])
         self.assertIn("stutter", two.split("</details>")[0])
         self.assertIn("filler", section(self.md, "Chapter 1").split("</details>")[0])
-        self.assertIn("retake, silence", section(self.md, "Chapter 1").split("</details>")[0])
+        # "O contrato tem" restarted with no cue: a guess, so the author sees it
+        self.assertIn("retake, silence | O contrato tem |", section(self.md, "Chapter 1").split("</details>")[1])
 
     def test_possible_retakes_go_in_their_chapter(self):
         self.assertNotIn("## Possible retakes", self.md)
@@ -179,12 +219,22 @@ class LongReport(unittest.TestCase):
         self.assertIn("review it again", section(md, "Chapter 2"))
         self.assertEqual(chapters.signature(chapters.group(decide(edit)[1], chs)[0]), chapters.signature(groups[0]))
 
+    def test_a_new_possible_retake_asks_again(self):
+        chs = chapters.parse(F.CHAPTERS)
+        plan, removed, maybe, w, held = decide()
+        stamp = re.search(r'"approved": "(\w+)"', section(self.md, "Chapter 2")).group(1)
+        chs[1] = chs[1]._replace(approved=stamp)
+        more = maybe + [(33.0, "Ela diz o que vai ser entregue", "Ela diz o que vai ser entregue ao cliente.")]
+        md = cuts.report(plan, removed, more, F.TOTAL, w, ("pt", "edit.json"), {}, held, fps=FPS, kind="long", chs=chs)
+        self.assertRegex(section(md, "Chapters"), r"\| 2 \| .* \| changed \|")
+        self.assertRegex(section(md, "Chapters"), r"\| 1 \| .* \| no \|")
+
     def test_without_chapters_one_group_and_a_request(self):
         md = report("long")
         self.assertIn("No chapters to group by", md)
         sec = section(md, "Whole video")
-        self.assertIn("Obvious cuts, accepted: 11", sec)
-        self.assertIn("Doubtful cuts, to review: 2", sec)
+        self.assertIn("Obvious cuts, accepted: 10", sec)
+        self.assertIn("Doubtful cuts, to review: 3", sec)
 
 
 class ShortUnchanged(unittest.TestCase):

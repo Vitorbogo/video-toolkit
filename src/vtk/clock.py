@@ -16,7 +16,7 @@ the audio's, and a time copied from one to the other would move twice. The one c
   python3 src/vtk/clock.py --name <name> --video RECORDING.mov
 rewrites videos/<name>/transcript.json, transcript.txt and edit.json (the previous ones go to .bak) and marks the
 transcript, so a second run does nothing. In edit.json it moves the times read off the transcript or the audio (SPANS,
-POINTS, SCALARS), not those read off the picture (PICTURE). Notes inside edit.json items keep their text (a time
+POINTS, SCALARS), not those in PICTURE. Notes inside edit.json items keep their text (a time
 written in a note is not moved).
 """
 import argparse, json, os, shutil, subprocess, sys
@@ -31,7 +31,9 @@ CLOCK = "pts"                     # transcript.json "clock" of a transcript meas
 SPANS = ("cut", "keep", "trim")         # [[a, b, ...]]: a and b are times
 POINTS = ("jcut", "lcut", "pause")      # [[t, ...]]: t is a time
 SCALARS = ("intro", "outro")            # t
-PICTURE = ("zoom", "blur", "chapters")  # read off the picture (a frame, a player): already pts, never moved
+# never moved: zoom and blur are read off the picture (a frame, a player), already pts; chapters come from the
+# transcript, but a YouTube timestamp is whole seconds (the ~0.1 s is nothing)
+PICTURE = ("zoom", "blur", "chapters")
 
 
 def audio_offset(video):

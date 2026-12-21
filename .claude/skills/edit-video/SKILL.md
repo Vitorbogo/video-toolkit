@@ -37,7 +37,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
    - **Engine keys** (the defaults suit a talking-head short; leave them out unless one of these applies): a crutch of the author's the language preset lacks (`profile/<author>/recording.md`) goes in `"fillers"` when it is one word that is never ordinary speech (a phrase there never matches), else in `"extra_fillers"` (a phrase, or a word cut only next to a comma), `"retake_cues"` for an author cue that always means start over; `"style"` (`"tight"`, `"podcast"`) or `"pauses"` (`{"max": s}`) only when `profile/<author>/brand.md` ("Cuts") asks for another pace; `"stutters"`, `"retakes"` or `"voiced_gaps"` `false` only when, at Review 1, that automatic cut keeps removing what the author wants kept (a repetition said on purpose).
    - **Max duration:** for a short (preset `"kind": "short"`), if `profile/<author>/brand.md` ("Cuts") gives the author's max length, write it into `"max_duration"` (seconds) in `edit.json`; left out, `cuts.py` warns above the default 60 s. A long video gets `"max_duration"` only when the author asks for one for that video (that entry is a short's); left out, `cuts.py` sets no target. `cuts.py` never reads `profile/`.
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
-   - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/<author>/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
+   - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. It also cuts some it guesses with no cue: a short unfinished sentence (8 words or fewer, no final punctuation) when the next one opens with the same words, and the sentence before a `"retake_cues"` cue when the restart shares half its words; `edit-plan.md` shows both as "retake", so check them at Review 1. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/<author>/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
    - Zoom stays off; only if the author finds the jump cuts abrupt.
    - **Sound in kept pauses** (`edit-plan.md`): before Review 1, listen to each item (its range in the recording, or
@@ -54,10 +54,10 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      `edit.json`. `edit-plan.md` then groups the removals by chapter, each with its length before and after the cuts.
      A list that breaks YouTube's rules is refused in its warnings (see Gotchas): fix it with the author.
    - 👀 **Review 1, a long video: one chapter at a time,** in order, after the `Opening:` line and the warnings. Per
-     chapter: its line in the `## Chapters` table, the count of obvious cuts (silence, filler, stutter, retake: accepted,
-     don't list them unless asked) and every doubtful cut and possible retake in full, with the caption text of that
+     chapter: its line in the `## Chapters` table, the count of obvious cuts (silence, filler, stutter, a retake a cue
+     confirmed: accepted, don't list them unless asked) and every doubtful cut and possible retake in full, with the caption text of that
      stretch. Once the author approves it, write the stamp `edit-plan.md` gives into its `"approved"` and go on to
-     the next: a resumed edit starts at the first chapter not `yes` in the table (`changed`: its cuts changed since,
+     the next: a resumed edit starts at the first chapter not `yes` in the table (`changed`: its cuts or possible retakes changed since,
      ask again). The rest of Review 1 below holds for the whole video.
    - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes) and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
    - **Held pauses** (silence as content: a beat for the audience to think), only if `profile/<author>/brand.md` ("Cuts")
@@ -194,7 +194,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   offset and the trim eats the next word. A video transcribed before this (`transcript.json` without `"clock"`):
   `cuts.py` refuses it when the audio starts late; run `src/vtk/clock.py --name <name> --video RECORDING.mov` once. It
   moves the transcript and the `edit.json` times read off it or the audio (cut, keep, trim, jcut, lcut, pause, intro,
-  outro), not zoom/blur/chapters (read off the picture), so `edit.json`, `transcript.txt` and `edit-plan.md` read the
+  outro), not zoom/blur (read off the picture) nor chapters (a YouTube timestamp is whole seconds), so `edit.json`, `transcript.txt` and `edit-plan.md` read the
   same times.
 - **Camera-only recording:** the face moves as the author leans in and back. Measure `camera_crop` on frames from
   the whole video, not only the first ones, or the crop cuts the chin. `layout.py` centers the crop on the frame,
