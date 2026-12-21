@@ -1,8 +1,9 @@
-"""render.py: frame grid, resume by hash, captions, crops, blur and a real render (if ffmpeg is available).
+"""render.py: frame grid, resume by hash (and that clip_hash sees every input clip_cmd draws), captions, crops, blur
+and a real render (if ffmpeg is available).
 
     python3 -m unittest discover tests
 """
-import array, contextlib, io, os, shutil, sys, tempfile, unittest
+import array, contextlib, inspect, io, os, re, shutil, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -10,7 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from vtk import ff, layout, preset, render, video
+from vtk import captions, ff, layout, preset, render, video
 
 P = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
 def read(path):
@@ -148,8 +149,15 @@ class Resume(unittest.TestCase):
                     self.h(c=dict(SEG, blur=[[0, 1, 0, 0, 10, 10]])), self.h(cam=",eq"), self.h(scale=0.5),
                     self.h(crf="30"), self.h(P=preset.merge(P, {"subtitles": {"size": 70}})),
                     self.h(P=preset.merge(P, {"source": {"camera_crop": [1, 2, 3, 4]}})),
-                    self.h(c=dict(SEG, ss=3.0)), self.h(c=dict(SEG, ss=3.0, bs=[[0, 1, 0, 0, 10, 10]]))]
+                    self.h(c=dict(SEG, ss=3.0)), self.h(c=dict(SEG, ss=3.0, bs=[[0, 1, 0, 0, 10, 10]])),
+                    # what render_plan draws on a captioned clip (#122): the captions shown (none when they are not
+                    # burned, the hook kept), and, drawing nothing, the bare clip: the clean picture
+                    self.h(c=dict(SEG, ev=[], wt=[])),
+                    render.clip_hash(dict(SEG, ev=[], wt=[]), 1.0, P, "", 1.0, "20", self.video, captions=False)]
         self.assertEqual(len(set(changes + [base])), len(changes) + 1)
+        yt = preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json"))  # line style: the area follows the view
+        by_view = {self.h(P=dict(yt, subtitles=captions.for_view(yt, v))) for v in (None, "camera")}
+        self.assertEqual(len(by_view), 2)
         # sound lives in sound.wav now: the fades don't touch the picture clips
         self.assertEqual(base, self.h(P=preset.merge(P, {"source": {"_note": "other"}, "audio": {"limiter": 0.5},
                                                          "cut": {"audio_fade_out_s": 0.05}})))
@@ -206,6 +214,57 @@ class Resume(unittest.TestCase):
               for x in ({}, {"view": "pip", "frame": fr}, {"view": "pip", "frame": dict(fr, color="#FFFFFF")},
                         {"view": "camera"}, {"view": "screen"})}
         self.assertEqual(len(hs), 5)
+
+
+# clip_cmd's inputs that clip_hash does not take by name, each with where the hash sees it instead
+NOT_HASHED = {
+    "nq": "the clip's frames: (e - s) * canvas.fps, and e, s and canvas are hashed (clips() writes e = s + nq / fps)",
+    "size": "the recording's frame size: hashed through the recording's path, size and mtime",
+    "caption": "the caption PNGs: drawn from c's ev/wt, P's subtitles, scale and lang, hashed while captions is True",
+    "out": "the file written: its name, never its pixels",
+}
+Q = r'["\'](\w+)["\']'
+
+
+def reads(name, code):
+    """Keys read off the dict `name` in code: name["k"], name.get("k"."""
+    return set(re.findall(rf'\b{name}\[{Q}\]', code) + re.findall(rf'\b{name}\.get\({Q}', code))
+
+
+def preset_blocks(fn):
+    """The P blocks fn reads, directly or through a helper it hands the whole preset to (preset.camera_box(P))."""
+    code = inspect.getsource(fn)
+    found = reads("P", code)
+    for dotted in set(re.findall(r'(?<!def )\b([\w.]+)\(P[,)]', code)):
+        helper = render
+        for part in dotted.split("."): helper = getattr(helper, part)
+        found |= reads(next(iter(inspect.signature(helper).parameters)), inspect.getsource(helper))
+    return found
+
+
+class HashCoverage(unittest.TestCase):
+    """clip_hash must see every input clip_cmd draws: one it misses reuses a stale clip without a word (#132). Each
+    check fails naming the input; add it to clip_hash, or to NOT_HASHED with where the hash sees it."""
+    def test_every_parameter_is_hashed(self):
+        cmd, hashed = (set(inspect.signature(f).parameters) for f in (render.clip_cmd, render.clip_hash))
+        self.assertEqual(sorted(cmd - hashed - set(NOT_HASHED)), [], "clip_cmd parameter clip_hash does not take")
+        self.assertEqual(sorted(set(NOT_HASHED) - cmd), [], "NOT_HASHED names no clip_cmd parameter: drop it")
+
+    def test_every_segment_key_is_hashed(self):
+        cmd, hashed = (reads("c", inspect.getsource(f)) for f in (render.clip_cmd, render.clip_hash))
+        self.assertLessEqual({"s", "ss", "blur", "view"}, cmd)  # the pattern still finds clip_cmd's reads
+        self.assertEqual(sorted(cmd - hashed - set(NOT_HASHED)), [], "segment key clip_cmd reads, clip_hash does not")
+
+    def test_every_preset_block_is_hashed(self):
+        cmd, hashed = preset_blocks(render.clip_cmd), preset_blocks(render.clip_hash)
+        self.assertLessEqual({"canvas", "layout", "source"}, cmd)  # the pattern still finds clip_cmd's reads
+        self.assertEqual(sorted(cmd - hashed - set(NOT_HASHED)), [], "preset block clip_cmd reads, clip_hash does not")
+
+    def test_the_patterns_catch_a_new_read(self):
+        self.assertEqual(reads("c", 'c["tilt"] + c.get(\'pan\', 0) + cv["bg"] + fr.get("x")'), {"tilt", "pan"})
+        self.assertEqual(reads("P", 'P["grade"]; P.get("hook") or {}; preset.has_slide(P)'), {"grade", "hook"})
+        def draws(P): return P["grade"], preset.camera_box(P), clean(P["canvas"])
+        self.assertEqual(preset_blocks(draws), {"grade", "layout", "canvas"})  # camera_box's reads, not clean()'s
 
 
 class CaptionLang(unittest.TestCase):
