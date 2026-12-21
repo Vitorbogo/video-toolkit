@@ -197,6 +197,7 @@ class LongVideo(unittest.TestCase):
         cls.publish2 = cls.read("publish.md")
 
         # level 3, cuts.py not run again: final again (clean.mp4 for the covers), audio, covers, publish.md
+        cls.plan_before = cls.read("plan.json")
         edit = cls.read("edit.json"); edit["level"] = 3; cls.write("edit.json", edit)
         run_main(render.main, "--name", v, "--video", rec)
         _, log["postaudio3"] = run_main(postaudio.main, "--name", v)
@@ -223,7 +224,11 @@ class LongVideo(unittest.TestCase):
         return sum(timeline.Timeline(self.plan(), FPS).frames) / FPS
 
     def test_layout_leaves_a_short_landscape_recording_to_the_author(self):
-        self.assertIn("horizontal", self.log["layout"])
+        self.assertIn("the author's choice", self.log["layout"])
+        self.assertIn("Nothing written", self.log["layout"])
+
+    def test_raising_the_level_kept_the_plan(self):
+        self.assertEqual(self.read("plan.json"), self.plan_before)
 
     def test_every_chapter_was_approved_at_review_1(self):
         table = re.search(r"^## Chapters.*?(?=^## )", self.plan_md, re.S | re.M).group(0)
