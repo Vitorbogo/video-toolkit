@@ -83,20 +83,33 @@ In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=,
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
 ("highlight"). Homebrew's ffmpeg has no libass: no .ass/subtitles here. Font: subtitles.font_file. A caption's
 line break follows the spoken language (lang.break_cost): main() resolves it as cuts.py does (caption_lang).
+Burned in or not: captions.burned (edit.json "burn_captions"; by default a short's are and a long video's are not);
+the preset's subtitles "style" draws them ("line" on the horizontal presets). The final render of a long video
+(kind "long") also writes videos/<name>/captions.<lang>.srt (src/vtk/srt.py), before any clip, when its edit level
+has captions. A cue that breaks a caption-file rule skips it (an older one is renamed .stale) and prints why; the
+render goes on: cuts.py listed the cue in edit-plan.md, and publish.py refuses a long video without its .srt.
 
 Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, levels.DEFAULT): below each step's
 level in levels.STEPS, render leaves it out: "captions", "punch" (the punch-in), "zoom" (the plan's "z"), "hook",
 "cover" (clean.mp4) and "illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every
 level: raising the level re-renders, it never re-cuts.
+
+4K (edit.json "resolution": "4k" with --name, src/vtk/preset.py output_scale): the final render (no --preview, no
+other --out, no --scale) runs at --scale 2, 3840x2160 from the 1080p preset, every pixel size (canvas, layout,
+captions, hook, the pip's frame) doubled; clean.mp4 too (face.py and thumb.py scale it to the canvas first, the
+covers stay 1280x720). Refused (exit) for a recording under 3840x2160, a canvas that is not 16:9, or a --panel
+smaller than the doubled slide box (illustration.py draws it at 1920x1080: upscaled, it adds pixels, not detail; render
+4K without it, or keep it at 1080p). The preview stays at its 0.5 of the preset's canvas. The previews and another
+--out never read "resolution", so a bad value passes them: cuts.py and the final render refuse it.
 """
-import argparse, hashlib, json, math, os, re, sys, time
+import argparse, hashlib, json, math, os, re, shutil, sys, time
 from dataclasses import dataclass, field
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, timeline, transitions
+from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, srt, timeline, transitions
 from vtk import lang as lng
 from vtk import levels
 from vtk import shots as shots_mod
@@ -239,8 +252,10 @@ def blur_graph(boxes, size, src="v0", tag=""):
 
 
 def clip_hash(c, z, P, cam_extra, scale, crf, video, panel=None, lang=None, captions=True, hook=None, brand=None):
-    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: the clean clip's,
-    which leaves the captions out (ev, wt, subtitles, lang) and the hook, and never equals the captioned clip's.
+    """Hash of everything that changes the clip: if it changes, the clip is redone. captions False: a clip with nothing
+    drawn over the picture, which leaves the captions out (ev, wt, subtitles, lang) and the hook: the clean clip's,
+    and also a bare captioned clip's (no captions burned and no hook), which is the same picture, so the same hash.
+    A captioned clip that draws something never equals the clean clip's.
     hook = {"spec": hook.check()'s, "end": its end in clip time} on a clip it is drawn on, else None; with the
     preset's "hook" block and brand (colors, title font) it is part of the hash."""
     clean = lambda d: {k: v for k, v in d.items() if not k.startswith("_")}
@@ -466,8 +481,8 @@ def sound(outdir, plan, nframes, P, video):
 
 
 def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, camera_filter=None, panel=None,
-                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, punch=None,
-                cues=()):
+                lang=None, clean_video=None, hook=None, brand=None, level=levels.DEFAULT, shots=None, burn=None,
+                punch=None, cues=()):
     """Renders plan (plan.json's list) with preset P into out: clips, sound.wav and, once every clip is ready,
     final.mov. Resumes: a clip whose hash didn't change is not redone. budget: seconds after which no new clip
     starts. camera_filter: a key of P["camera_filter"] (default: its "mode"). panel: illustration video in place of
@@ -478,8 +493,10 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     edit level (src/vtk/levels.py): below it the captions, the punch-in, the plan's zooms, the hook, the panel and
     clean_video are left out, each with its line in RenderResult.skipped (also printed). shots: edit.json's "shots"
     (src/vtk/shots.py; None: views.default throughout), on a preset with views; the pip's frame color is a brand slot
-    too, and out/views.json is written with final.mov. punch: edit.json's "punch" (src/vtk/punch.py; None: on), with
-    cues (sfx.json's: a whoosh takes its join) from level 2; its lines in RenderResult.punch. Raises RenderError."""
+    too, and out/views.json is written with final.mov. burn: draw the captions (captions.burned; None: by P's kind);
+    False draws none. A captioned clip with no captions drawn and no hook is the clean picture: its clean clip is a
+    copy. punch: edit.json's "punch" (src/vtk/punch.py; None: on), with cues (sfx.json's: a whoosh
+    takes its join) from level 2; its lines in RenderResult.punch. Raises RenderError."""
     skipped = []
     def skip(step, used):  # used: the plan or the call asks for the step; True when the level leaves it out
         line = used and levels.skipped(step, level)
@@ -558,6 +575,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     except look.LookError as e:
         raise RenderError(f"render: {e}")
     cam_extra = ("," + cf) if cf else ""
+    draw = show_captions and (captions.burned(P, {}) if burn is None else burn)  # the captions on the picture
     pics = clips(tl, zooms, switches, frame, pz)
     ends = hook_ends(pics, hook and hook["until"])
     clean(out, len(pics))
@@ -576,14 +594,21 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     for n, (c, nq, z, start) in enumerate(pics):
         pn = (panel, start) if panel else None
         hk = None if ends[n] is None else {"spec": hook, "end": ends[n]}
+        shown = c if draw else dict(c, ev=[], wt=[])  # the captions the captioned clip draws
+        bare = not draw and hk is None  # the captioned clip draws nothing: the clean picture
+        sub = captions.for_view(P, c.get("view")) if draw else P["subtitles"]  # the caption area of the clip's view
         for tag in ("", "-clean") if clean_path else ("",):
-            h = clip_hash(c, z, P, cam_extra, scale, crf, video, pn, lang, captions=not tag and show_captions, hook=hk,
-                          brand=brand)
+            h = clip_hash(c if tag else shown, z, dict(P, subtitles=sub), cam_extra, scale, crf, video, pn, lang,
+                          captions=not tag and not bare, hook=hk, brand=brand)
             base = os.path.join(out, f"c{n:02d}{tag}")
             if not ready(out, n, h, tag):
                 if time.time() - t0 > budget: break
-                caption = None if tag or not show_captions else captions.overlay(
-                    c, out, f"c{n:02d}-cap", P["subtitles"], even(P["canvas"]["w"]), scale, lp)
+                if tag and bare:  # the captioned clip is already this picture
+                    shutil.copyfile(os.path.join(out, f"c{n:02d}.mov"), base + ".mov")
+                    with open(base + ".json", "w", encoding="utf-8") as f: json.dump({"hash": h, "frames": nq, "z": z}, f)
+                    done[tag] += 1; continue
+                caption = None if tag or bare else captions.overlay(shown, out, f"c{n:02d}-cap", sub,
+                                                                    even(P["canvas"]["w"]), scale, lp)
                 drawn = None
                 if hk and not tag:
                     try:
@@ -633,6 +658,21 @@ def caption_lang(v):
     except ValueError: return None
 
 
+def check_panel(P, panel, factor, resolution):
+    """SystemExit when the illustration video is smaller than layout.slide scaled by factor (edit.json "resolution"):
+    render_plan would upscale it, which adds pixels, not detail (craft rule, as preset.output_scale for the
+    recording). illustration.py draws the panel at layout.slide's 1080p size."""
+    sl = P["layout"]["slide"]
+    need = (round(sl["w"] * factor), round(sl["h"] * factor))
+    try: p = ff.probe(panel)
+    except ff.FFmpegError as e: raise SystemExit(f"render: {e}")
+    if p.w < need[0] or p.h < need[1]:
+        raise SystemExit(f"render: \"resolution\": \"{resolution}\" draws the slide panel at {need[0]}x{need[1]}, and the "
+                         f"--panel illustration {panel} is {p.w}x{p.h}: it would be upscaled, which adds pixels, not "
+                         f"detail. Render 4K without --panel, or leave \"resolution\" out to keep the illustration "
+                         f"(1080p)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
@@ -648,26 +688,42 @@ def main(argv=None):
     a = ap.parse_args(argv)
     look = PREVIEW_RENDER if a.preview else FINAL_RENDER
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": look["out"]})
+    scale_given = a.scale is not None
     for k in ("scale", "crf"):
         if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     plan = workspace.load_plan(a.plan, v)
     final = v and not a.preview and os.path.realpath(a.out) == os.path.realpath(v.path(workspace.RENDER))
+    resolution = v.edit().get("resolution") if final and not scale_given else None
+    factor = 1.0
+    if resolution is not None:  # edit.json's (preset.output_scale): the final render only, the previews stay light
+        try: p = ff.probe(a.video); factor = preset.output_scale(P, resolution, (p.w, p.h))
+        except (ValueError, ff.FFmpegError) as e: raise SystemExit(f"render: {e}")
+        a.scale *= factor
     clean = v.path(workspace.CLEAN) if v else None
     if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
     hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
     level = levels.of_video(v)
+    if factor > 1 and a.panel and levels.runs("illustration", level):
+        check_panel(P, a.panel, factor, resolution)
     shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
     punch = v.edit().get("punch") if v else None  # edit.json's (src/vtk/punch.py); without --name, on
     sfx = v.path(workspace.SFX) if v and levels.runs("sfx", level) else None  # its whooshes take their joins
     cues = workspace.load(sfx) if sfx and os.path.exists(sfx) else ()
     branded = hook is not None or P.get("views") is not None  # the hook and the pip's frame draw with the brand
     try:
+        burn = captions.burned(P, v.edit() if v else {})
+    except ValueError as e:
+        raise SystemExit(f"render: {e}")
+    if final and preset.kind(P) == "long" and levels.runs("captions", level):
+        try: print("subtitles:", srt.write(v, plan, P))
+        except srt.SrtError as e: print(f"{e}\nrender: going on without it (publish.py refuses the video until it is fixed)")
+    try:
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
                         clean_video=clean if final else None, hook=hook, shots=shots, punch=punch, cues=cues,
-                        brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level)
+                        brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level, burn=burn)
     except RenderError as e:
         raise SystemExit(str(e))
     for line in r.shots + r.punch: print(line)

@@ -80,6 +80,14 @@ class LevelsCli(Folder):
         self.assertRegex(out, r"runs  captions \(render.py\)")
         self.assertRegex(out, r"skips  sound effects")
 
+    def test_publish_md_is_optional_at_level_1_only(self):
+        # epic #100 decision 11: at level 1 the agent asks; from level 2 on publish.md is required (#113)
+        self.level(1)
+        _, out = self.run_main(levels.main, ["--name", "clip"])
+        self.assertIn("publish.md: optional at level 1 (cuts): ask the author; required from level 2 (basic)", out)
+        for n in (2, 3, 4):
+            self.assertEqual(levels.publish_md(n), "publish.md: required")
+
     def test_an_invalid_level_exits_naming_edit_json(self):
         self.level(7)
         with self.assertRaises(SystemExit) as e: self.run_main(levels.main, ["--name", "clip"])

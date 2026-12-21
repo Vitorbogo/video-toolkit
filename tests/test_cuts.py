@@ -534,7 +534,7 @@ class Cli(unittest.TestCase):
                 with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
                     self.assertIn("Language: pt (edit.json)", fh.read())
 
-    def plan_md(self, d, edit, preset_json=None, argv=()):
+    def plan_md(self, d, edit, preset_json=None, argv=(), probe=PROBE):
         """cuts.main on a 5 s recording whose words say "Primeiro isso." at 0 s and "Depois aquilo." at 3.5 s (the
         silence between cut): edit-plan.md, or SystemExit."""
         v = os.path.join(d, "videos", "x"); os.makedirs(v, exist_ok=True)
@@ -545,7 +545,7 @@ class Cli(unittest.TestCase):
             with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
         stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
         with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
+                mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", probe), \
                 mock.patch("sys.stdout", new=io.StringIO()), \
                 mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "x", "--force", *argv]):
             cuts.main()
@@ -582,6 +582,18 @@ class Cli(unittest.TestCase):
                 self.plan_md(d, {"punch": bad})
             self.assertIn("\"punch\"", str(e.exception.code))
             self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+    def test_resolution_is_refused_before_the_plan(self):
+        horizontal = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30}}
+        uhd = lambda p: cuts.ff.Probe(3840, 2160, 5.0, 60.0)
+        for preset_json, probe, why in (
+                (horizontal, PROBE, "this one is 100x100"),  # a recording under 4K
+                (None, uhd, "16:9 (horizontal) video")):  # the default vertical preset
+            with self.subTest(why), tempfile.TemporaryDirectory() as d, self.assertRaises(SystemExit) as e:
+                self.plan_md(d, {"resolution": "4k"}, preset_json, probe=probe)
+            self.assertIn(why, str(e.exception.code))
+            self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+        with tempfile.TemporaryDirectory() as d:  # a 4K recording on a horizontal preset goes on
+            self.assertIn("Language:", self.plan_md(d, {"resolution": "4k"}, horizontal, probe=uhd))
 
     def test_without_shots_edit_plan_md_has_no_shots_section(self):
         with tempfile.TemporaryDirectory() as d:
@@ -678,3 +690,32 @@ class Cli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SrtAtReview1(unittest.TestCase):
+    """A long video's .srt refusal (srt.check) shows in edit-plan.md at cut time, from the captions' level up."""
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    BAD = [{"s": 0.0, "e": 2.0, "ev": [[0.1, 1.9, "x" * 50]], "wt": [[0.1]]}]  # a word over 42 characters
+    GOOD = [{"s": 0.0, "e": 2.0, "ev": [[0.1, 1.9, "Oi, tudo bem?"]], "wt": [[0.1, 0.5, 0.9]]}]
+
+    def P(self, name):
+        from vtk import preset
+        return preset.load(os.path.join(self.ROOT, "presets", name))
+
+    def test_a_long_video_at_the_captions_level_is_checked(self):
+        long = self.P("youtube-horizontal.json")
+        bad = cuts.srt_problems(self.BAD, long, "pt", 2)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("50 characters", bad[0])
+        self.assertEqual(cuts.srt_problems(self.GOOD, long, "pt", 4), [])
+
+    def test_below_the_captions_level_or_a_short_is_not(self):
+        self.assertEqual(cuts.srt_problems(self.BAD, self.P("youtube-horizontal.json"), "pt", 1), [])
+        self.assertEqual(cuts.srt_problems(self.BAD, self.P("tiktok-vertical.json"), "pt", 4), [])
+
+    def test_edit_plan_md_lists_the_refusal_with_its_fix(self):
+        md = cuts.report(self.BAD, [], [], 2.0, fps=30, kind="long", subtitles=["cue 1 (00:00:00,100, \"xx\"): bad"])
+        part = md.split("## Subtitles refused")[1].split("\n## ")[0]
+        self.assertIn("- cue 1 (00:00:00,100, \"xx\"): bad", part)
+        self.assertIn("\"keep\"", part); self.assertIn("--force", part)
+        self.assertNotIn("Subtitles refused", cuts.report(self.GOOD, [], [], 2.0, fps=30, kind="long"))

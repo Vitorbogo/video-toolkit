@@ -75,7 +75,7 @@ _Avoid_: theme, template
 ## Layout
 
 **Format**:
-The video's output frame: **vertical** (9:16, a 1080x1920 canvas by default) or **horizontal** (16:9, 1920x1080 by default; 4K when the recording is 4K and the author asks). `src/vtk/layout.py` proposes it from the recording's orientation and duration and the author confirms it; the video's `preset.json` `"base"` holds it.
+The video's output frame: **vertical** (9:16, a 1080x1920 canvas by default) or **horizontal** (16:9, 1920x1080 by default; 4K when the recording is 4K and the author asks: `edit.json` `"resolution": "4k"`). `src/vtk/layout.py` proposes it from the recording's orientation and duration and the author confirms it; the video's `preset.json` `"base"` holds it.
 _Avoid_: orientation (that is the recording's), aspect ratio
 
 **Video kind**:

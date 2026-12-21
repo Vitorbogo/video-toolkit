@@ -45,6 +45,13 @@ class Parse(unittest.TestCase):
         chs = chapters.parse([{"at": 0, "title": " Intro "}, {"at": 12.5, "title": "Two", "approved": "ab12cd34"}])
         self.assertEqual(chs, [chapters.Chapter(0.0, "Intro", None), chapters.Chapter(12.5, "Two", "ab12cd34")])
 
+    def test_a_title_is_one_line_its_spaces_collapsed(self):
+        # a stamp line is "0:00 Title": a newline would split it, and the rest would not be a chapter
+        self.assertEqual(chapters.parse([{"at": 0, "title": " Intro\t  part  one "}])[0].title, "Intro part one")
+        for nl in ("Intro\nDemo", "Intro\r\nDemo", "Intro\u2028Demo"):
+            with self.assertRaisesRegex(chapters.ChapterError, "one line", msg=nl):
+                chapters.parse([{"at": 0, "title": nl}])
+
     def test_a_bad_form_is_refused(self):
         for bad in ({"at": 0}, [[0, "Intro"]], [{"at": 0}], [{"title": "x"}], [{"at": "0:10", "title": "x"}],
                     [{"at": True, "title": "x"}], [{"at": -1, "title": "x"}], [{"at": 0, "title": "  "}],
@@ -109,6 +116,38 @@ class Rules(unittest.TestCase):
         self.assertIn("2 chapter(s): YouTube needs at least 3", why)
         self.assertIn("starts at", why)
         self.assertIn("chapter 2 (\"Fim\") lasts", why)
+
+    def test_the_numbers_are_the_publish_presets(self):
+        # platform limits live in presets/publish.json, not in code
+        with open(os.path.join(ROOT, "presets", "publish.json"), encoding="utf-8") as f:
+            self.assertEqual(chapters.rules(), json.load(f)["limits"]["youtube"]["chapters"])
+        chs = chapters.parse(F.CHAPTERS)
+        self.assertIn("at least 4", chapters.refusal(chs, self.tl, {"min_count": 4, "min_seconds": 10}))
+        self.assertIn("at least 30 s", chapters.refusal(chs, self.tl, {"min_count": 3, "min_seconds": 30}))
+
+
+class Stamps(unittest.TestCase):
+    """The YouTube description's chapter lines (#113): each at its chapter's start in the rendered video."""
+
+    # final time: piece 1 0-4, piece 2 4-26, piece 3 26-53, piece 4 53-71
+    TL = timeline.Timeline(plan_of((1.0, 5.0), (8.0, 30.0), (33.0, 60.0), (62.0, 80.0)), FPS)
+
+    def test_cuts_before_and_inside_chapters(self):
+        chs = chapters.parse([{"at": 0, "title": "Intro"},           # before the first piece: 0:00
+                              {"at": 20.0, "title": "Setup"},        # inside piece 2, after the 5-8 s cut: 4 + 12
+                              {"at": 31.0, "title": "Demo"},         # in removed footage: where piece 3 starts
+                              {"at": 70.0, "title": "Wrap-up"}])     # inside piece 4: 53 + 8
+        self.assertIsNone(chapters.refusal(chs, self.TL))
+        self.assertEqual(chapters.stamps(chs, self.TL), ["0:00 Intro", "0:16 Setup", "0:26 Demo", "1:01 Wrap-up"])
+
+    def test_a_start_between_seconds_is_rounded_down(self):
+        chs = chapters.parse([{"at": 0, "title": "A"}, {"at": 20.5, "title": "B"}, {"at": 50.0, "title": "C"}])
+        self.assertEqual(chapters.stamps(chs, self.TL)[1], "0:16 B")  # 16.5 s: never past the start
+
+    def test_clock(self):
+        for t, want in ((0.0, "0:00"), (9.99, "0:09"), (59.9999999, "1:00"), (95.6, "1:35"), (600.0, "10:00"),
+                        (3725.9, "1:02:05"), (36000.0, "10:00:00")):
+            self.assertEqual(chapters.clock(t), want, t)
 
 
 class Classify(unittest.TestCase):
@@ -285,6 +324,17 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaisesRegex(SystemExit, "chapter 1 in edit.json"):
                 self.run_cuts(d, {"chapters": [{"at": 0}]})
+            self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+
+    def test_a_publish_json_without_chapter_limits_exits_with_a_clear_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(ROOT, "presets", "publish.json"), encoding="utf-8") as f: Q = json.load(f)
+            del Q["limits"]["youtube"]["chapters"]
+            path = os.path.join(d, "publish.json")
+            with open(path, "w", encoding="utf-8") as f: json.dump(Q, f)
+            with mock.patch.object(chapters, "PUBLISH", path):
+                with self.assertRaisesRegex(SystemExit, r"^ERROR: .*limits\.youtube\.chapters"):
+                    self.run_cuts(d, dict(F.EDIT, chapters=F.CHAPTERS))
             self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
 
     def test_a_short_never_reads_them(self):
