@@ -44,7 +44,8 @@ KEYS = ("at", "title", "approved")
 
 
 class ChapterError(ValueError):
-    """edit.json "chapters" in a form cuts.py can't read: the message is for the author."""
+    """edit.json "chapters" in a form cuts.py can't read, or a publish.json without the chapter rules: the message is
+    for the author."""
 
 
 class Chapter(NamedTuple):
@@ -62,7 +63,8 @@ class Span(NamedTuple):
 
 def parse(items):
     """edit.json's "chapters" -> [Chapter], [] when left out (None). ChapterError: not a list, an item that is not
-    {"at", "title", "approved"?}, an "at" that is not a time (s, >= 0) or not after the previous one, an empty title."""
+    {"at", "title", "approved"?}, an "at" that is not a time (s, >= 0) or not after the previous one, an empty title or
+    one of more than one line (its YouTube line is "0:00 Title"). A title's runs of spaces become one space."""
     if items is None: return []
     if not isinstance(items, list):
         raise ChapterError(f"\"chapters\" in edit.json must be a list of {{\"at\", \"title\"}}, not {items!r}")
@@ -77,11 +79,13 @@ def parse(items):
             raise ChapterError(f"chapter {k} in edit.json: \"at\" must be a time in seconds (>= 0), not {at!r}")
         if not isinstance(title, str) or not title.strip():
             raise ChapterError(f"chapter {k} in edit.json: \"title\" must be a non-empty text, not {title!r}")
+        if len(title.strip().splitlines()) > 1:
+            raise ChapterError(f"chapter {k} in edit.json: \"title\" must be one line, not {title!r}")
         if approved is not None and not isinstance(approved, str):
             raise ChapterError(f"chapter {k} in edit.json: \"approved\" is the stamp edit-plan.md gives, not {approved!r}")
         if out and at <= out[-1].at:
             raise ChapterError(f"chapter {k} in edit.json starts at {at} s, not after chapter {k - 1} ({out[-1].at:g} s)")
-        out.append(Chapter(float(at), title.strip(), approved))
+        out.append(Chapter(float(at), " ".join(title.split()), approved))
     return out
 
 
@@ -107,12 +111,17 @@ def spans(chs, tl):
 
 @functools.lru_cache(maxsize=None)
 def _rules(path):
-    with open(path, encoding="utf-8") as f: return json.load(f)["limits"]["youtube"]["chapters"]
+    with open(path, encoding="utf-8") as f: P = json.load(f)
+    try: return P["limits"]["youtube"]["chapters"]
+    except (KeyError, TypeError):
+        raise ChapterError(f"{path} has no limits.youtube.chapters {{\"min_count\", \"min_seconds\"}}: the chapter "
+                           "rules can't be checked") from None
 
 
-def rules(path=PUBLISH):
-    """YouTube's chapter limits {"min_count", "min_seconds"}: presets/publish.json limits.youtube.chapters."""
-    return _rules(path)
+def rules(path=None):
+    """YouTube's chapter limits {"min_count", "min_seconds"}: presets/publish.json limits.youtube.chapters (path:
+    PUBLISH when None). ChapterError when the file has none."""
+    return _rules(path or PUBLISH)
 
 
 def refusal(chs, tl, limits=None):

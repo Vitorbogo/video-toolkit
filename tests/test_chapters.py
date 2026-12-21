@@ -45,6 +45,13 @@ class Parse(unittest.TestCase):
         chs = chapters.parse([{"at": 0, "title": " Intro "}, {"at": 12.5, "title": "Two", "approved": "ab12cd34"}])
         self.assertEqual(chs, [chapters.Chapter(0.0, "Intro", None), chapters.Chapter(12.5, "Two", "ab12cd34")])
 
+    def test_a_title_is_one_line_its_spaces_collapsed(self):
+        # a stamp line is "0:00 Title": a newline would split it, and the rest would not be a chapter
+        self.assertEqual(chapters.parse([{"at": 0, "title": " Intro\t  part  one "}])[0].title, "Intro part one")
+        for nl in ("Intro\nDemo", "Intro\r\nDemo", "Intro\u2028Demo"):
+            with self.assertRaisesRegex(chapters.ChapterError, "one line", msg=nl):
+                chapters.parse([{"at": 0, "title": nl}])
+
     def test_a_bad_form_is_refused(self):
         for bad in ({"at": 0}, [[0, "Intro"]], [{"at": 0}], [{"title": "x"}], [{"at": "0:10", "title": "x"}],
                     [{"at": True, "title": "x"}], [{"at": -1, "title": "x"}], [{"at": 0, "title": "  "}],
@@ -317,6 +324,17 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaisesRegex(SystemExit, "chapter 1 in edit.json"):
                 self.run_cuts(d, {"chapters": [{"at": 0}]})
+            self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+
+    def test_a_publish_json_without_chapter_limits_exits_with_a_clear_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(ROOT, "presets", "publish.json"), encoding="utf-8") as f: Q = json.load(f)
+            del Q["limits"]["youtube"]["chapters"]
+            path = os.path.join(d, "publish.json")
+            with open(path, "w", encoding="utf-8") as f: json.dump(Q, f)
+            with mock.patch.object(chapters, "PUBLISH", path):
+                with self.assertRaisesRegex(SystemExit, r"^ERROR: .*limits\.youtube\.chapters"):
+                    self.run_cuts(d, dict(F.EDIT, chapters=F.CHAPTERS))
             self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
 
     def test_a_short_never_reads_them(self):

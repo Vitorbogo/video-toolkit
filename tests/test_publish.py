@@ -818,7 +818,8 @@ STAMPS = ["0:00 Intro", "0:16 Setup", "0:26 Demo", "1:01 Wrap-up"]
 
 class ChapterStamps(unittest.TestCase):
     def stamps(self, chs=LONG_CHAPTERS, plan=LONG_PLAN, dur=71.0):
-        return publish.chapter_stamps({"chapters": chs} if chs is not None else {}, plan, 30.0, dur)
+        return publish.chapter_stamps({"chapters": chs} if chs is not None else {}, plan, 30.0, dur,
+                                      limits=YT["chapters"])
 
     def test_each_at_its_start_in_the_rendered_video(self):
         self.assertEqual(self.stamps(), (STAMPS, [], []))
@@ -828,6 +829,15 @@ class ChapterStamps(unittest.TestCase):
         self.assertEqual((stamps, errors), ([], []))
         self.assertIn("chapters refused", warnings[0])
         self.assertIn("at least 3", warnings[0])
+
+    def test_the_rules_are_the_ones_given(self):
+        stamps, errors, warnings = publish.chapter_stamps({"chapters": LONG_CHAPTERS}, LONG_PLAN, 30.0, 71.0,
+                                                          limits=dict(YT["chapters"], min_count=5))
+        self.assertEqual((stamps, errors), ([], []))
+        self.assertIn("at least 5", warnings[0])
+        stamps, errors, _ = publish.chapter_stamps({"chapters": LONG_CHAPTERS}, LONG_PLAN, 30.0, 71.0, limits=None)
+        self.assertEqual(stamps, [])
+        self.assertTrue(any("limits.youtube.chapters" in e for e in errors), errors)
 
     def test_no_chapters_warns(self):
         self.assertEqual(self.stamps(None)[:2], ([], []))
@@ -864,6 +874,9 @@ class ChapterStamps(unittest.TestCase):
         M = meta(description="Hook.\n\n0:00 Intro\n1:10 Demo"); del M["cover"]
         errors, _ = check(M, cover=False, kind="long")
         self.assertTrue(any("timestamp line" in e for e in errors), errors)
+        M = meta(description="Hook.\n\n16:00 Outro"); del M["cover"]
+        errors, _ = check(M, cover=False, kind="long")
+        self.assertTrue(any("('16:00'...)" in e for e in errors), errors)  # the line quoted, not the newline before it
         self.assertEqual(check(meta(description="Hook.\n\n0:00 Intro"))[0], [])  # a short: as before
 
 
@@ -920,6 +933,27 @@ class LongMain(unittest.TestCase):
         txt = self.read()
         self.assertIn("\n".join(STAMPS), txt)
         self.assertIn("- `captions.pt.srt`: upload it as the video's subtitles", txt)
+
+    def custom_preset(self, edit):
+        Q = copy.deepcopy(P)
+        edit(Q)
+        path = os.path.join(self.tmp.name, "publish.json")
+        with open(path, "w", encoding="utf-8") as f: json.dump(Q, f)
+        return self.run_main("--preset", path)
+
+    def test_the_chapter_rules_come_from_the_preset_given(self):
+        rc, out = self.custom_preset(lambda Q: Q["limits"]["youtube"]["chapters"].update(min_count=5))
+        self.assertEqual(rc, 0, out)
+        txt = self.read()
+        self.assertIn("4 chapter(s): YouTube needs at least 5", txt)
+        self.assertNotIn("0:16 Setup", txt)
+
+    def test_a_preset_without_chapter_limits_is_an_error_not_a_traceback(self):
+        rc, out = self.custom_preset(lambda Q: Q["limits"]["youtube"].pop("chapters"))
+        self.assertEqual(rc, 1)
+        self.assertIn("ERROR: ", out)
+        self.assertIn("limits.youtube.chapters", out)
+        self.assertFalse(os.path.exists(self.out))
 
     def test_a_final_video_from_another_plan_is_an_error(self):
         fake_ffprobe(self.bin, "90.0")

@@ -43,11 +43,12 @@ ERROR: Test & Compare does not take Shorts.
 
 Chapters (a long video): edit.json "chapters" (src/vtk/chapters.py) go into the YouTube description, between the text
 and the hashtags, as "0:00 Title" lines at each chapter's start in final time, computed from plan.json on the video
-preset's fps (the timeline final.mp4 was rendered from). Craft rule: YouTube's chapter rules (presets/publish.json
-limits.youtube.chapters); a list that breaks one is refused whole, as YouTube does: no timestamps, the reason a
-WARNING. ERRORs: chapters without plan.json, a final video whose length is not plan.json's (rendered from another plan:
-the timestamps would be wrong), a timestamp line written into meta.json's description (they come from edit.json). A
-long video without chapters is a WARNING. A short never reads them.
+preset's fps (the timeline final.mp4 was rendered from). Craft rule: YouTube's chapter rules (--preset's
+limits.youtube.chapters, presets/publish.json by default); a list that breaks one is refused whole, as YouTube does: no
+timestamps, the reason a WARNING. ERRORs: chapters without plan.json, a final video whose length is not plan.json's
+(rendered from another plan: the timestamps would be wrong), a timestamp line written into meta.json's description
+(they come from edit.json), a preset without limits.youtube.chapters. A long video without chapters is a WARNING. A
+short never reads them.
 
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
@@ -85,7 +86,7 @@ PLATFORMS = ("tiktok", "youtube")
 RX_SRT = re.compile("^" + re.escape(srt.FILE).replace(re.escape("{lang}"), r"(\w+)") + "$")  # srt.py's file name
 RX_HASHTAG = re.compile(r"^#\w+$")
 RX_HASH_IN_TEXT = re.compile(r"(?<![\w&/])#\w+")
-RX_STAMP_LINE = re.compile(r"^\W*\d{1,2}:\d{2}(:\d{2})?\b", re.M)  # "0:00 Intro", "(1:02:03) Demo"
+RX_STAMP_LINE = re.compile(r"^[^\w\n]*\d{1,2}:\d{2}(:\d{2})?\b", re.M)  # "0:00 Intro", "(1:02:03) Demo"
 RX_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 
 
@@ -211,9 +212,10 @@ def youtube_description(M, stamps=()):
             + ("\n\n" + " ".join(hs) if hs else ""))
 
 
-def chapter_stamps(edit, plan, fps, dur):
+def chapter_stamps(edit, plan, fps, dur, limits):
     """A long video's chapter lines for the description -> (stamps, errors, warnings). edit: edit.json; plan:
-    plan.json or None (missing); fps: the video preset's; dur: final video seconds or None (not checked)."""
+    plan.json or None (missing); fps: the video preset's; dur: final video seconds or None (not checked); limits: the
+    publish preset's limits.youtube.chapters, or None when it has none (an ERROR)."""
     try: chs = chapters.parse(edit.get("chapters"))
     except chapters.ChapterError as e: return [], [str(e)], []
     if not chs:
@@ -226,7 +228,10 @@ def chapter_stamps(edit, plan, fps, dur):
     if dur is not None and abs(dur - tl.duration) > 1 / fps + 0.05:  # one frame, plus dur's rounding to 0.1 s
         return [], [f"the final video lasts {dur:.1f} s but plan.json gives {tl.duration:.1f} s: rendered from another "
                     "plan? Render it again: the chapter timestamps follow plan.json"], []
-    why = chapters.refusal(chs, tl)
+    if not isinstance(limits, dict) or not {"min_count", "min_seconds"} <= set(limits):
+        return [], ["the publish preset (--preset) has no limits.youtube.chapters {\"min_count\", \"min_seconds\"}: "
+                    "the chapter rules can't be checked"], []
+    why = chapters.refusal(chs, tl, limits)
     if why:
         return [], [], [f"chapters refused, the description has no timestamps: {why}. Fix \"chapters\" in edit.json "
                         "and run publish.py again"]
@@ -555,7 +560,9 @@ def main(argv=None):
         pp = v.path(workspace.PLAN)
         plan = read_json(pp, "plan.json", errors) if os.path.exists(pp) else None
         if plan is not None or not os.path.exists(pp):  # an unreadable plan.json is read_json's error already
-            stamps, e2, chapter_warnings = chapter_stamps(edit, plan, preset.fps(v.preset()), dur)
+            try: limits = P["limits"]["youtube"]["chapters"]
+            except (KeyError, TypeError): limits = None  # chapter_stamps makes it an ERROR
+            stamps, e2, chapter_warnings = chapter_stamps(edit, plan, preset.fps(v.preset()), dur, limits=limits)
             errors += e2
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
     used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
