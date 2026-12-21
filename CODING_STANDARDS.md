@@ -57,9 +57,9 @@ The agent learns `edit.json`'s keys from the docs, not the code. A new key (or a
 
 **Look for:** that each new key has a real line in both files, saying *when* to use it, not only a mention. That
 the key is named in both is `tests/test_edit_keys.py`'s job: it fails when `cuts.py` or the engine reads a key
-missing from `cuts.EDIT_KEYS`, or when a key there is not named (in quotes or backticks) in either file. It sees
-`spec.get("k"`, `spec["k"]` and `"k" in spec` (or `edit.`); a key read another way (through another variable, a
-name built at run time) escapes it: add it to `EDIT_KEYS` by hand.
+missing from `cuts.EDIT_KEYS`, when a key there is not named (in quotes or backticks) in either file, or when step
+4's key list and `EDIT_KEYS` differ. It sees `spec.get("k"`, `spec["k"]` and `"k" in spec` (or `edit.`); a key read
+another way (through another variable, a name built at run time) escapes it: add it to `EDIT_KEYS` by hand.
 
 ## 4. A test checks against reality, not against itself
 
@@ -97,8 +97,10 @@ first time the code changes. The same holds for what a value means: one place ex
 levels, platform limits, `EDIT_KEYS`, a preset's sizes or targets), or explains a value in its own words beside the
 code's explanation. Ask: "if the code changes this, what fails?"
 - Nothing: replace the copy with the pointer and keep the skill to *when* and *why*.
-- A test: the copy may stay. Step 4's key list is kept to `cuts.EDIT_KEYS` by `tests/test_edit_keys.py`, and the
-  sound-effects table to `sfx.CATALOG` by `tests/test_sfx.py`.
+- A test, failing when the two differ in either direction (the copy names something the code lacks, or the code has
+  something the copy leaves out): the copy may stay. Step 4's key list and `cuts.EDIT_KEYS`
+  (`tests/test_edit_keys.py`), and the sound-effects table and `sfx.CATALOG` (`tests/test_sfx.py`), are kept that
+  way. A test that checks one direction only does not count.
 
 *Examples:* in #118, `edit-video/SKILL.md` copied the step-to-level table of `src/vtk/levels.py` by hand, though #102
 said the two must never disagree, and the next ticket (the punch-in at level 2) would have made them disagree. The
