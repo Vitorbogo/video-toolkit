@@ -1,11 +1,12 @@
-"""Shared media fixtures for the tests that run real ffmpeg: a lavfi recording, the tiny preset that crops it, and
-the skip for a machine without ffmpeg. Production and tests run the same ffmpeg; only the input differs."""
-import json, os, shutil, sys, unittest
+"""Shared media fixtures for the tests that run real ffmpeg: a lavfi recording, the tiny preset that crops it, a
+shipped preset's crops scaled to a test recording, and the skip for a machine without ffmpeg. Production and tests
+run the same ffmpeg; only the input differs."""
+import json, math, os, shutil, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff  # noqa: E402
+from vtk import ff, preset  # noqa: E402
 
 skip_without_ffmpeg = unittest.skipIf(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
                                       "no ffmpeg/ffprobe")
@@ -45,3 +46,35 @@ def tiny_camera_preset(path, **over):
           "source": {"w": W, "h": H, "camera_crop": [136, 240, 92, 0]}, "layout": {"camera": {"y": 0, "h": 320}},
           "subtitles": {"size": 18, "outline": 2, "margin_v": 30, "max_chars_per_line": 14}, **over}, path)
     return path
+
+
+def shipped_source(name, w, h, apart=False):
+    """The "source" block of presets/<name>.json (its base merged) scaled to a w x h recording: w/h, camera_crop and
+    slide_crop by the same factor, so the camera window keeps its place in the screen (tests/test_fixture_crops.py
+    makes a fixture's crops come from here). Each crop edge is rounded, so a crop's size can be a pixel off its
+    exact scale (render.STRETCH_PX allows it). A crop the preset leaves out (null) stays None. Raises ValueError when
+    w x h is not the preset's recording shape.
+    apart: slide_crop becomes the largest crop of the screen's shape, from its top-left corner, that ends left of the
+    camera window: a recording whose camera sits outside the shared screen area (tests/test_shots.py APART). For a
+    test that needs the screen view, or that must tell the camera layer from the screen under it: with the shipped
+    geometry the pip box sits right over the window the screen shows. ValueError if the screen already leaves it out."""
+    S = preset.load(os.path.join(ROOT, "presets", f"{name}.json"))["source"]
+    if w * S["h"] != h * S["w"]:
+        g = math.gcd(S["w"], S["h"])
+        raise ValueError(f"{name} records {S['w']}x{S['h']} ({S['w'] // g}:{S['h'] // g}): {w}x{h} is another shape")
+    k = w / S["w"]
+
+    def scaled(c):
+        cw, ch, x, y = c
+        x0, y0 = round(x * k), round(y * k)
+        return [round((x + cw) * k) - x0, round((y + ch) * k) - y0, x0, y0]
+
+    out = {"w": w, "h": h, **{key: scaled(S[key]) if S.get(key) is not None else None
+                              for key in ("camera_crop", "slide_crop")}}
+    if apart:
+        (cw, ch, cx, cy), (sw, sh, sx, sy) = out["camera_crop"], out["slide_crop"]
+        if not (sx < cx < sx + sw and sy < cy + ch and cy < sy + sh):
+            raise ValueError(f"{name}'s screen crop does not hold the camera window: it is apart already")
+        g = math.gcd(sw, sh); n = (cx - sx) // (sw // g)
+        out["slide_crop"] = [n * sw // g, n * sh // g, sx, sy]
+    return out
