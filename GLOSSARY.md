@@ -126,6 +126,10 @@ Recording the picture shows that no piece's sound covers: what a J-cut or an L-c
 One stretch of the picture timeline, rendered as one file.
 _Avoid_: segment
 
+**Punch-in**:
+A change of the camera's framing at a join (render.py zooms it, from the eye line) so a jump cut reads as an edit. On a camera-full stretch it alternates 1x / the preset's scale by itself from level 2 (`src/vtk/punch.py`); a plan zoom (`"z"`) is the author's own.
+_Avoid_: zoom (alone: that is any scale change, the author's included)
+
 **Render variant**:
 One excerpt of a plan rendered one of N ways by `variants.py` (hard cut, punch-in, a J-cut length), to compare side by side. Not a style variant.
 _Avoid_: variant (alone)

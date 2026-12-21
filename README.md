@@ -109,6 +109,7 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      shots [{"from": 12, "to": 31.5, "view": "camera"}]  horizontal screen + camera: the view of a stretch
 #                                    (pip, camera, screen; the rest the preset's views.default): edit-plan.md
 #                                    "Shots" says where each lands; drawn by render.py
+#      punch [{"at": 41.2, "scale": 1.0}]  the punch-in on one join (src/vtk/punch.py; false: none in this video)
 #      style, pauses, extra_fillers  engine.py keys
 #      level 2                       edit level, 1 to 4 (left out: 4): python3 src/vtk/levels.py lists what each
 #                                    adds; the later scripts skip what it leaves out and say so
@@ -147,6 +148,9 @@ python3 src/vtk/render.py --name <name> --video RECORDING.mov             # rend
 #    horizontal screen + camera: edit.json "shots" switch each stretch's view (src/vtk/shots.py); a change moves
 #    onto a join within 0.5 s, else a hard cut, no stretch under 0.5 s; render/views.json keeps each stretch's
 #    view for face.py
+#    punch-in (src/vtk/punch.py, level 2+): where the camera fills the canvas (camera only, the "camera" view) its
+#    scale alternates 1x / the preset's "punch" "scale" at each join, except a join with a J/L-cut, a whoosh, a view
+#    change or a plan zoom; its "punch-in:" lines say how many joins alternate and which were skipped or refused
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
