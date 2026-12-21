@@ -116,6 +116,10 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             overlapping shots, one past the recording, any on a preset without views (vertical, camera
                             only), "screen" while slide_crop holds the recording's camera window. edit-plan.md's
                             "Shots" lists where each one lands in the final video, or why it is not in it
+  "resolution": "4k"        a horizontal video's final render at 3840x2160 instead of the preset's 1920x1080, only
+                            when the author asks (it renders several times slower). Refused here and by render.py for
+                            a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale). The
+                            preview stays light; the covers stay 1280x720. Left out: the preset's canvas
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -189,6 +193,7 @@ EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validat
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 EDIT_KEYS += ("chapters",)  # a long video's (src/vtk/chapters.py): the review by chapter and the YouTube timestamps
 EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
+EDIT_KEYS += ("resolution",)  # checked here against the recording, used by render.py's final render (preset.output_scale)
 
 
 def inside(w, a, b):
@@ -656,10 +661,12 @@ def main():
     except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
-    try: total = ff.probe(a.video).duration
+    try: rec = ff.probe(a.video); total = rec.duration
     except ff.FFmpegError as e: sys.exit(f"ERROR: {e}")
     try: shots = shots_mod.check(edit.get("shots"), total, views, P)
     except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
+    try: preset.output_scale(P, edit.get("resolution"), (rec.w, rec.h))  # before the slow part; render.py uses it
+    except ValueError as e: sys.exit(f"ERROR: {e}")
     print("listening and looking...", flush=True)
     db, floor = ev.audio_energy(a.video)
     blacks, scenes = ev.visual_events(a.video)
