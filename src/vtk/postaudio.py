@@ -47,8 +47,9 @@ over full scale, and 16-bit PCM would clip those samples flat before the final l
 Before any ffmpeg call the effects are checked against plan.json's timeline.Timeline (sfx.check, as sfx.py check: a
 whoosh on a J/L-cut join, a cue past the end): --plan, default videos/<name>/plan.json with --name, else plan.json
 next to --sfx. With cues and no plan found it refuses (--no-plan, only when there is no plan: the basic check only). It also refuses an --in whose duration differs from the
-plan's by more than one frame (a render made from another plan), and warns when plan.json is newer than sfx.json
-(the effect times may be stale after a re-cut).
+plan's by more than one frame (a render made from another plan, or one chapter's chapterNN.mov: the loudness runs once,
+on the whole video), with or without effects, whenever it has the plan (--plan, or --name's plan.json), and warns when
+plan.json is newer than sfx.json (the effect times may be stale after a re-cut).
 
 Edit level (edit.json "level" with --name, src/vtk/levels.py): below the "chain" step's level the chain is "off"
 whatever the preset says (the recording's sound, peak-limited), and below the "sfx" step's level sfx.json is not
@@ -277,12 +278,14 @@ def encode_passthrough(inp, out, A, margin):
 
 def check_duration(inp, tl):
     """Exits when inp's duration differs from the plan's by more than one frame: a render made from another plan,
-    where the effect times (final time of plan.json) would land in the wrong place."""
+    where the effect times (final time of plan.json) would land in the wrong place, or a part of the video (render.py
+    --chapter's chapterNN.mov), whose loudness measured alone would differ from its neighbours'."""
     try: got = ff.probe(inp).duration
     except ff.FFmpegError as e: sys.exit(f"could not read the duration of {inp}: {e}")
     if abs(got - tl.duration) > 1 / tl.fps + 1e-6:
-        sys.exit(f"{inp} lasts {got:.2f} s but plan.json gives {tl.duration:.2f} s: rendered from another plan? "
-                 f"Run render.py again (or check --plan)")
+        sys.exit(f"{inp} lasts {got:.2f} s but plan.json gives {tl.duration:.2f} s: rendered from another plan, or "
+                 f"one chapter (chapterNN.mov: the loudness runs once, on the whole final.mov)? Run render.py again "
+                 f"(or check --plan)")
 
 
 def mix_sfx(inp, cues, tmp, tl=None):
@@ -315,6 +318,8 @@ def run(inp, out, A, cues=(), tl=None):
         print("chain off: ignoring %s (from the preset)" % ", ".join(ignored))
     if cues:
         inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", tl)
+    elif tl is not None:
+        check_duration(inp, tl)
     passthrough = mode(A) == "off"
     ln = A["loudnorm"]
     # in chain "off" I and LRA are only loudnorm's measuring arguments: the result is never pulled toward them
@@ -358,20 +363,26 @@ def run(inp, out, A, cues=(), tl=None):
 
 
 def plan_timeline(a, v, cues):
-    """The timeline.Timeline of the plan the effects are checked against, or None (no effects, or --no-plan with no
-    plan to find). --plan, else videos/<name>/plan.json with --name, else plan.json next to --sfx; the fps is
-    sfx.py check's (sfx.plan_fps), so both give the same verdict. Exits: an explicit --plan missing, effects with no
-    plan found, --no-plan while the plan exists (a checkable rule refuses: fix sfx.json), a plan render would
-    refuse. Warns when plan.json is newer than sfx.json (the effect times may be stale after a re-cut)."""
+    """The timeline.Timeline of the plan the effects and --in's duration are checked against, or None (no plan to
+    find: no --plan, no --name's and no effects; or --no-plan with no plan). --plan, else videos/<name>/plan.json
+    with --name, else plan.json next to --sfx; the fps is sfx.py check's (sfx.plan_fps), so both give the same
+    verdict. Exits: an explicit --plan missing, effects with no plan found, --no-plan while the plan exists (a
+    checkable rule refuses: fix sfx.json), a plan render would refuse. Warns when plan.json is newer than sfx.json
+    (the effect times may be stale after a re-cut)."""
     if a.plan:
         path = a.plan
+    elif v:
+        path = v.path(workspace.PLAN)
     elif cues:
-        path = v.path(workspace.PLAN) if v else os.path.join(os.path.dirname(os.path.abspath(a.sfx)), workspace.PLAN)
+        path = os.path.join(os.path.dirname(os.path.abspath(a.sfx)), workspace.PLAN)
     else:
         return None
+    if not cues and a.plan is None and not os.path.exists(path):
+        return None  # no effects to place: nothing needs the plan
     if a.no_plan:
         if os.path.exists(path):
-            sys.exit(f"--no-plan, but {path} exists: the effects are checked against it. Fix sfx.json instead")
+            sys.exit(f"--no-plan, but {path} exists: the effects and --in's duration are checked against it. Fix "
+                     "sfx.json (or --in) instead")
         print("--no-plan: effects get the basic check only (no J-cut joins, no video duration)")
         return None
     if a.plan is None and not os.path.exists(path):

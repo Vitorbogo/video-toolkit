@@ -62,7 +62,7 @@ it: the final render is the whole video) renders only chapter N's clips into <ou
 sound.wav (sample exact): the preview to watch before reviewing the next chapter. An older chapterNN.mov is deleted
 when its render starts. Those clips are the same files the whole render joins, so it reuses them. The recording is
 never split: one sound.wav for the whole plan, and postaudio.py's voice chain and loudness run once, on the whole
-final.mov.
+final.mov (postaudio.py refuses an --in that does not last as long as the plan).
 
 Camera look: camera_filter in the preset, its "mode" by default (--camera-filter picks another key). Each look is an
 ffmpeg filter string or an object with a LUT, its mix, a white balance and vibrance (src/vtk/look.py); look.py
