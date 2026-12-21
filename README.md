@@ -328,7 +328,7 @@ bin/ci --merged   # then HEAD merged with origin/main (fetched first) in a tempo
 bin/ci --e2e      # then the long flow end to end (VTK_E2E=1 tests.test_e2e_long, slow)
 ```
 
-`--merged` catches a branch that is green on its own and red once merged with main. It leaves no worktree, branch
+`bin/ci --merged` catches a branch that is green on its own and red once merged with main. It leaves no worktree, branch
 or stash behind, even when interrupted. When HEAD already contains `origin/main` and nothing is uncommitted, the
 merge is HEAD itself and the suite runs once; otherwise twice (on an Apple M4: about 2.5 and 3.5 min).
 
