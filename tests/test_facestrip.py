@@ -169,3 +169,53 @@ class PictureInPicture(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as e:
                 facestrip.for_cli(THUMB, p)
             self.assertIn("layout.camera", str(e.exception.code))
+
+
+class Views(unittest.TestCase):
+    """A horizontal screen + camera video with shots (render/views.json): the camera's strip per view, the whole
+    canvas on "camera", none on "screen"."""
+    YT = preset.load("presets/youtube-horizontal.json")
+    TL = [{"from": 0, "to": 1.5, "view": "pip"}, {"from": 1.5, "to": 3.0, "view": "camera"},
+          {"from": 3.0, "to": 4.0, "view": "screen"}]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.v = video.Video(self.tmp.name)
+        with open(self.v.path("preset.json"), "w", encoding="utf-8") as f:
+            json.dump({"base": os.path.abspath("presets/youtube-horizontal.json")}, f)
+
+    def write_views(self):
+        os.makedirs(self.v.path("render"))
+        with open(self.v.path("render", "views.json"), "w", encoding="utf-8") as f: json.dump(self.TL, f)
+
+    def test_each_view_has_its_strip(self):
+        R = facestrip.strip(THUMB, self.YT, captions=False)
+        boxes = facestrip.by_view(R, self.YT, captions=False)
+        self.assertIs(boxes["pip"], R)
+        self.assertEqual(boxes["camera"], {"x": 0, "y": 0, "w": 1920, "h": 1080, "canvas": [1920, 1080]})
+        self.assertIsNone(boxes["screen"])
+        c0, _ = facestrip.caption_band(self.YT["subtitles"], 1080)  # final.mp4: above the burned captions
+        self.assertEqual(facestrip.by_view(R, self.YT)["camera"]["h"], c0)
+
+    def test_only_the_folders_final_video_with_a_view_timeline_has_views(self):
+        clean = self.v.path("clean.mp4")
+        self.assertIsNone(facestrip.views(self.v, clean))  # no render/views.json: a preset without views
+        self.write_views()
+        self.assertEqual(facestrip.views(self.v, clean), [(0, 1.5, "pip"), (1.5, 3.0, "camera"), (3.0, 4.0, "screen")])
+        self.assertEqual(facestrip.views(self.v, self.v.path("final.mp4"))[1], (1.5, 3.0, "camera"))
+        self.assertIsNone(facestrip.views(self.v, os.path.join(self.tmp.name, "other.mp4")))
+        self.assertIsNone(facestrip.views(None, clean))
+
+    def test_stretches_give_each_stretch_its_strip(self):
+        self.write_views()
+        clean = self.v.path("clean.mp4")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            R = facestrip.for_cli(THUMB, None, self.v, clean)
+            st = facestrip.stretches(R, None, self.v, clean)
+        self.assertEqual([(a, b, view) for a, b, view, _ in st], [(0, 1.5, "pip"), (1.5, 3.0, "camera"), (3.0, 4.0, "screen")])
+        self.assertIs(st[0][3], R)
+        self.assertEqual({k: st[1][3][k] for k in "xywh"}, {"x": 0, "y": 0, "w": 1920, "h": 1080})
+        self.assertIsNone(st[2][3])
+        self.assertIn("views: 3 stretches", out.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertIsNone(facestrip.stretches(R, None, self.v, os.path.join(self.tmp.name, "other.mp4")))

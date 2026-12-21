@@ -228,6 +228,28 @@ class Cli(unittest.TestCase):
             self.assertEqual([{k: s[k] for k in "xywh"} for s in seen], [R])
             self.assertIn("thumb.json", seen[0]["source"])
 
+    def test_a_video_with_views_is_read_per_stretch(self):
+        # render/views.json next to clean.mp4: the pip's strip, the whole canvas on "camera", nothing on "screen"
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
+            v = os.path.join(d, "clip"); os.makedirs(os.path.join(v, "render"))
+            open(os.path.join(v, "clean.mp4"), "w").close()
+            with open(os.path.join(v, "preset.json"), "w") as f:
+                json.dump({"base": os.path.join(ROOT, "presets/youtube-horizontal.json")}, f)
+            with open(os.path.join(v, "render", "views.json"), "w") as f:
+                json.dump([{"from": 0, "to": 2, "view": "pip"}, {"from": 2, "to": 3, "view": "camera"},
+                           {"from": 3, "to": 4, "view": "screen"}], f)
+            seen = []
+            def analyze(video, P, model, region, expression="neutral", views=None):
+                seen.append((region, views)); raise SystemExit("stop")
+            with mock.patch.object(face, "analyze", analyze), quiet(), self.assertRaises(SystemExit):
+                face.main(["--name", "clip"])
+        region, views = seen[0]
+        self.assertEqual((region["x"], region["w"]), (1392, 480))
+        self.assertEqual([(a, b, view) for a, b, view, _ in views], [(0, 2, "pip"), (2, 3, "camera"), (3, 4, "screen")])
+        self.assertIs(views[0][3], region)
+        self.assertEqual((views[1][3]["w"], views[1][3]["h"]), (1920, 1080))
+        self.assertIsNone(views[2][3])
+
     def test_out_without_video_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             face.main(["--out", "x"])
@@ -243,6 +265,34 @@ class PublishUsesActualTime(unittest.TestCase):
         md = publish.render("x", M, P, 40.0, T, [], {"A": {"vertical": {"time_s": 12.5, "face_x": None}}})
         self.assertIn("frame at ~12.5 s", md)
         self.assertNotIn("auto", publish.render("x", M, P, 40.0, T, []))  # without covers.json: does not write "~auto s"
+
+
+@unittest.skipUnless(shutil.which("ffmpeg"), "needs ffmpeg")
+class Sampled(unittest.TestCase):
+    """face.sampled reads each stretch through its own strip and skips the "screen" ones. The video (320x180, 10 fps):
+    0-1 s the pip (a blue screen, a red camera box at 232,127), 1-2 s the camera view (all red), 2-3 s the screen
+    (all blue)."""
+
+    def test_each_stretch_through_its_strip(self):
+        import subprocess
+        pip = {"x": 232, "y": 127, "w": 80, "h": 45, "canvas": [320, 180]}
+        canvas = {"x": 0, "y": 0, "w": 320, "h": 180, "canvas": [320, 180]}
+        with tempfile.TemporaryDirectory() as d:
+            v = os.path.join(d, "clean.mp4")
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            "color=c=blue:s=320x180:r=10:d=3,drawbox=x=232:y=127:w=80:h=45:color=red:t=fill:"
+                            "enable='lt(t,1)',drawbox=x=0:y=0:w=320:h=180:color=red:t=fill:enable='gte(t,1)*lt(t,2)'",
+                            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", v], check=True)
+            got = list(face.sampled(v, pip, 4, 40, [(0, 1, "pip", pip), (1, 2, "camera", canvas), (2, 3, "screen", None)]))
+            whole = list(face.sampled(v, pip, 4, 40))  # without views: the pip's strip throughout, as before
+        self.assertEqual([round(t, 2) for t, *_ in got], [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75])
+        self.assertEqual([view for _, _, view, _ in got], ["pip"] * 4 + ["camera"] * 4)
+        for t, img, view, strip in got:  # the camera, red, in every frame read
+            r, g, b = (int(x) for x in img[img.shape[0] // 2, img.shape[1] // 2])
+            self.assertTrue(r > 150 and b < 100, (t, view, (r, g, b)))
+        self.assertEqual(got[0][1].shape, (22, 40, 3)); self.assertEqual(got[4][1].shape, (22, 40, 3))
+        self.assertEqual(len(whole), 12)
+        self.assertEqual({view for _, _, view, _ in whole}, {None})
 
 
 MODEL = os.environ.get("VTK_FACE_MODEL", face.MODEL)
