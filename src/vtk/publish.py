@@ -4,7 +4,8 @@
 The creative part (titles, description, hashtags, cover recommendation) is written by Claude in
 videos/<name>/meta.json, following .claude/skills/publish-video/SKILL.md, in the language spoken in the video.
 This script is the DETERMINISTIC part: checks types and platform limits (presets/publish.json), hashtag format,
-the chosen cover (thumb.json + files in covers/) and the duration, and builds the final file.
+the chosen cover (thumb.json + the covers thumb.py lists in covers/covers.json) and the duration, and builds the
+final file.
 Below the cover's edit level (edit.json "level", src/vtk/levels.py) there is no cover: meta.json needs no "cover"
 (one left there is ignored, with a WARNING), thumb.json and covers/ are not checked, and publish.md says nothing about
 a cover. A checklist item {"step": ..., "text": ...} in presets/publish.json is listed only when that step runs.
@@ -26,9 +27,18 @@ one goes up). An author's other cadence lives in profile/<author>/channel.md; th
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
 
+Covers: the files of cover.variant are the ones covers/covers.json names (thumb.py writes it), and they must hold the
+kind's covers, else an ERROR: a long video (the video's preset.json "kind") its 16:9, listed first (thumb.py makes
+only that one by default, so no 9:16 is needed); a short both its 9:16 and its 16:9. Below the cover's edit level
+covers.json is not read. Craft rule: every 16:9 cover uploaded to YouTube (the variant and cover.compare's) is
+limits.youtube.thumbnail's size and under its file-size limit, else an ERROR (YouTube rejects the upload).
+cover.compare (optional, long videos only): the variants to upload to YouTube's Test & Compare, 2 to
+limits.youtube.test_compare_max, cover.variant among them; publish.md lists them with the steps. On a short it is an
+ERROR: Test & Compare does not take Shorts.
+
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
-import argparse, json, os, re, sys, unicodedata
+import argparse, json, os, re, struct, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import ff
@@ -38,6 +48,7 @@ from vtk import preset
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PRESET = "presets/publish.json"
 
 FIELDS = {
     "titles": "list of 1 to 3 titles (the first is the recommended one)",
@@ -45,7 +56,7 @@ FIELDS = {
     "tiktok_caption": "TikTok caption, without hashtags",
     "hashtags": '{"tiktok": [...], "youtube": [...]}, each with "#"',
     "hashtags_reason": "1 sentence: why these hashtags (or why none)",
-    "cover": '{"variant": "A|B|C" (from thumb.json), "reason": "..."}',
+    "cover": '{"variant": "A|B|C" (from thumb.json), "reason": "..."} (long video, optional: "compare": [...])',
 }
 OPTIONAL = ("youtube_tags", "pinned_comment", "notes", "lang", "never_use_hashtags", "series")
 SERIES_DAYS = (1, 2)  # craft rule (docstring): one part every 1-2 days, never two the same day
@@ -123,8 +134,51 @@ def series_section(s):
     return "\n".join(o) + "\n"
 
 
-def cover_files(var):
-    return {"9x16": f"cover_{var}_9x16_1080x1920.png", "16x9": f"cover_{var}_16x9_1280x720.png"}
+def cover_list(used, var, kind="short"):
+    """[(format, file)] of variant var as thumb.py made them (covers/covers.json "file"), the 16:9 first on a long
+    video. Empty when covers.json does not list it (missing, or written before it named the files)."""
+    fs = (used or {}).get(var) or {}
+    order = ("youtube", "vertical") if kind == "long" else ("vertical", "youtube")
+    return [(f, fs[f]["file"]) for f in order if isinstance(fs.get(f), dict) and fs[f].get("file")]
+
+
+def png_info(path):
+    """((w, h) from the PNG header, or None when the file is not a PNG; its size in bytes)."""
+    with open(path, "rb") as f: head = f.read(24)
+    ok = head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR"
+    return (struct.unpack(">II", head[16:24]) if ok else None), os.path.getsize(path)
+
+
+def thumbnail_errors(name, size, nbytes, P):
+    """Errors of a 16:9 cover against YouTube's custom thumbnail (P's limits.youtube.thumbnail): its size (None:
+    not a PNG) and its bytes. thumb.py runs the same check before writing."""
+    T, errors = P["limits"]["youtube"]["thumbnail"], []
+    if size is None: errors.append(f"{name} is not a PNG (run thumb.py)")
+    elif tuple(size) != (T["w"], T["h"]):
+        errors.append(f"{name} is {size[0]}x{size[1]}: YouTube's thumbnail is {T['w']}x{T['h']}")
+    if nbytes > T["max_bytes"]:
+        errors.append(f"{name} is {nbytes} bytes, over YouTube's thumbnail limit of {T['max_bytes']}")
+    return errors
+
+
+NEEDED = {"short": ("vertical", "youtube"), "long": ("youtube",)}  # the covers a video of that kind must have
+RATIO = {"vertical": "9:16", "youtube": "16:9"}
+
+
+def cover_errors(var, used, covers, P, kind, fmt=None):
+    """Errors of the covers of variant var (only its fmt one, when given): its kind's covers (NEEDED: a long video's
+    16:9; a short's 9:16 and 16:9) listed in covers.json, present in covers/ ({file: png_info}), and each 16:9 within
+    YouTube's thumbnail limits."""
+    have = dict(cover_list(used, var, kind))
+    if not have and fmt is None:
+        return [f"covers/covers.json lists no cover of variant '{var}' (run thumb.py)"]
+    errors = [f"covers/covers.json lists no {RATIO[f]} cover of variant '{var}', which a {kind} video needs (run "
+              "thumb.py)" for f in ((fmt,) if fmt else NEEDED[kind]) if f not in have]
+    for which, f in have.items():
+        if fmt not in (None, which): continue
+        if f not in covers: errors.append(f"cover not found: {f} (run thumb.py)")
+        elif which == "youtube": errors += thumbnail_errors(f, *covers[f], P)
+    return errors
 
 
 def tiktok_caption(M):
@@ -152,12 +206,13 @@ def duration(video):
         raise ValueError(f"could not read the duration of {video}: {e}")
 
 
-def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, kind="short"):
+def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, used=None, kind="short"):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
-    dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: file names in covers/ or None;
-    spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None (not checked);
-    cover: False below the cover's level: "cover", thumb and covers are not checked;
-    kind: the video preset's (preset.kind); the Shorts length warning is a "short"'s only."""
+    dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: {file in covers/: png_info} or
+    None (no folder); spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None
+    (not checked); cover: False below the cover's level: "cover", thumb and covers are not checked; used:
+    covers/covers.json (thumb.py), which names the covers; kind: the video preset's (preset.kind):
+    the Shorts length warning is a "short"'s only, a long video takes cover.compare and lists the 16:9 first."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -189,6 +244,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, k
         else:
             for k in ("variant", "reason"):
                 if not text(c.get(k)): errors.append(f"cover.{k} missing or empty")
+            if "compare" in c and not text_list(c["compare"]):
+                errors.append("cover.compare must be a list of thumb.json variant names (YouTube Test & Compare)")
     if "youtube_tags" in M and not text_list(M["youtube_tags"]):
         errors.append("youtube_tags must be a list of non-empty texts")
     for k in ("pinned_comment", "notes"):
@@ -263,6 +320,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, k
     var, reason = M["cover"]["variant"], M["cover"]["reason"]
     if reason.strip().upper().startswith("PROVIS"):
         errors.append("cover still provisional: look at the thumb.py covers and update cover.variant and cover.reason")
+    names = None
     if thumb is None:
         errors.append("the video's thumb.json is missing: the cover is chosen among its variants")
     else:
@@ -273,24 +331,55 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, k
     if covers is None:
         errors.append("covers folder not found (run thumb.py; an old capas/ folder must be regenerated as covers/)")
     else:
-        for f in cover_files(var).values():
-            if f not in covers: errors.append(f"cover not found: {f} (run thumb.py)")
+        errors += cover_errors(var, used, covers, P, kind)
+    cmp, most = M["cover"].get("compare"), yt["test_compare_max"]
+    if cmp is not None and kind != "long":
+        errors.append("cover.compare is YouTube's Test & Compare, which does not take Shorts: remove it")
+    elif cmp is not None and not (2 <= len(cmp) <= most and len(set(cmp)) == len(cmp) and var in cmp):
+        errors.append(f"cover.compare must list 2 to {most} different variants, cover.variant '{var}' among them "
+                      f"(YouTube's Test & Compare takes up to {most}; got {cmp})")
+    elif cmp is not None:
+        for name in cmp:
+            if name == var: continue
+            if names is not None and name not in names:
+                errors.append(f"cover.compare: variant '{name}' does not exist in thumb.json (variants: {names})")
+            elif covers is not None:
+                errors += cover_errors(name, used, covers, P, kind, "youtube")
     return errors, warnings
 
 
-def cover_section(M, thumb, used):
+def cover_section(M, thumb, used, kind="short"):
+    """publish.md's "Cover" section: the variant's files as covers.json names them (the 16:9 first on a long video)
+    and how to use them (long: the YouTube thumbnail or Test & Compare steps)."""
     var = M["cover"]["variant"]
-    files = cover_files(var)
+    files = cover_list(used, var, kind)
     vinfo = next((v for v in (thumb or {}).get("variants") or [] if isinstance(v, dict) and v.get("name") == var), None)
-    o = ["## Cover\n", f"**Recommended: variant {var}.** {M['cover']['reason']}\n",
-         f"- Files: `{files['9x16']}` (vertical) and `{files['16x9']}` (YouTube)"]
+    o = ["## Cover\n", f"**Recommended: variant {var}.** {M['cover']['reason']}\n"]
+    if files:
+        label = {"vertical": "vertical", "youtube": "YouTube"}
+        o.append("- Files: " + " and ".join(f"`{f}` ({label[fmt]})" for fmt, f in files))
     t = ((used or {}).get(var) or {}).get("vertical", {}).get("time_s")
     if t is None and vinfo and isinstance(vinfo.get("vertical"), dict):
         t = vinfo["vertical"].get("time_s")
-    if isinstance(t, (int, float)) and not isinstance(t, bool):
+    if isinstance(t, (int, float)) and not isinstance(t, bool) and (kind != "long" or "vertical" in dict(files)):
         o.append(f"- TikTok: in the cover editor, pick the frame at ~{t:g} s (the frame used in variant {var}).")
+    if kind == "long":
+        return o + [long_cover_steps(M, used, var)]
     o.append("- YouTube: upload the 16:9 cover as a custom thumbnail. _For Shorts, check whether Studio accepts a custom thumbnail in your case (not verified)._\n")
     return o
+
+
+def long_cover_steps(M, used, var):
+    """publish.md's YouTube thumbnail step of a long video: one 16:9 cover, or cover.compare's for Test & Compare."""
+    cmp = M["cover"].get("compare")
+    if not cmp:
+        f = dict(cover_list(used, var, "long")).get("youtube", "the 16:9 cover")
+        return f"- YouTube: Studio > Content > the video > Details > Thumbnail > Upload file: `{f}`.\n"
+    up = [dict(cover_list(used, n, "long")).get("youtube", n) for n in [var] + [n for n in cmp if n != var]]
+    return (f"- YouTube Test & Compare ({len(up)} thumbnails): Studio > Content > the video > Details > Thumbnail > "
+            "Test & compare, upload " + ", ".join(f"`{f}`" for f in up) + " > Done. YouTube shows each to a share "
+            "of the viewers and keeps the one with the most watch time; the result (a winner, Preferred, or None when "
+            "they perform alike) can take up to 2 weeks.\n")
 
 
 def checklist(P, level):
@@ -299,10 +388,10 @@ def checklist(P, level):
             if isinstance(c, str) or levels.runs(c["step"], level)]
 
 
-def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT):
+def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short"):
     """Builds publish.md. Depends only on the inputs (no date, no absolute path).
-    used: covers/covers.json from thumb.py (actual times, including the neutral-face "auto" ones);
-    level: the edit level: no cover section below the cover's."""
+    used: covers/covers.json from thumb.py (the files and actual times, including the neutral-face "auto" ones);
+    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section."""
     yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     clip = lambda s, n: " ".join(s[:n].split()) + ("…" if len(s) > n else "")  # on a single line
     mmss = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
@@ -311,7 +400,7 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT):
              + (f" · duration {mmss(dur)}" if dur else "") + "_\n")
     if warnings:
         o.append("> [!warning] Warnings\n" + "\n".join(f"> - {x}" for x in warnings) + "\n")
-    if levels.runs("cover", level): o += cover_section(M, thumb, used)
+    if levels.runs("cover", level): o += cover_section(M, thumb, used, kind)
     o.append("## TikTok\n")
     o.append("Caption (paste all of it):\n\n```text\n" + tiktok_caption(M) + "\n```\n")
     o.append(f"Before \"more\" (~{tt['caption_visible']} characters): {clip(M['tiktok_caption'], tt['caption_visible'])}\n")
@@ -348,7 +437,7 @@ def main(argv=None):
     ap.add_argument("--name", required=True, help="folder videos/<name>/ (or absolute path of the folder)")
     ap.add_argument("--video", help="final mp4, checks the duration (default: videos/<name>/final.mp4)")
     ap.add_argument("--covers", help="folder with the thumb.py covers (default: videos/<name>/covers)")
-    ap.add_argument("--preset", default="presets/publish.json")
+    ap.add_argument("--preset", default=PRESET)
     ap.add_argument("--out", help="default: videos/<name>/publish.md")
     a = ap.parse_args(argv)
 
@@ -388,10 +477,13 @@ def main(argv=None):
     try: kind = preset.kind(v.preset())
     except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
         errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
+    cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
+    used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
     if M is not None and P is not None:
         M = nfc(M)
-        e2, warnings = validate(M, P, dur, thumb, set(os.listdir(covers)) if os.path.isdir(covers) else None, spoken,
-                                cover=not skipped, kind=kind)
+        files = ({f: png_info(os.path.join(covers, f)) for f in os.listdir(covers)
+                  if os.path.isfile(os.path.join(covers, f))} if os.path.isdir(covers) else None)
+        e2, warnings = validate(M, P, dur, thumb, files, spoken, cover=not skipped, used=used, kind=kind)
         errors += e2
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
@@ -404,12 +496,8 @@ def main(argv=None):
             print(f"old {os.path.basename(out)} renamed to {os.path.basename(stale)} (do not use it: it does not match the current meta.json)")
         return 1
     tmp = out + ".tmp"
-    used = None
-    try:
-        with open(os.path.join(covers, "covers.json"), encoding="utf-8") as f: used = json.load(f)
-    except (OSError, ValueError): pass
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render(v.name, M, P, dur, thumb, warnings, used, level))
+        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

@@ -29,7 +29,7 @@ On `ERROR` it names each problem and generates nothing: fix `meta.json` and run 
   "tiktok_caption": "text without hashtags",
   "hashtags": { "tiktok": ["#Broad", "#OnTopic"], "youtube": ["#Broad", "#OnTopic"] },
   "hashtags_reason": "1 sentence",
-  "cover": { "variant": "A", "reason": "1 sentence" },
+  "cover": { "variant": "A", "reason": "1 sentence", "compare": ["A", "B", "C"] },
   "lang": "en",
   "youtube_tags": ["optional"],
   "pinned_comment": "optional",
@@ -55,6 +55,7 @@ On `ERROR` it names each problem and generates nothing: fix `meta.json` and run 
 - **Pinned comment:** ends with a yes/no question (one tap to answer; `publish.py` warns otherwise). In a series, it points to the next part once that part is up.
 - **Series** (a topic recorded as several parts): add `"series"`; `publish.md` gets the posting order, the Related video step, the playlist and the next part. `previous` is part N-1's `videos/<name>` folder. Default cadence one part every 1 to 2 days, never two the same day; a different one in `profile/<author>/channel.md` ("Series") goes into `"days"`. Before writing part 1's `meta.json`, check its captions (`plan.json`) or `transcript.json`: part 1 delivers something complete without the rest (a viewer from the feed may never see part 2). If it doesn't, tell the author what is missing. Later parts open with one line of context for a viewer who skipped part 1; check that it is in the recording.
 - **Cover:** choose among the `thumb.json` variants (its `name` goes in `cover.variant`, whatever its `"layout"`), following `profile/<author>/brand.md` ("Covers"), and justify it in one sentence (open face, text readable on a phone, a frame that represents the video, text and face inside the central 3:4 band the channel grid keeps).
+- **Long video cover:** the 16:9 is the primary cover (`publish.md` lists it first; there is no 9:16 unless `thumb.json` asked for one). When the author keeps 2 or 3 variants for an A/B test, list them in `cover.compare` (`cover.variant` among them, first on upload): `publish.md` gives the YouTube Test & Compare steps. `publish.py` refuses `compare` on a short (Test & Compare does not take Shorts), more variants than `presets/publish.json` allows, and any uploaded 16:9 over YouTube's thumbnail limits.
 - **Platform facts** (limits, cover rules) don't go here: if you need a new number, update `presets/publish.json` after checking the official source.
 - **No paid API and no sending audio/video out.**
 
