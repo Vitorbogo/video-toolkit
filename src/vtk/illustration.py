@@ -461,7 +461,7 @@ def check_video(name):
     mp4 = v.path("illustration.mp4")
     if not os.path.exists(mp4):
         raise SystemExit(f"check: {mp4} doesn't exist: render it first "
-                         "(npx hyperframes@0.9.16 render -o ../illustration.mp4, in illustration/)")
+                         f"({' '.join(HF)} render -o ../illustration.mp4, in illustration/)")
     try:
         p = ff.probe(mp4)
     except ff.FFmpegError as e:

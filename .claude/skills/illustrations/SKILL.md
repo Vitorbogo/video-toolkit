@@ -30,7 +30,8 @@ ffmpeg, a headless Chrome it downloads itself) and doesn't send the video out. T
 
 **Use only the local commands:** `init`, `lint`, `snapshot` (without `--describe`), `render`, `preview`, `docs`.
 The rest is paid or sends things out, and `guard.py` blocks it; the HyperFrames Studio app is not part of the flow
-either. Keep the pinned version: the Apache 2.0 license of 0.9.16 can't be withdrawn.
+either. Keep the pinned version, `illustration.HF` (the commands here copy it, and `tests/test_skill_commands.py`
+keeps them equal): its Apache 2.0 license can't be withdrawn.
 
 ## Styles
 
@@ -81,9 +82,9 @@ is fine. A `rejected` style or variant is never proposed.
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video). Then
    `bin/py src/vtk/illustration.py check --name <name>`: it reads `videos/<name>/illustration.mp4` every
-   0.5 s against the video's preset and refuses it when it is blank, the wrong size, or has anything but the ground
-   in the camera's reserved area (16:9). A refusal names the instants: fix `index.html`, render again and re-run it
-   until it prints `ok`, before step 6.
+   `illustration.VIDEO_STEP` s against the video's preset and refuses it when it is blank, the wrong size, or has
+   anything but the ground in the camera's reserved area (16:9). A refusal names the instants: fix `index.html`,
+   render again and re-run it until it prints `ok`, before step 6.
 6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
    video preset stays on `presets/tiktok-vertical.json` (16:9: `presets/youtube-horizontal.json`) and measures
    `camera_crop` around the face (a `camera-vertical` or `camera-horizontal` preset has no slide panel, so `init` and
