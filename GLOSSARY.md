@@ -60,6 +60,14 @@ _Avoid_: theme, template
 One of a style's fixed, named looks (a whiteboard's `white` or `black` board). Chosen with the style, never at random. The illustration commands call it `--variant`.
 _Avoid_: theme, template, variant (alone)
 
+**Reserved area**:
+The part of the slide panel the camera covers: the 16:9 picture-in-picture's corner (`layout.camera` over `layout.slide`). No illustration content goes there; the vertical panel has none.
+_Avoid_: safe area, PiP area
+
+**Content box**:
+Where a style lays out its content: the largest strip of the panel clear of the reserved area, the whole panel when there is none. `assets/brand.css` `--content-x/y/w/h`.
+_Avoid_: safe area, stage
+
 **Brand slots**:
 The fixed names every style draws with: seven colors (surface, line, ink, muted, accent, success, danger) and two fonts (title, text). Their values are the author's brand.
 _Avoid_: theme, template

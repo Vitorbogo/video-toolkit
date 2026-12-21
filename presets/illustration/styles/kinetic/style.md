@@ -22,7 +22,8 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
 
 ## Structure
 
-- `#words`: one clip over the whole panel, holding every keyword in spoken order, already in the HTML.
+- `#words`: one clip over the content box (`--content-*`: the whole panel on the vertical, the strip clear of the
+  camera on 16:9), holding every keyword in spoken order, already in the HTML.
 - Keyword: `<div class="kw" data-at="2.2">steps</div>`. `data-at` is when the word is spoken (seconds in the
   illustration); the script builds the timeline from these, so editing a time is editing that attribute.
 - Number: a `.kw` with a `.n` span holding the final value (`<span class="n">3</span>`) and an optional `.unit`
@@ -32,9 +33,10 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
   written, without counting.
 - The word that matters: add `.acc` (`--accent`). One per illustration; it never dims.
 - Fonts: keywords and numbers in `"brand-title"` (weight 800), the `word` variant's `.unit` in `"brand-text"`.
-- Size is set by the script from the character count, so long keywords shrink to fit the 760 px text width:
-  `word` up to 170 px per keyword (numbers up to 280 px), `stack` one size for every line (up to 100 px, set by the
-  longest line and by the line count so the column fits the 730 px text height).
+- Size is set by the script from the character count, so long keywords shrink to fit the text width (the content
+  box less 61 px each side: 760 px on the vertical, 1270 px on 16:9): `word` up to 170 px per keyword (numbers up to
+  280 px), `stack` one size for every line (up to 100 px, set by the longest line and by the line count so the
+  column fits the text height, the content box less 120 px).
 
 ## Motion
 

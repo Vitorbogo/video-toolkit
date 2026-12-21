@@ -17,6 +17,9 @@ danger for error or anger.
 
 ## Structure
 
+- `#content`: one clip over the content box (`--content-*`: the whole panel on the vertical, the strip clear of the
+  camera on 16:9). Everything is inside it: the sheet centred (20 px above the middle), the character in its
+  top-right corner, the result line at its bottom.
 - Cards: `surface` background, `line` 2 px border, 22 px corners (`#sheet`, `.bar`, `.fx`, `table`).
 - Highlight: `.hl`, an `accent` border with a 22% `accent` fill (`color-mix`), over the value being talked about.
 - Characters and reactions: Fluent Emoji 3D images (`#boss`: `#worker`, `#angry`, `#anger`).
