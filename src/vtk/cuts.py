@@ -97,11 +97,14 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             refused, before the slow part): the plan is the same at every level, so raising it never
                             re-runs the cuts; render.py and the later scripts skip what the level leaves out
   "shots": [{"from": 12.0, "to": 31.5, "view": "camera"}]  the view of a stretch of a horizontal screen + camera
-                            video, drawn by render.py (src/vtk/shots.py; cuts.py never reads it): "pip" (the screen,
-                            the camera framed in its corner box), "camera" (the camera fills the canvas) or "screen"
-                            (no camera). The rest takes the preset's views.default. A change within 0.5 s of a join
-                            moves onto it, else it is a hard cut. Refused: overlapping shots, one past the recording,
-                            any on a preset without views (vertical, camera only)
+                            video, drawn by render.py (src/vtk/shots.py): "pip" (the screen, the camera in its corner
+                            box), "camera" (the camera fills the canvas) or "screen" (no camera). The rest takes the
+                            preset's views.default. A change within 0.5 s of a join moves onto it, else it is a hard
+                            cut; no stretch between two changes is under 0.5 s (a shorter shot is dropped, a shorter
+                            gap between two shots takes the view before it). Refused here and by render.py:
+                            overlapping shots, one past the recording, any on a preset without views (vertical, camera
+                            only), "screen" while slide_crop holds the recording's camera window. edit-plan.md's
+                            "Shots" lists where each one lands in the final video, or why it is not in it
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -145,6 +148,7 @@ from vtk import lang as lng
 from vtk import levels
 from vtk import pauses
 from vtk import preset
+from vtk import shots as shots_mod
 from vtk import tails
 from vtk import timeline
 from vtk.timeline import snap
@@ -170,7 +174,7 @@ EDIT_KEYS = ("cut", "keep", "replace", "trim", "zoom", "blur", "lang", "intro", 
              "max_duration", "hook", *PRESET_LISTS, "style", "pauses", "stutters", "retakes", "voiced_gaps")
 EDIT_KEYS += ("level",)  # the edit level (src/vtk/levels.py): main only validates it; the scripts after the cuts use it
 EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
-EDIT_KEYS += ("shots",)  # read by render.py (src/vtk/shots.py), not here
+EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
 
 
 def inside(w, a, b):
@@ -454,12 +458,13 @@ def opening(plan, fps):
 
 
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
-           max_duration=None, kind="short"):
+           max_duration=None, kind="short", shots=()):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
     max_duration = edit.json's "max_duration" (None: DEFAULT_MAX_DURATION for a short, no target for a long video).
-    kind = the preset's (preset.kind): the opening warning and the default target are a "short"'s only."""
+    kind = the preset's (preset.kind): the opening warning and the default target are a "short"'s only.
+    shots = shots.switches()' lines for edit.json "shots" (where each lands, or why it is not in the video)."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -522,6 +527,9 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
         o += [f"- {a:.2f}-{b:.2f} ({mmss(a)}), between \"{x}\" and \"{y}\": peak {peak:.0f} dB, {abs(peak - sp):.0f} "
               f"dB {'above' if peak >= sp else 'under'} the speech level ({sp:.1f} dB)"
               for a, b, peak, sp, x, y in sounds] + [""]
+    if shots:
+        o.append("## Shots (views; recording time -> final time; judge them on the preview)\n")
+        o += [f"- {line}" for line in shots] + [""]
     if maybe:
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")
         o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in maybe] + [""]
@@ -564,10 +572,16 @@ def main():
     except hook.HookError as e: sys.exit(f"ERROR: {e}")
     try: levels.of(edit)
     except levels.LevelError as e: sys.exit(f"ERROR: {e}")
+    try:  # the shots' form before the slow part; against the recording's length below
+        views = shots_mod.views(P)
+        shots_mod.check(edit.get("shots"), math.inf, views, P)
+    except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: total = ff.probe(a.video).duration
     except ff.FFmpegError as e: sys.exit(f"ERROR: {e}")
+    try: shots = shots_mod.check(edit.get("shots"), total, views, P)
+    except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
     print("listening and looking...", flush=True)
     db, floor = ev.audio_energy(a.video)
     blacks, scenes = ev.visual_events(a.video)
@@ -586,11 +600,12 @@ def main():
         sys.exit(f"cuts: {e}")
     try: hook.check(edit.get("hook"), timeline.Timeline(plan, fps).frames[0] / fps)
     except hook.HookError as e: sys.exit(f"ERROR: {e} (plan.json not written)")
+    shot_lines = shots_mod.switches(timeline.Timeline(plan, fps), shots, views["default"])[1] if shots else []
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
     md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
-                max_duration=max_duration, kind=preset.kind(P))
+                max_duration=max_duration, kind=preset.kind(P), shots=shot_lines)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")
