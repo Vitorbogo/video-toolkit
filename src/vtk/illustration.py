@@ -11,7 +11,8 @@ style x variant in the author's brand, one contact sheet each) renders them for 
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box) or the panel is
 blank; `icons` finds Lucide icons by name or tag and copies them into a video's illustration/assets/
-(flat-icons style).
+(flat-icons style). `init` below the "illustration" step's edit level (edit.json "level", src/vtk/levels.py) scaffolds
+nothing and says it skipped.
 """
 import argparse, datetime, json, os, re, shutil, subprocess, sys
 
@@ -20,7 +21,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/authors.py)"
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand as brand_mod, ff, lucide, preset, video as workspace  # noqa: E402
+from vtk import authors, brand as brand_mod, ff, levels, lucide, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -413,6 +414,9 @@ def main(argv=None):
         for p in previews(a.out, brand_mod.for_author(a.author), ground):
             print(p)
         return
+    skipped = levels.skipped("illustration", levels.of_video(video_of(a.name).require()))
+    if skipped:
+        print(f"illustration: {skipped}"); return
     print(init(a.name, a.style, a.variant, a.duration, a.force))
 
 

@@ -30,6 +30,8 @@ Craft rules (also in the edit-video skill's gotchas):
     from the recording's metadata (a phone: com.apple.quicktime.model "iPhone...", or Android's com.android.model):
     a phone gets the near-neutral chain at its own level (the phone that A/B was on), anything else keeps the default.
   - A preset with "chain": "off" ignores these keys (postaudio): nothing is written.
+  - Below the "chain" step's edit level (edit.json "level", src/vtk/levels.py) there is no voice chain: it measures
+    nothing, writes nothing and says it skipped.
 The pick only starts the chain: the author's voice treatment (profile/<author>/voice.md, which the skill reads) overrides
 it. What voice.py wrote is marked in "_voice" ({"wrote": ..., "why": ...}): a re-run may replace those values, and
 measures against the target the preset has without them. Any other value of highpass_hz, compressor.ratio or
@@ -45,7 +47,7 @@ from collections import namedtuple
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import clock, ff, postaudio, preset
+from vtk import clock, ff, levels, postaudio, preset
 from vtk import video as workspace
 
 NOISE_MAX = -60.0   # dBFS: the loudest the noise may sit at the target (ACX's noise floor)
@@ -202,6 +204,10 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="replace the author's audio keys with the pick")
     a = ap.parse_args(argv)
     v = workspace.named(ap, a.name).require()
+    skipped = levels.skipped("chain", levels.of_video(v))
+    if skipped:
+        print(f"voice: {skipped}")
+        return None
     transcript = v.transcript()
     rec = a.video or v.recording()
     why = clock.refusal(transcript, rec, v.path(workspace.TRANSCRIPT))
