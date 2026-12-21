@@ -118,6 +118,42 @@ class LongCover(unittest.TestCase):
 
 
 @unittest.skipUnless(FF, "ffmpeg not installed")
+class PictureInPicture(unittest.TestCase):
+    """youtube-horizontal: the face strip is the 480x270 picture-in-picture box."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.d = self.tmp.name
+        self.video = clip(os.path.join(self.d, "clean.mp4"), "1920x1080")
+        self.region = facestrip.strip(P, PIP, captions=False)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_thumb(self, S):
+        with quiet():
+            return thumb.run(self.video, S, P, os.path.join(self.d, "c"), region=self.region, layout=PIP)
+
+    def test_the_default_arrangement_refuses_to_enlarge_the_pip_past_max_zoom(self):
+        with self.assertRaises(SystemExit) as c: self.run_thumb({"time_s": 1, "face_x": 0.5, "title": "A long one"})
+        msg = str(c.exception.code)
+        self.assertIn("would be enlarged 2.67x", msg); self.assertIn("layouts.max_zoom 2", msg)
+        self.assertFalse(os.path.exists(os.path.join(self.d, "c")))
+
+    def test_screen_banner_still_works(self):
+        made = self.run_thumb({"time_s": 1, "title": "A long one", "layout": "screen_banner"})
+        self.assertEqual(sorted(made), ["cover_16x9_1280x720.png"])
+
+
+class DefaultZoom(unittest.TestCase):
+    def test_the_short_presets_default_16x9_stays_under_max_zoom(self):
+        # their covers stay byte-identical: the refusal never fires on them (the pixel-hash test in
+        # test_thumb_layouts and ShortUnchanged below check the bytes)
+        for name in ("tiktok-vertical", "camera-vertical", "camera-horizontal"):
+            R = facestrip.strip(P, preset.load("presets/%s.json" % name), captions=False)
+            with self.subTest(preset=name):
+                self.assertLessEqual(P["youtube_16x9"]["h"] / min(R["w"], R["h"]), P["layouts"]["max_zoom"])
+
+
+@unittest.skipUnless(FF, "ffmpeg not installed")
 class ShortUnchanged(unittest.TestCase):
     def test_a_short_makes_both_formats_written_as_drawn(self):
         with tempfile.TemporaryDirectory() as d:

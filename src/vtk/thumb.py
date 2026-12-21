@@ -46,7 +46,8 @@ Craft rule (safe band): every layout box sits inside its format's "safe" band (9
 grid keeps), checked on the preset (check_layouts) and on what is drawn; a cover shows on the channel tab, in search
 and on shelves, not in the Shorts feed (it autoplays the opening).
 Craft rule (no blurred face): a layout box is filled by cutting the picture to its shape around the face; enlarging
-past the preset's layouts.max_zoom is refused (use a taller face_region, or another layout).
+past the preset's layouts.max_zoom is refused (use a taller face_region, or another layout). The default 16:9's face
+square obeys it too (youtube-horizontal's 480x270 picture-in-picture would be enlarged 2.67x: use screen_banner).
 Craft rule: the face strip never holds the burned captions (a caption across the chin is no cover): --name reads
 clean.mp4 (render.py's picture without them, the same frames as final.mp4) when present, and the strip is the whole
 camera box; on final.mp4, when they sit on the camera, facestrip.strip() keeps the larger side of it, and face.py
@@ -421,14 +422,19 @@ def box_of(B):
     return B["x"], B["y"], B["x"] + B["w"], B["y"] + B["h"]
 
 
+def check_zoom(im, zoom, w, h, max_zoom, what):
+    """SystemExit when im would be enlarged zoom times (past max_zoom) to fill a w x h box (craft rule: no blurred face)."""
+    if zoom > max_zoom + 1e-9:
+        sys.exit("cover: %s (%dx%d) would be enlarged %.2fx to fill a %dx%d box, over layouts.max_zoom %g: use a "
+                 "taller face_region, or another layout" % (what, im.width, im.height, zoom, w, h, max_zoom))
+
+
 def fill_box(im, B, at_x, at_y, max_zoom, what):
     """im cut to the shape of box B around (at_x, at_y) (fractions; None: the face OpenCV finds, else the centre) and
     scaled to it. Craft rule: a picture is never enlarged past max_zoom (the preset's layouts.max_zoom) to fill a box:
     beyond it a face blurs on a phone; refused, naming what was too small."""
     w, h = B["w"], B["h"]; zoom = max(w / im.width, h / im.height)
-    if zoom > max_zoom + 1e-9:
-        sys.exit("cover: %s (%dx%d) would be enlarged %.2fx to fill a %dx%d box, over layouts.max_zoom %g: use a "
-                 "taller face_region, or another layout" % (what, im.width, im.height, zoom, w, h, max_zoom))
+    check_zoom(im, zoom, w, h, max_zoom, what)
     cx, cy = face_center(im, at_x, at_y)
     cw, ch = min(im.width, int(round(w / zoom))), min(im.height, int(round(h / zoom)))
     x0, y0 = band(im.width, cw, cx / im.width), band(im.height, ch, cy / im.height)
@@ -513,6 +519,14 @@ class Cover:
         inside(boxes, W, top, bot, fmt)
         return im
 
+    def max_zoom(self):
+        """layouts.max_zoom, which the default 16:9 face square obeys too (a preset with no layouts must still hold it)."""
+        mz = (self.P.get("layouts") or {}).get("max_zoom")
+        if mz is None:
+            sys.exit("preset: layouts has no max_zoom (the most a picture is enlarged to fill its box): add it (see "
+                     "presets/thumbnail.json), or inherit it with \"base\": \"presets/thumbnail.json\"")
+        return mz
+
     @staticmethod
     def paste(im, pic, B, boxes, name):
         if B.get("radius"): pic = rounded(pic, B["radius"]); im.paste(pic, (B["x"], B["y"]), pic)
@@ -583,6 +597,7 @@ class Cover:
         W, H, (top, bot), mx = L["w"], L["h"], L["safe"], L["margin_x"]
         K, T, Ft, tw = L["kicker"], L["title"], L["footer"], W - H - L["margin_x"] - L["margin_right"]
         im = Image.new("RGB", (W, H), C["background"]); d = ImageDraw.Draw(im); boxes = []
+        check_zoom(face, H / min(face.size), H, H, self.max_zoom(), "the face strip")
         im.paste(square(face, o["face_x"], o.get("face_y")).resize((H, H)), (W - H, 0))
         d.rectangle((W - H - 10, 0, W - H, H), fill=C["highlight"])
         ty = T["y"] + self.kicker(d, o, mx, K, tw, boxes, "16:9")

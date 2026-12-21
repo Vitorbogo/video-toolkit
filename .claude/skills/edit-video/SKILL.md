@@ -126,7 +126,8 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 - **A long video's cover is the 16:9** (YouTube shows it in the feed, search and suggestions; it decides the click),
   and its face comes from the video's own 16:9 frame: the camera box of its layout, the whole frame on
   `camera-horizontal`, the picture-in-picture box on `youtube-horizontal` (480x270: a face layout that enlarges it
-  past `layouts.max_zoom` is refused, and the default arrangement enlarges it 2.7x: propose `screen_banner` there). `thumb.py`
+  past `layouts.max_zoom` is refused, and so is the default arrangement, which would enlarge it 2.67x: propose
+  `screen_banner` there). `thumb.py`
   refuses two variants that draw the same 16:9 (Test & Compare learns nothing from twins) and any 16:9 over YouTube's
   thumbnail size or file-size limit (`presets/publish.json` `limits.youtube.thumbnail`; a busy frame compresses
   worse: pick another).
