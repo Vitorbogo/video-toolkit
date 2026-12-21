@@ -24,6 +24,11 @@ Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
+Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
+the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
+so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
+there are none, and none is needed: a leftover .srt there is neither listed nor checked.
+
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
 
@@ -45,6 +50,7 @@ from vtk import ff
 from vtk import lang as lng
 from vtk import levels
 from vtk import preset
+from vtk import srt
 from vtk import video as workspace
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -66,6 +72,7 @@ OLD_KEYS = {"titulos": "titles", "descricao": "description", "legenda_tiktok": "
             "comentario_fixado": "pinned_comment", "notas": "notes"}
 PLATFORMS = ("tiktok", "youtube")
 
+RX_SRT = re.compile("^" + re.escape(srt.FILE).replace(re.escape("{lang}"), r"(\w+)") + "$")  # srt.py's file name
 RX_HASHTAG = re.compile(r"^#\w+$")
 RX_HASH_IN_TEXT = re.compile(r"(?<![\w&/])#\w+")
 RX_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
@@ -348,6 +355,24 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     return errors, warnings
 
 
+def subtitles(v, spoken, long, level):
+    """(the .srt files of v's folder, sorted; errors): a long video needs the spoken language's (any, when the
+    language is unknown), and none may be older than plan.json. Below the captions' level: none, and no error (a
+    leftover .srt is not this edit's)."""
+    if not levels.runs("captions", level):
+        return [], []
+    names = sorted(f for f in os.listdir(v.dir) if RX_SRT.match(f)) if os.path.isdir(v.dir) else []
+    errors = []
+    if long and not any(spoken in (None, RX_SRT.match(f).group(1)) for f in names):
+        errors.append(f"a long video's subtitles are missing: captions.{spoken or '<lang>'}.srt (the final render.py "
+                      f"writes it; or run srt.py --name {v.arg})")
+    plan = v.path(workspace.PLAN)
+    for f in names:
+        if os.path.exists(plan) and os.path.getmtime(v.path(f)) < os.path.getmtime(plan):
+            errors.append(f"{f} is older than plan.json: run srt.py --name {v.arg} (or the final render.py) again")
+    return names, errors
+
+
 def cover_section(M, thumb, used, kind="short"):
     """publish.md's "Cover" section: the variant's files as covers.json names them (the 16:9 first on a long video)
     and how to use them (long: the YouTube thumbnail or Test & Compare steps)."""
@@ -388,10 +413,11 @@ def checklist(P, level):
             if isinstance(c, str) or levels.runs(c["step"], level)]
 
 
-def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short"):
+def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short", subs=()):
     """Builds publish.md. Depends only on the inputs (no date, no absolute path).
     used: covers/covers.json from thumb.py (the files and actual times, including the neutral-face "auto" ones);
-    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section."""
+    level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section;
+    subs: the .srt file names (subtitles())."""
     yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     clip = lambda s, n: " ".join(s[:n].split()) + ("…" if len(s) > n else "")  # on a single line
     mmss = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
@@ -413,6 +439,10 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, ki
     o.append(f"Before \"more\" (~{yt['description_visible']} characters): {clip(M['description'], yt['description_visible'])}\n")
     if M.get("youtube_tags"): o.append("Tags (hidden Studio field):\n\n```text\n" + ", ".join(M["youtube_tags"]) + "\n```\n")
     if M.get("pinned_comment"): o.append("Pinned comment:\n\n```text\n" + M["pinned_comment"] + "\n```\n")
+    if subs:
+        o.append("## Subtitles\n\n" + "\n".join(
+            f"- `{f}`: upload it as the video's subtitles (YouTube Studio > Subtitles > the video's language > "
+            "Upload file > With timing)." for f in subs) + "\n")
     if M.get("series"): o.append("## Series\n\n" + series_section(M["series"]))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
     read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
@@ -479,6 +509,8 @@ def main(argv=None):
         errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
     used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
+    subs, e2 = subtitles(v, spoken, kind == "long", level)
+    errors += e2
     if M is not None and P is not None:
         M = nfc(M)
         files = ({f: png_info(os.path.join(covers, f)) for f in os.listdir(covers)
@@ -497,7 +529,7 @@ def main(argv=None):
         return 1
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind))
+        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind, subs))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

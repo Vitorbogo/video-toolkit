@@ -671,3 +671,32 @@ class Cli(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SrtAtReview1(unittest.TestCase):
+    """A long video's .srt refusal (srt.check) shows in edit-plan.md at cut time, from the captions' level up."""
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    BAD = [{"s": 0.0, "e": 2.0, "ev": [[0.1, 1.9, "x" * 50]], "wt": [[0.1]]}]  # a word over 42 characters
+    GOOD = [{"s": 0.0, "e": 2.0, "ev": [[0.1, 1.9, "Oi, tudo bem?"]], "wt": [[0.1, 0.5, 0.9]]}]
+
+    def P(self, name):
+        from vtk import preset
+        return preset.load(os.path.join(self.ROOT, "presets", name))
+
+    def test_a_long_video_at_the_captions_level_is_checked(self):
+        long = self.P("youtube-horizontal.json")
+        bad = cuts.srt_problems(self.BAD, long, "pt", 2)
+        self.assertEqual(len(bad), 1)
+        self.assertIn("50 characters", bad[0])
+        self.assertEqual(cuts.srt_problems(self.GOOD, long, "pt", 4), [])
+
+    def test_below_the_captions_level_or_a_short_is_not(self):
+        self.assertEqual(cuts.srt_problems(self.BAD, self.P("youtube-horizontal.json"), "pt", 1), [])
+        self.assertEqual(cuts.srt_problems(self.BAD, self.P("tiktok-vertical.json"), "pt", 4), [])
+
+    def test_edit_plan_md_lists_the_refusal_with_its_fix(self):
+        md = cuts.report(self.BAD, [], [], 2.0, fps=30, kind="long", subtitles=["cue 1 (00:00:00,100, \"xx\"): bad"])
+        part = md.split("## Subtitles refused")[1].split("\n## ")[0]
+        self.assertIn("- cue 1 (00:00:00,100, \"xx\"): bad", part)
+        self.assertIn("\"keep\"", part); self.assertIn("--force", part)
+        self.assertNotIn("Subtitles refused", cuts.report(self.GOOD, [], [], 2.0, fps=30, kind="long"))

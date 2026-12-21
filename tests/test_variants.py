@@ -205,7 +205,7 @@ class Name(unittest.TestCase):
     def main(self, argv):
         calls = []
         def fake(plan, P, vid, out, **kw):
-            calls.append(dict(plan=plan, P=P, out=out))
+            calls.append(dict(plan=plan, P=P, out=out, burn=kw.get("burn")))
             return render.RenderResult(out=out, final=None, clips=1)
         with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit):  # the fake render leaves no final.mov
@@ -224,6 +224,16 @@ class Name(unittest.TestCase):
                            "--variants", '[{"name": "L", "piece": 1, "j": [-5.0, "both"]}]'])
         with open(os.path.join(self.dir, "variants", "r0.01-8.02_report.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["range"], [0.0, 8.033])  # 0.3 and 240.6 frames at 30 fps
+
+    def test_burn_captions_as_the_final_render(self):
+        # captions.burned, as render.py's main(): a short's burned by default, edit.json's "burn_captions" wins
+        self.assertTrue(self.main(["--name", "clip"])["burn"])
+        dump({"burn_captions": False}, os.path.join(self.dir, "edit.json"))
+        self.assertFalse(self.main(["--name", "clip"])["burn"])
+        dump({"burn_captions": "no"}, os.path.join(self.dir, "edit.json"))
+        with self.assertRaises(SystemExit) as e, contextlib.redirect_stdout(io.StringIO()):
+            variants.main(["--name", "clip", "--video", "rec.mov", "--join", "0"])
+        self.assertIn("\"burn_captions\" in edit.json must be true or false", str(e.exception.code))
 
     def test_explicit_out_wins(self):
         out = os.path.join(self.tmp.name, "o")
