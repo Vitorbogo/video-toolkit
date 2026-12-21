@@ -36,9 +36,14 @@ from vtk import authors, brand, captions, chapters, cuts, hook, illustration, la
 SRC = os.path.join(ROOT, "src", "vtk")
 TESTS = os.path.join(ROOT, "tests")
 SKILLS = sorted(glob.glob(os.path.join(ROOT, ".claude", "skills", "**", "*.md"), recursive=True))
-# commands an agent copies: the skills, the README, CLAUDE.md, the profile template and the illustration styles
+# the orchestrator's guide and the briefs it sends (docs/agents/swarm.md), filled in and run as they are
+AGENT_DOCS = sorted(glob.glob(os.path.join(ROOT, "docs", "agents", "*.md")))
+# commands an agent copies: the skills, the README, CLAUDE.md, the profile template, the illustration styles and the
+# agent docs
 DOCS = SKILLS + [os.path.join(ROOT, f) for f in ("README.md", "CLAUDE.md", "profile.example/README.md")] + sorted(
-    glob.glob(os.path.join(ROOT, "presets", "illustration", "styles", "*", "style.md")))
+    glob.glob(os.path.join(ROOT, "presets", "illustration", "styles", "*", "style.md"))) + AGENT_DOCS
+# what a brief pasted from a session would carry from one machine: a home folder, an e-mail address
+PERSONAL = re.compile(r"/Users/|/home/|[\w.+-]+@[\w-]+\.\w")
 # any python (python3.12, /usr/bin/python3, interpreter flags first) running a toolkit script, a test, a module or
 # code; `python3 -m venv` (creating .venv) is allowed
 BARE = re.compile(r"(?<![\w/.~-])(?:[\w.~-]*/)*python[\d.]*\s+(?:-\S+\s+)*(?:\./)?(?:src/|tests/|-[mc]\s+(?!venv\b))")
@@ -419,6 +424,17 @@ def old_pythons(path, fixtures=()):
 class SkillCommands(unittest.TestCase):
     def test_skills_found(self):
         self.assertTrue(SKILLS)
+        self.assertTrue(AGENT_DOCS)
+
+    def test_the_agent_docs_are_generic(self):
+        """The briefs came from a session's scratchpad: a path or address of the machine they ran on stays out."""
+        bad = [f"{rel(path)}:{n}: {line.strip()[:100]}" for path in AGENT_DOCS
+               for n, line in enumerate(read(path), 1) if PERSONAL.search(line)]
+        self.assertEqual(bad, [], "no home folder or e-mail address in docs/agents/:\n" + "\n".join(bad))
+        for line in ("bin/py /Users/someone/x", "cd /home/someone", "Co-Authored-By: A <a.b@example.com>"):
+            self.assertTrue(PERSONAL.search(line), line)
+        for line in ("uses: actions/checkout@abc123  # v5", "git push origin HEAD:{BRANCH}", "bin/ci --merged"):
+            self.assertFalse(PERSONAL.search(line), line)
 
     def test_python_runs_through_bin_py(self):
         bad = []
