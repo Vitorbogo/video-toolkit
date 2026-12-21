@@ -219,6 +219,24 @@ class Ci(unittest.TestCase):
         self.assertEqual(self.remote_sha("feature"), "")
         self.assertNothingLeft()
 
+    def test_the_hook_refuses_a_branch_red_once_merged_pushed_from_a_linked_worktree(self):
+        """git gives a hook run from a linked worktree GIT_DIR=<repo>/.git/worktrees/<name>: bin/ci must not let it
+        point its merge at the pushing worktree (that merge is "Already up to date" and tests plain origin/main)."""
+        wt = os.path.join(self.tmp, "wt")
+        self.git("worktree", "add", "-q", "-b", "side", wt, "main")
+        self.write("a", repo=wt); self.commit("side: a", "a", repo=wt)
+        self.advance_main("b")
+        self.git("config", "core.hooksPath", ".githooks")
+        r = subprocess.run(["git", "push", "origin", "HEAD:side"], cwd=wt, env=self.env, capture_output=True,
+                           text=True, timeout=60)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("merged with origin/main: 3 FAILED", r.stdout + r.stderr)
+        self.assertEqual(self.remote_sha("side"), "")
+        merged = self.runs()[1][3].split()
+        self.assertIn("a", merged); self.assertIn("b", merged)   # the merged tree had both sides
+        self.git("worktree", "remove", wt)
+        self.assertNothingLeft(branches=("feature", "main", "side"))
+
     def test_the_hook_lets_a_green_branch_through(self):
         self.write("a"); self.commit("feature: a", "a")
         self.advance_main("c")

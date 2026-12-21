@@ -8,6 +8,9 @@
 #                       contains origin/main and nothing is uncommitted (the suite above ran on that very tree).
 #                       Leaves no worktree, branch or stash behind, Ctrl-C included.
 #   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow)
+# git runs a hook with GIT_DIR (from a linked worktree, <repo>/.git/worktrees/<name>): inherited, it would point every
+# git command here, the merge in the temporary worktree included, at the pushing checkout
+unset $(git rev-parse --local-env-vars)
 CDPATH= cd -- "$(dirname -- "$0")/.." || exit 1
 merged= e2e=
 for arg in "$@"; do
