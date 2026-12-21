@@ -86,6 +86,14 @@ Edit level (edit.json "level" with --name, src/vtk/levels.py; without --name, le
 level in levels.STEPS, render leaves it out: "captions", "zoom" (the plan's "z"), "hook", "cover" (clean.mp4) and
 "illustration" (--panel). Each prints levels.skipped()'s line. The plan is the same at every level: raising the
 level re-renders, it never re-cuts.
+
+4K (edit.json "resolution": "4k" with --name, src/vtk/preset.py output_scale): the final render (no --preview, no
+other --out, no --scale) runs at --scale 2, 3840x2160 from the 1080p preset, every pixel size (canvas, layout,
+captions, hook, the pip's frame) doubled; clean.mp4 too (face.py and thumb.py scale it to the canvas first, the
+covers stay 1280x720). Refused (exit) for a recording under 3840x2160, a canvas that is not 16:9, or a --panel
+smaller than the doubled slide box (illustration.py draws it at 1920x1080: upscaled, it adds pixels, not detail; render
+4K without it, or keep it at 1080p). The preview stays at its 0.5 of the preset's canvas. The previews and another
+--out never read "resolution", so a bad value passes them: cuts.py and the final render refuse it.
 """
 import argparse, hashlib, json, math, os, re, shutil, sys, time
 from dataclasses import dataclass, field
@@ -630,6 +638,21 @@ def caption_lang(v):
     except ValueError: return None
 
 
+def check_panel(P, panel, factor, resolution):
+    """SystemExit when the illustration video is smaller than layout.slide scaled by factor (edit.json "resolution"):
+    render_plan would upscale it, which adds pixels, not detail (craft rule, as preset.output_scale for the
+    recording). illustration.py draws the panel at layout.slide's 1080p size."""
+    sl = P["layout"]["slide"]
+    need = (round(sl["w"] * factor), round(sl["h"] * factor))
+    try: p = ff.probe(panel)
+    except ff.FFmpegError as e: raise SystemExit(f"render: {e}")
+    if p.w < need[0] or p.h < need[1]:
+        raise SystemExit(f"render: \"resolution\": \"{resolution}\" draws the slide panel at {need[0]}x{need[1]}, and the "
+                         f"--panel illustration {panel} is {p.w}x{p.h}: it would be upscaled, which adds pixels, not "
+                         f"detail. Render 4K without --panel, or leave \"resolution\" out to keep the illustration "
+                         f"(1080p)")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", help="video folder videos/<name>/: fills --preset, --plan and --out")
@@ -645,16 +668,25 @@ def main(argv=None):
     a = ap.parse_args(argv)
     look = PREVIEW_RENDER if a.preview else FINAL_RENDER
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": look["out"]})
+    scale_given = a.scale is not None
     for k in ("scale", "crf"):
         if getattr(a, k) is None: setattr(a, k, look[k])
     P = preset.load(a.preset)
     plan = workspace.load_plan(a.plan, v)
     final = v and not a.preview and os.path.realpath(a.out) == os.path.realpath(v.path(workspace.RENDER))
+    resolution = v.edit().get("resolution") if final and not scale_given else None
+    factor = 1.0
+    if resolution is not None:  # edit.json's (preset.output_scale): the final render only, the previews stay light
+        try: p = ff.probe(a.video); factor = preset.output_scale(P, resolution, (p.w, p.h))
+        except (ValueError, ff.FFmpegError) as e: raise SystemExit(f"render: {e}")
+        a.scale *= factor
     clean = v.path(workspace.CLEAN) if v else None
     if v and not final and os.path.exists(clean):  # this render won't write it: it may no longer match the plan
         os.remove(clean); print("removed", clean, "(the final render writes it again)")
     hook = v.edit().get("hook") if v else None  # edit.json's (src/vtk/hook.py); without --name, none
     level = levels.of_video(v)
+    if factor > 1 and a.panel and levels.runs("illustration", level):
+        check_panel(P, a.panel, factor, resolution)
     shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
     branded = hook is not None or P.get("views") is not None  # the hook and the pip's frame draw with the brand
     try:

@@ -115,6 +115,8 @@ python3 src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scene
 #      chapters [{"at": 0, "title": "Intro"}, ...]  a long video's chapters (src/vtk/chapters.py): edit-plan.md
 #                                    groups the removals by chapter (obvious ones collapsed, doubtful ones in full),
 #                                    each approved with its "approved" stamp; YouTube's rules refuse a broken list
+#      resolution "4k"               a horizontal video's final render at 3840x2160 (the preset's sizes doubled), only
+#                                    when the author asks; refused for a recording under 3840x2160
 #    zoom is optional and off: only if the jump cuts feel abrupt (--zoom suggests, edit.json decides)
 #    --no-scenes ignores slide changes when placing cuts
 #    --force rebuilds plan.json (the previous one goes to plan.json.bak); captions edited directly in plan.json are lost
@@ -151,6 +153,7 @@ python3 src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short
 #    horizontal screen + camera: edit.json "shots" switch each stretch's view (src/vtk/shots.py); a change moves
 #    onto a join within 0.5 s, else a hard cut, no stretch under 0.5 s; render/views.json keeps each stretch's
 #    view for face.py
+#    edit.json "resolution": "4k": the final render (only) at 3840x2160, clean.mp4 too; the preview stays at 0.5
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
