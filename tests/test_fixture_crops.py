@@ -8,14 +8,16 @@ the shipped geometry rendered the camera inside the "screen" view.
 
 The scan reads the AST, so spacing, quotes and line breaks don't matter. A literal crop is a list or tuple of numbers
 written out ([160, 90, 480, 270]). It sees one given to a "camera_crop"/"slide_crop" key in a dict literal, as a
-keyword (dict(S, camera_crop=[...]), f(slide_crop=(...))) or by a subscript assignment (S["camera_crop"] = [...]),
-and a name or attribute there (CAM, self.CAM) that the same file binds to one. It does not see a crop with a
-computed element ([w // 2, ...]: arithmetic, a comprehension, a function's result), a constant bound in another
-module or by unpacking, or a key built at run time.
+keyword (dict(S, camera_crop=[...]), f(slide_crop=(...))), as the argument after the key (S.setdefault("camera_crop",
+[...])) or by a subscript assignment (S["camera_crop"] = [...]), and a name or attribute there (CAM, self.CAM) that
+the same file binds to one, plain or annotated (CAM: list = [...]), directly or through other names (C2 = CAM). In a
+string it sees the JSON text of a key, a colon and a list that starts with a number (either quote). It does not see a crop with a computed element
+([w // 2, ...]: arithmetic, a comprehension, a function's result), a constant bound in another module or by
+unpacking, a key built at run time, or JSON text whose key and list are split across string pieces.
 
     bin/test tests.test_fixture_crops
 """
-import ast, glob, os, sys, unittest, warnings
+import ast, glob, os, re, sys, unittest, warnings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
@@ -23,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 
 KEYS = ("camera_crop", "slide_crop")
+JSON_CROP = re.compile(r"""["'](camera_crop|slide_crop)["']\s*:\s*\[\s*-?\d""")  # "camera_crop": [1 in a string
 HELPER = "media.shipped_source(<preset>, w, h)"
 
 # (file under tests/, scope) -> why the literal crop is on purpose. A scope is a dotted name (Class.method, function,
@@ -36,12 +39,10 @@ ALLOWED = {
     ("test_render.py", "Crops"): "render.check_source's checks: crops it accepts and the ones it refuses",
     ("test_render.py", "Resume.test_hash_changes_with_what_affects_the_clip"):
         "a clip_hash input: any other crop must change the hash, the value is not a geometry",
-    ("test_cuts.py", "Cli.test_shots_are_placed_in_edit_plan_md"):
-        "a screen shot needs a screen crop that leaves the camera window out: test_shots.py APART, in a JSON preset",
-    ("test_shots.py", "APART"):
-        "the screen crop that leaves the camera window out, against the shipped one that holds it",
-    ("test_layout.py", "Start"): "layout.py's computed crops: the expected values of what it writes",
+    ("test_layout.py", "Start.test_horizontal_camera_only_is_16_9_at_the_recordings_rate"):
+        "layout.py's computed crops: the expected values of what it writes",
     ("test_fixture_crops.py", "ShippedSource"): "shipped_source's expected values, worked out by hand",
+    ("test_fixture_crops.py", "LiteralCrops.test_the_scan_sees_every_form"): "the scan's own probes, one per form",
     ("test_preset.py", "Load.test_override_merges_onto_base"):
         "preset.merge's override of a list: any value, not a geometry",
 }
@@ -54,16 +55,25 @@ def literal_crops(tree):
             isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub) and num(e.operand)
         return isinstance(v, (ast.List, ast.Tuple)) and all(num(e) for e in v.elts)
 
-    consts = set()  # the names bound to a literal crop anywhere in the file (CAM = [...], cls.CAM = [...])
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and numbers(node.value):
-            consts |= {t.id if isinstance(t, ast.Name) else t.attr for t in node.targets
-                       if isinstance(t, (ast.Name, ast.Attribute))}
+    def assigned(node):
+        """(targets, value) of a plain or annotated assignment with a value, else ([], None)."""
+        if isinstance(node, ast.Assign): return node.targets, node.value
+        if isinstance(node, ast.AnnAssign) and node.value is not None: return [node.target], node.value
+        return [], None
+
+    def name(v):
+        return v.id if isinstance(v, ast.Name) else v.attr if isinstance(v, ast.Attribute) else None
+
+    # the names bound to a literal crop anywhere in the file (CAM = [...], cls.CAM: list = [...], C2 = CAM)
+    pairs = [assigned(node) for node in ast.walk(tree)]
+    consts, grew = set(), True
+    while grew:
+        bound = {name(t) for targets, v in pairs if v is not None and (numbers(v) or name(v) in consts)
+                 for t in targets if name(t)}
+        grew, consts = not bound <= consts, consts | bound
 
     def literal(v):
-        if numbers(v): return True
-        name = v.id if isinstance(v, ast.Name) else v.attr if isinstance(v, ast.Attribute) else None
-        return name in consts
+        return numbers(v) or name(v) in consts
 
     def key(k):
         return k.value if isinstance(k, ast.Constant) and k.value in KEYS else None
@@ -73,16 +83,21 @@ def literal_crops(tree):
     def visit(node, scope, in_def):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             scope = f"{scope}.{node.name}" if scope else node.name
-        elif isinstance(node, ast.Assign) and not in_def and isinstance(node.targets[0], ast.Name):
-            scope = f"{scope}.{node.targets[0].id}" if scope else node.targets[0].id  # a module or class constant
+        targets, value = assigned(node)
+        if targets and not in_def and isinstance(targets[0], ast.Name):
+            scope = f"{scope}.{targets[0].id}" if scope else targets[0].id  # a module or class constant
         if isinstance(node, ast.Dict):
             hits.extend((v.lineno, key(k), scope) for k, v in zip(node.keys, node.values) if key(k) and literal(v))
         elif isinstance(node, ast.Call):
             hits.extend((kw.value.lineno, kw.arg, scope) for kw in node.keywords
                         if kw.arg in KEYS and literal(kw.value))
-        elif isinstance(node, ast.Assign) and literal(node.value):
-            hits.extend((node.lineno, key(t.slice), scope) for t in node.targets
+            hits.extend((v.lineno, key(k), scope) for k, v in zip(node.args, node.args[1:]) if key(k) and literal(v))
+        elif targets and literal(value):
+            hits.extend((node.lineno, key(t.slice), scope) for t in targets
                         if isinstance(t, ast.Subscript) and key(t.slice))
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            hits.extend((node.lineno + node.value.count("\n", 0, m.start()), m[1], scope)
+                        for m in JSON_CROP.finditer(node.value))
         in_def = in_def or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
         for child in ast.iter_child_nodes(node):
             visit(child, scope, in_def)
@@ -141,11 +156,23 @@ class T:
         S["slide_crop"] = [w // 2, h, 0, 0]  # computed: not a literal
 def g():
     return f(slide_crop=(1, 2, 3, 4))
+CAM2: list = [1, 2, 3, 4]
+C2 = CAM2
+C3 = C2
+def h(S):
+    S.setdefault("camera_crop", [1, 2, 3, 4])
+    S.setdefault("slide_crop", C3)
+    S.setdefault("camera_crop", media.shipped_source("youtube-horizontal", 640, 360)["camera_crop"])
+    json.loads('{"w": 640, "slide_crop" :[320, 180, 0, 0]}')
+    json.loads("""{"source":
+        {'camera_crop': [1, 2, 3, 4]}}""")
+    "camera_crop: [1, 2, 3, 4] and 'camera_crop': [w, h, 0, 0]"  # no quoted key, no number: not a literal
 '''
         self.assertEqual(literal_crops(ast.parse(src)),
                          [(4, "camera_crop", "T.S"), (7, "slide_crop", "T.f"), (8, "camera_crop", "T.f"),
                           (9, "slide_crop", "T.f"), (10, "camera_crop", "T.f"), (10, "slide_crop", "T.f"),
-                          (15, "slide_crop", "g")])
+                          (15, "slide_crop", "g"), (20, "camera_crop", "h"), (21, "slide_crop", "h"),
+                          (23, "slide_crop", "h"), (25, "camera_crop", "h")])
 
 
 class ShippedSource(unittest.TestCase):
@@ -162,9 +189,11 @@ class ShippedSource(unittest.TestCase):
                          {"w": 720, "h": 1280, "camera_crop": [720, 1280, 0, 0], "slide_crop": None})
 
     def test_rounding_keeps_the_window_inside_and_in_place(self):
-        # youtube-horizontal at a fifth: 384x216; camera 1392/5 = 278.4 -> 278, (1392 + 480)/5 = 374.4 -> 374
-        S = media.shipped_source("youtube-horizontal", 384, 216)
-        self.assertEqual(S["camera_crop"], [96, 54, 278, 152])  # 762/5 = 152.4, (762 + 270)/5 = 206.4
+        # youtube-horizontal at 0.175: 336x189. Each edge rounds: x 1392 k = 243.6 -> 244, right 1872 k = 327.6 -> 328
+        # (w 84); y 762 k = 133.35 -> 133, bottom 1032 k = 180.6 -> 181 (h 48). Truncating gives [84, 47, 243, 133],
+        # rounding the size (270 k = 47.25) [84, 47, 244, 133].
+        S = media.shipped_source("youtube-horizontal", 336, 189)
+        self.assertEqual(S["camera_crop"], [84, 48, 244, 133])
 
     def test_apart_ends_the_screen_left_of_the_camera_window(self):
         # the window starts at x 1392/3 = 464; 464 = 29 x 16, so the 16:9 screen is 29 x (16, 9) = 464x261
@@ -172,6 +201,11 @@ class ShippedSource(unittest.TestCase):
                          {"w": 640, "h": 360, "camera_crop": [160, 90, 464, 254], "slide_crop": [464, 261, 0, 0]})
         with self.assertRaises(ValueError):  # tiktok-vertical's screen already leaves its camera window out
             media.shipped_source("tiktok-vertical", 2518, 1726, apart=True)
+
+    def test_apart_needs_a_screen(self):
+        with self.assertRaises(ValueError) as e:  # presets/camera-vertical.json records no screen
+            media.shipped_source("camera-vertical", 720, 1280, apart=True)
+        self.assertIn("no screen", str(e.exception))
 
     def test_another_shape_is_refused(self):
         with self.assertRaises(ValueError) as e:

@@ -6,6 +6,8 @@ import os, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import media
 from vtk import brand, preset, shots, timeline
 
 YT = preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json"))
@@ -44,7 +46,7 @@ class Views(unittest.TestCase):
 
 
 # the screen crop leaves the camera window out (a recording whose camera sits outside the shared screen area)
-APART = preset.merge(YT, {"source": {"slide_crop": [1376, 774, 0, 0]}})
+APART = preset.merge(YT, {"source": media.shipped_source("youtube-horizontal", 1920, 1080, apart=True)})
 
 
 class ScreenOverCamera(unittest.TestCase):
