@@ -35,7 +35,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 
 4. **Cuts.** Put the decisions in `videos/<name>/edit.json`, the single source of manual decisions: `replace` (caption fixes, works with several words and with punctuation; keys don't chain; write the key as the caption shows it, kept words only: a filler or cut word inside the phrase stops it matching; an empty value deletes the phrase), `cut`, `keep`, `trim`, `zoom`, `blur`, `lang`, `intro`, `outro`, `jcut`, `lcut`, `pause`, `max_duration`, `hook`, `level`, `soft_retake_cues`, and the engine's `retake_cues`, `fillers`, `extra_fillers`, `style`, `pauses`, `stutters`, `retakes`, `voiced_gaps` (keys and format: docstring of `src/vtk/cuts.py`). Run `cuts.py --video ... --name <name>`.
    - **Engine keys** (the defaults suit a talking-head short; leave them out unless one of these applies): a crutch of the author's the language preset lacks (`profile/<author>/recording.md`) goes in `"fillers"` when it is one word that is never ordinary speech (a phrase there never matches), else in `"extra_fillers"` (a phrase, or a word cut only next to a comma), `"retake_cues"` for an author cue that always means start over; `"style"` (`"tight"`, `"podcast"`) or `"pauses"` (`{"max": s}`) only when `profile/<author>/brand.md` ("Cuts") asks for another pace; `"stutters"`, `"retakes"` or `"voiced_gaps"` `false` only when, at Review 1, that automatic cut keeps removing what the author wants kept (a repetition said on purpose).
-   - **Max duration:** if `profile/<author>/brand.md` ("Cuts") gives the author's max length, write it into `"max_duration"` (seconds) in `edit.json`; left out, `cuts.py` warns above the default 60 s. `cuts.py` never reads `profile/`.
+   - **Max duration:** if `profile/<author>/brand.md` ("Cuts") gives the author's max length, write it into `"max_duration"` (seconds) in `edit.json`; left out, `cuts.py` warns above the default 60 s for a short (preset `"kind": "short"`) and sets no target for a long video. `cuts.py` never reads `profile/`.
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
    - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/<author>/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
@@ -43,7 +43,8 @@ The author runs nothing: you run everything and stop at the **review checkpoints
    - **Sound in kept pauses** (`edit-plan.md`): before Review 1, listen to each item (its range in the recording, or
      its pitch and level against the words around it). A stutter, an "ééé" or a stray sound: `trim` it, leaving
      ~0.05 s before the next word's onset. The end of a word the transcript timed short stays.
-   - **Hook** (text over the opening, `"hook"` in `edit.json`), only if `profile/<author>/brand.md` ("Hook") is not
+   - **Hook** (text over the opening, `"hook"` in `edit.json`), only for a short (preset `"kind": "short"`; a long
+     video gets one only when the author asks) and only if `profile/<author>/brand.md` ("Hook") is not
      `rejected`: at Review 1 propose one from the author's own first sentence (a few of its words, in the spoken
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
@@ -95,21 +96,24 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   on 3 of 31 tails. The meter misreads a hand over the mouth, a pout and a face in profile, so only a mouth still
   open at the cut counts and a turned face is not measured: if a listed tail looks wrong on the preview, look at its
   frames before blaming the cut.
-- **The opening decides whether the viewer stays** (the Shorts feed autoplays it in place of the cover).
-  `edit-plan.md`'s `Opening:` line gives the final time of the first word (counting `intro`, cuts and J-cuts; a
-  warning above 0.5 s) and the first ~2 s of captions. At Review 1, read that first second and say: any technical
-  jargon or unexplained term in it, and whether it opens on a concrete symptom ("your export keeps failing at 99%")
-  or a contrarian opinion, or on a preamble ("today I'm going to show you..."). **Point out, never rewrite** the
-  author's script: the fix is theirs (a cut that starts later, `intro`, a retake, or leaving it as is).
-- **Testing a hook: one variable at a time.** Shorts have no A/B Test & Compare, so a hook is judged between
+- **The opening decides whether the viewer stays** (a short, preset `"kind": "short"`: the Shorts feed autoplays it
+  in place of the cover). `edit-plan.md`'s `Opening:` line gives the final time of the first word (counting `intro`,
+  cuts and J-cuts; a warning above 0.5 s, for a short only) and the first ~2 s of captions. A long video gets the same
+  line and the same reading at Review 1, without the 0.5 s warning: its intro matters for retention too, but no feed
+  autoplays it. At Review 1, read that first second and say: any technical jargon or unexplained term in it, and
+  whether it opens on a concrete symptom ("your export keeps failing at 99%") or a contrarian opinion, or on a
+  preamble ("today I'm going to show you..."). **Point out, never rewrite** the author's script: the fix is theirs
+  (a cut that starts later, `intro`, a retake, or leaving it as is).
+- **Testing a hook (a short): one variable at a time.** Shorts have no A/B Test & Compare, so a hook is judged between
   videos: change one thing per video (hook on vs off, or one style against the other), never together with a new
   cover or a new opening, and compare "Viewed (vs. swiped away)" in Studio across videos of similar age. Record the
   result in `profile/<author>/brand.md` ("Hook": testing / decided / rejected).
 - **A cut over the target length** (the `edit-plan.md` warning "N s long: above the T s target"; T is
-  `"max_duration"` or the default 60 s): at Review 1, propose ranges to `cut`, each with its reason, from three
-  points: the tip or main point lands by ~15 s; one explanation per idea (a second example or a restatement is the
-  first candidate); the video ends on the strongest line, not on a recap or a sign-off. **Propose, never rewrite**
-  the author's text: they decide which ranges go, or keep the length.
+  `"max_duration"` or, for a short, the default 60 s; a long video has a target only from `"max_duration"`): at
+  Review 1, propose ranges to `cut`, each with its reason, from three points: the tip or main point lands by ~15 s;
+  one explanation per idea (a second example or a restatement is the first candidate); the video ends on the
+  strongest line, not on a recap or a sign-off. **Propose, never rewrite** the author's text: they decide which
+  ranges go, or keep the length.
 - **A recording the app cut off** (Instagram stories stop at 60 s) ends mid-sentence: `cut` the unfinished words,
   and say so at Review 1.
 - **Trimming an "éé" Parakeet missed, right before a word:** Parakeet often starts that next word a few hundredths
