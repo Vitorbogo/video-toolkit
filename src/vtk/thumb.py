@@ -61,6 +61,7 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   The face strip comes from thumb.json's "face_region", else the video's layout (src/vtk/facestrip.py):
   videos/<name>/preset.json, or --layout.
   --face <face.json> (default: the one next to the spec) for the "auto" values.
+  With --name below edit level 3 (edit.json "level", src/vtk/levels.py: no cover) it draws nothing and says it skipped.
 """
 import argparse, functools, glob, json, os, re, sys, unicodedata
 from PIL import Image, ImageDraw, ImageEnhance, ImageFont
@@ -68,7 +69,7 @@ from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import brand as brand_mod, facestrip, ff, hook, preset
+from vtk import brand as brand_mod, facestrip, ff, hook, levels, preset
 from vtk.face import EXPRESSIONS, files as face_files
 from vtk import video as workspace
 
@@ -644,6 +645,9 @@ def main(argv=None):
                     "(default: videos/<name>/preset.json, or presets/tiktok-vertical.json)")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": facestrip.source, "spec": workspace.THUMB})
+    skipped = levels.skipped("cover", levels.of_video(v))
+    if skipped:
+        print(f"thumb: {skipped}"); return None
     if a.time is not None and a.time < 0: sys.exit("--time must be >= 0")
     if a.face_x is not None and not 0 <= a.face_x <= 1: sys.exit("--face-x must be between 0 and 1")
     if not os.path.exists(a.video): sys.exit("video not found: %s" % a.video)

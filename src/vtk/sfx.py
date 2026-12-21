@@ -5,6 +5,8 @@
   python3 src/vtk/sfx.py marks --name <name>   # times in the final video (videos/<name>/plan.json): pieces, captions, J/L-cuts
   python3 src/vtk/sfx.py check --name <name>   # videos/<name>/sfx.json against videos/<name>/plan.json (required)
   --plan and --sfx override the files of --name. Without --name, check's --plan is optional (no plan: no plan checks).
+  check --name below edit level 3 (edit.json "level", src/vtk/levels.py) checks nothing and says it skipped: no
+  effects at that level (postaudio.py mixes none). marks runs at every level (the J/L-cut times for the preview).
   --preset: its canvas fps puts the times on the frame grid (default: preset.json next to the plan, if it exists,
   else presets/tiktok-vertical.json, as cuts.py). The times are render.py's, from src/vtk/timeline.py.
 
@@ -19,7 +21,7 @@ import argparse, os, sys, wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import preset, timeline, transitions, video as workspace
+from vtk import levels, preset, timeline, transitions, video as workspace
 SFX_DIR = os.path.join(ROOT, "sfx")
 SR = 48000
 MIN_GAP_S = 3.5  # less than this between effects feels cluttered (skill rule; was 5, lowered in the illustration test)
@@ -184,6 +186,9 @@ def main(argv=None):
         except timeline.TimelineError as e: sys.exit(f"sfx: {e}")
         return
     v = workspace.fill(c, a, {"sfx": workspace.SFX})
+    skipped = levels.skipped("sfx", levels.of_video(v))
+    if skipped:
+        print(f"sfx: {skipped}"); return
     if v and a.plan is None: a.plan = v.path(workspace.PLAN)  # under --name the plan is required (issue #21)
     cues = workspace.load(a.sfx)
     plan = workspace.load_plan(a.plan, v) if a.plan else None

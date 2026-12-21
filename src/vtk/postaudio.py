@@ -50,6 +50,10 @@ next to --sfx. With cues and no plan found it refuses (--no-plan, only when ther
 plan's by more than one frame (a render made from another plan), and warns when plan.json is newer than sfx.json
 (the effect times may be stale after a re-cut).
 
+Edit level (edit.json "level" with --name, src/vtk/levels.py): below level 2 the chain is "off" whatever the preset
+says (the recording's sound, peak-limited), and below level 3 sfx.json is not mixed; each says so ("sound effects:
+skipped: level 2 (basic); from level 3 (full)"). Without --name: level 4, everything as above.
+
 Usage:
   python3 src/vtk/postaudio.py --name <name>   # videos/<name>/render/final.mov -> videos/<name>/final.mp4
   python3 src/vtk/postaudio.py --preset presets/tiktok-vertical.json --in final.mov --out final.mp4 [--sfx sfx.json]
@@ -63,7 +67,7 @@ import argparse, json, math, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset, sfx, timeline, video as workspace
+from vtk import ff, levels, preset, sfx, timeline, video as workspace
 
 EQ_TYPES = {"lowshelf": "lowshelf", "highshelf": "highshelf", "peak": "equalizer"}  # audio.eq: [type, Hz, dB, q]
 TOL_I = 0.5           # LU tolerance on the integrated loudness of the result
@@ -398,13 +402,18 @@ def main(argv=None):
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "inp": os.path.join(workspace.RENDER, "final.mov"),
                                "out": workspace.FINAL})
+    level = levels.of_video(v)
     if v and a.sfx is None and not a.no_sfx and os.path.exists(v.path(workspace.SFX)):
         a.sfx = v.path(workspace.SFX)
     if not os.path.exists(a.inp): sys.exit("%s not found" % a.inp)
     if os.path.abspath(a.inp) == os.path.abspath(a.out): sys.exit("--out must be different from --in")
     cues = workspace.load(a.sfx) if a.sfx else []
+    no_sfx, no_chain = levels.skipped("sfx", level), levels.skipped("chain", level)
+    if cues and no_sfx: print(no_sfx); cues = []
     tl = plan_timeline(a, v, cues)
-    return run(a.inp, a.out, preset.load(a.preset)["audio"], cues, tl)
+    A = preset.load(a.preset)["audio"]
+    if no_chain: print(no_chain); A = {**A, "chain": "off"}  # the recording's own sound, only peak-limited
+    return run(a.inp, a.out, A, cues, tl)
 
 
 if __name__ == "__main__":
