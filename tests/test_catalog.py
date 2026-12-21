@@ -2,7 +2,7 @@ import os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import illustration
+from vtk import illustration, preset
 
 STYLES = os.path.join(ROOT, illustration.STYLES_DIR)
 LITERAL = re.compile(r"(?i)(?<![\w-])#[0-9a-f]{3,8}(?![\w-])")
@@ -41,11 +41,49 @@ class Catalog(unittest.TestCase):
             tag = m.group(0)
             for a in ("data-composition-id", "data-start", "data-duration"):
                 self.assertIn(a, tag, f"{s} {a}")
-            self.assertIn('data-width="882"', tag)
-            self.assertIn('data-height="850"', tag)
+            self.assertIn('data-width="{{panel-w}}"', tag)
+            self.assertIn('data-height="{{panel-h}}"', tag)
             self.assertIn(f'data-variant="{illustration.variants(s)[0]}"', tag)
             self.assertIn("window.__timelines", html)
             self.assertIn("assets/brand.css", html)
+
+    def test_no_hardcoded_panel_size(self):
+        """The panel's size reaches a style only as parameters: {{panel-w}}/{{panel-h}} in the viewport and #root
+        (init fills them), var(--panel-w/h) for html, body and #root, and the content box (--content-*) for where
+        the content goes. No pixel size of a panel anywhere."""
+        for s in self.each():
+            html = read(STYLES, s, "example.html")
+            self.assertIn('content="width={{panel-w}}, height={{panel-h}}"', html, s)
+            css = "".join(re.findall(r"(?is)<style[^>]*>(.*?)</style>", html))
+            for sel in ("html, body", "#root"):
+                rule = re.search(r"(?m)^\s*" + re.escape(sel) + r"\s*\{([^}]*)\}", css)
+                self.assertTrue(rule, f"{s}: {sel}")
+                self.assertRegex(rule.group(1), r"(?<![\w-])width:\s*var\(--panel-w\)", f"{s}: {sel}")
+                self.assertRegex(rule.group(1), r"(?<![\w-])height:\s*var\(--panel-h\)", f"{s}: {sel}")
+            for v in ("--content-x", "--content-y", "--content-w", "--content-h"):
+                self.assertIn(f"var({v})", css, s)
+            sizes = {str(n) for P in ("tiktok-vertical", "youtube-horizontal")
+                     for n in self.panel(P)[:2]}
+            for n in sorted(sizes):
+                self.assertIsNone(re.search(rf"(?<![\w.#-]){n}(?![\w.])", html), f"{s}: literal {n}")
+
+    def panel(self, name):
+        p = illustration.panel_of(preset.load(os.path.join(ROOT, "presets", name + ".json")))
+        return p.w, p.h
+
+    def test_renders_at_both_sizes(self):
+        """Every style x variant scaffolds at the vertical panel (882x850) and the 16:9 canvas (1920x1080): the root
+        takes the size and no placeholder is left."""
+        for name in ("tiktok-vertical", "youtube-horizontal"):
+            panel = illustration.panel_of(preset.load(os.path.join(ROOT, "presets", name + ".json")))
+            for s in self.each():
+                for v in illustration.variants(s):
+                    with self.subTest(preset=name, style=s, variant=v):
+                        html = illustration._rewrite(read(STYLES, s, "example.html"), v, 10, panel)
+                        tag = illustration.ROOT_TAG.search(html).group(0)
+                        self.assertIn(f'data-width="{panel.w}" data-height="{panel.h}"', tag)
+                        self.assertIn(f'content="width={panel.w}, height={panel.h}"', html)
+                        self.assertNotIn("{{panel", html)
 
     def test_no_literal_colors(self):
         for s in self.each():

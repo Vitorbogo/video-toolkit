@@ -5,6 +5,7 @@ search (face.py). Both read it from here, so they always look at the same pixels
   source(v)                           the video to read: videos/<name>/clean.mp4 when present, else final.mp4
   strip(P, VP, captions, region)      {x, y, w, h, canvas: [W, H]} in canvas pixels, from the video's layout
   for_cli(P, layout, v, video, thumb) the same for a CLI, for that video; prints it and where it came from
+  stretches(R, layout, v, video)      with views (render/views.json): the strip of each stretch, None on "screen"
   crop_vf(R)                          the ffmpeg filter that cuts it out of a frame of any size
 
 P is the thumbnail preset (presets/thumbnail.json), VP the video's preset (videos/<name>/preset.json).
@@ -19,6 +20,10 @@ clean.mp4, render.py's picture without them (frame for frame with final.mp4: fac
 both), and the strip is then the whole camera box. On final.mp4 (a video rendered before clean.mp4 existed), when the
 captions sit on the camera (a full-width split with the captions on it, a camera-only video), the strip keeps the
 larger side of the camera box; face.py marks the faces that side cuts (EDGE).
+A horizontal screen + camera video draws the camera per stretch (src/vtk/shots.py): render.py writes each stretch's
+view into render/views.json, frame for frame with final.mp4 and clean.mp4. There the strip above is the "pip"
+view's; on "camera" it is the whole canvas (above the burned captions on final.mp4), and "screen" has no camera
+(by_view, stretches).
 """
 import os
 
@@ -112,6 +117,37 @@ def for_cli(P, layout=None, v=None, video=None, thumb=None):
     else: src = "layout.camera of %s%s" % (os.path.relpath(path), ", whole: %s has no captions" % workspace.CLEAN if clean else "")
     print("face strip: x %d y %d w %d h %d (%s)" % (R["x"], R["y"], R["w"], R["h"], src))
     return dict(R, source=src)
+
+
+def views(v, video):
+    """render.py's view timeline for video, [(from, to, view)] in final seconds, or None: only for v's clean.mp4 or
+    final.mp4 (frame for frame with render/final.mov), when render/views.json exists (a preset with views)."""
+    if v is None or not video: return None
+    if os.path.realpath(video) not in {os.path.realpath(v.path(workspace.CLEAN)), os.path.realpath(v.path(workspace.FINAL))}:
+        return None
+    p = v.path(workspace.RENDER, workspace.VIEWS)
+    if not os.path.exists(p): return None
+    return [(s["from"], s["to"], s["view"]) for s in workspace.load(p)]
+
+
+def by_view(R, VP, captions=True):
+    """The strip of each view: "pip" R (strip()'s, the camera box), "camera" the whole canvas (above the burned
+    captions when they are on it: captions True), "screen" None (no camera)."""
+    W, H = R["canvas"]
+    sub = VP.get("subtitles") if captions else None
+    y0, y1 = off_captions(0, H, caption_band(sub, H) if sub else None)
+    return {"pip": R, "camera": {"x": 0, "y": y0, "w": W, "h": y1 - y0, "canvas": [W, H]}, "screen": None}
+
+
+def stretches(R, layout=None, v=None, video=None):
+    """for_cli's strip R per stretch of video's views (views()): [(from, to, view, strip or None)], or None for a
+    video without them (one strip throughout). layout and the captions as for_cli reads them."""
+    tl = views(v, video)
+    if tl is None: return None
+    boxes = by_view(R, preset.load(layout or v.preset_path()), captions=os.path.basename(video) != workspace.CLEAN)
+    print("views: %d stretches (%s): the camera's strip per view, the whole canvas on \"camera\", none on \"screen\""
+          % (len(tl), os.path.relpath(v.path(workspace.RENDER, workspace.VIEWS))))
+    return [(a, b, view, boxes[view]) for a, b, view in tl]
 
 
 def crop_vf(strip, lanczos=True):

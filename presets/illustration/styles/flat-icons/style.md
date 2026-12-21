@@ -20,8 +20,10 @@ matters is `--accent`, arrows are `--muted`.
 
 ## Structure
 
-- `#scene`: one clip over the whole panel. Inside it, `#links` (one `<svg>`, `viewBox="0 0 882 850"`, panel
-  coordinates) behind the nodes.
+- `#scene`: one clip, the diagram's own box (the example: 680×708, the 2×2 group), centred in the content box
+  (`--content-*`: the whole panel on the vertical, the strip clear of the camera on 16:9). Size it to the group and
+  keep ~70 px of ground around it inside the content box (vertical: up to ~740×710; 16:9: up to ~1250×940). Inside
+  it, `#links` (one `<svg>`, its `viewBox` the scene's size, scene coordinates) behind the nodes.
 - Node: `<div class="node" id="…">` placed with `left`/`top`, holding `.tile` (a 200 px box with the inlined
   Lucide `<svg>`) and `.label` (`brand-text`, 700, 50 px, `--ink`). Add `.key` to the node that matters (one per
   illustration).
@@ -31,8 +33,8 @@ matters is `--accent`, arrows are `--muted`.
 - Connections: flat arrows in `#links`, a `.shaft` (`--muted`, 12 px, round caps, `pathLength="1"`) and a solid
   `.head` triangle (`--muted`, round joins). Straight lines, no curves or wobble. Other flat shapes (a circle, a
   bar) use the same classes or brand variables through CSS.
-- Layout in the example: a 2×2 cycle (tiles at x 131/551, y 71/495), arrows in the 220 px and 140 px gaps between
-  them. Keep ~70 px of ground around the group.
+- Layout in the example: a 2×2 cycle (nodes at x 0/420, y 0/424 in the scene), arrows in the 220 px and 140 px
+  gaps between them.
 
 ## Motion
 
