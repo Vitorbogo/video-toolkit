@@ -11,14 +11,14 @@ WARNINGS go at the top of publish.md.
 
 Hashtags: the platform reads a hashtag in lowercase (#UsarIA is #usaria), so publish.md lists each one in that form.
 The optional "never_use_hashtags" (list, with or without '#') is the author's never-use list: the skill copies it from
-profile/channel.md "Hashtags" (this script never reads profile/). A hashtag on it, in any case, is an ERROR.
+profile/<author>/channel.md "Hashtags" (this script never reads profile/). A hashtag on it, in any case, is an ERROR.
 No key = no check.
 
 Series: the optional "series" {"name", "part", "of", "previous" (part N-1's video folder), "days" ([min, max],
 default SERIES_DAYS)} adds a "Series" section: when to post (relative to the previous part, never a date), the
 Related video step, the playlist and the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
-one goes up). An author's other cadence lives in profile/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
+one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
   python3 src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """

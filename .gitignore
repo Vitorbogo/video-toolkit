@@ -51,7 +51,7 @@ transcript.txt
 .DS_Store
 __pycache__/
 
-# the author profile (preferences, setup, folders): one per clone; the template is profile.example/
+# the author profiles (preferences, setup, folders): profile/<author>/, one per author; the template is profile.example/
 /profile/
 # where older clones kept the author's context, before profile/
 CLAUDE.local.md

@@ -5,7 +5,7 @@ Local tools and agent skills that turn one person's screen-and-camera recording 
 ## Language
 
 **Author**:
-The person who records, reviews and publishes the videos. Each clone of the toolkit serves one author.
+The person a video belongs to: who records, reviews and publishes it. One clone can serve several authors; each video names its own in `edit.json` `"author"` (a slug), optional while there is only one profile.
 _Avoid_: user, creator
 
 **Preference**:
@@ -23,8 +23,12 @@ _Avoid_: standard, fallback
 ## Author profile
 
 **Author profile**:
-The private record of one author's preferences, split into four parts: voice, brand, channel and recording.
+The private record of one author's preferences, split into four parts: voice, brand, channel and recording. One folder per author, `profile/<author>/`, outside git; `src/vtk/authors.py` is the only code that finds it. A part the folder lacks means the default.
 _Avoid_: settings, config, personal context
+
+**Flat profile**:
+An older clone's single author profile, its files straight in `profile/`. Used as the only profile until `authors.py migrate` moves it into `profile/<author>/`.
+_Avoid_: legacy profile, old profile
 
 **Voice profile**:
 How the author's voice is treated, and the mic and room facts behind it.

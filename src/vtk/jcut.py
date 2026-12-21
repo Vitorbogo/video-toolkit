@@ -47,11 +47,11 @@ Craft rules (true for any author):
     ("camera"). An L-cut changes the screen before the voice, never after it, so the rule does not apply.
 
 Area, when edit.json gives none: "both". No craft rule picks an area, so this is the neutral default: the split
-edit's plain form, the whole picture moving. An author who prefers otherwise has it in profile/brand.md, and the
+edit's plain form, the whole picture moving. An author who prefers otherwise has it in profile/<author>/brand.md, and the
 edit-video skill writes that area in each edit.json item. The pointing-at-the-screen craft rule above overrides it.
 A camera-only preset (no slide panel, preset.has_slide) has one area, the camera: "both" and the default become
 "camera", an item asking for "slide" is skipped (it would move nothing) and the pointing rule has no slide to apply to.
-Whether to use J-cuts or L-cuts at all is the author's (profile/brand.md): the code applies one only when edit.json
+Whether to use J-cuts or L-cuts at all is the author's (profile/<author>/brand.md): the code applies one only when edit.json
 asks for it.
 """
 import math

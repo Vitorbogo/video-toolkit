@@ -73,7 +73,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import brand as brand_mod, captions, ff, hook as hook_mod, look, timeline, transitions
+from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, timeline, transitions
 from vtk import lang as lng
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
@@ -534,7 +534,7 @@ def main(argv=None):
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
                         clean_video=clean if final else None, hook=hook,
-                        brand=brand_mod.load() if hook is not None else None)
+                        brand=brand_mod.for_author(authors.author_of(v)) if hook is not None else None)
     except RenderError as e:
         raise SystemExit(str(e))
     print(r.ready, "/", r.clips, "clips ready;", f"camera_filter={r.camera_filter}"
