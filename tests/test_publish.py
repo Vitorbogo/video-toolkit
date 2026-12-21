@@ -289,6 +289,10 @@ class CoverAndDuration(unittest.TestCase):
         errors, _ = check(META, used=old)
         self.assertTrue(any("run thumb.py" in e for e in errors), errors)
 
+    def test_a_short_needs_its_9x16(self):
+        errors, _ = check(META, used=used_of("AB", ("youtube",)))
+        self.assertTrue(any("lists no 9:16 cover of variant 'A'" in e for e in errors), errors)
+
     def test_16x9_over_youtubes_thumbnail_limits_is_an_error(self):
         T = YT["thumbnail"]
         for info, msg in ((((1280, 720), T["max_bytes"] + 1), "over YouTube's thumbnail limit"),
@@ -342,6 +346,13 @@ class LongCover(unittest.TestCase):
         md = publish.render("x", publish.nfc(meta(cover={"variant": "v1", "reason": "r"})), P, 600.0, LONG_THUMB, [],
                             used, kind="long")
         self.assertIn("`cover_v1_16x9_1280x720.png` (YouTube) and `cover_v1_9x16_1080x1920.png` (vertical)", md)
+        self.assertIn("- TikTok: in the cover editor, pick the frame at ~14 s (the frame used in variant v1).", md)
+
+    def test_a_long_video_needs_its_16x9(self):
+        used = used_of(["v2"], ("vertical",))
+        errors, _ = check(meta(cover={"variant": "v2", "reason": "r"}), thumb=LONG_THUMB, used=used,
+                          covers=covers_of(used), kind="long")
+        self.assertTrue(any("lists no 16:9 cover of variant 'v2'" in e for e in errors), errors)
 
     def test_compare_lists_the_variants_with_the_test_and_compare_steps(self):
         cover = {"variant": "v2", "reason": "r", "compare": ["v1", "v2", "v3"]}
@@ -563,6 +574,13 @@ class Main(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("WARNING: \"cover\" in meta.json ignored", out)
         self.assert_no_cover()
+
+    def test_below_the_cover_level_a_leftover_covers_json_is_not_read(self):
+        self.write("edit.json", {"level": 2})
+        self.write(os.path.join("covers", "covers.json"), "{ not json")
+        rc, out = self.run_main()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("covers.json", out)
 
     def assert_no_cover(self):
         txt = self.read().decode("utf-8")

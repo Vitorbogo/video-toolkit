@@ -27,9 +27,10 @@ one goes up). An author's other cadence lives in profile/<author>/channel.md; th
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
 
-Covers: the files of cover.variant are the ones covers/covers.json names (thumb.py writes it), so a long video, whose
-thumb.py makes only the 16:9 by default, needs no 9:16; for a long video (the video's preset.json "kind") the 16:9
-is listed first. Craft rule: every 16:9 cover uploaded to YouTube (the variant and cover.compare's) is
+Covers: the files of cover.variant are the ones covers/covers.json names (thumb.py writes it), and they must hold the
+kind's covers, else an ERROR: a long video (the video's preset.json "kind") its 16:9, listed first (thumb.py makes
+only that one by default, so no 9:16 is needed); a short both its 9:16 and its 16:9. Below the cover's edit level
+covers.json is not read. Craft rule: every 16:9 cover uploaded to YouTube (the variant and cover.compare's) is
 limits.youtube.thumbnail's size and under its file-size limit, else an ERROR (YouTube rejects the upload).
 cover.compare (optional, long videos only): the variants to upload to YouTube's Test & Compare, 2 to
 limits.youtube.test_compare_max, cover.variant among them; publish.md lists them with the steps. On a short it is an
@@ -160,14 +161,21 @@ def thumbnail_errors(name, size, nbytes, P):
     return errors
 
 
+NEEDED = {"short": ("vertical", "youtube"), "long": ("youtube",)}  # the covers a video of that kind must have
+RATIO = {"vertical": "9:16", "youtube": "16:9"}
+
+
 def cover_errors(var, used, covers, P, kind, fmt=None):
-    """Errors of the covers of variant var (only its fmt one, when given): listed in covers.json, present in covers/
-    ({file: png_info}), and each 16:9 within YouTube's thumbnail limits."""
-    files = [x for x in cover_list(used, var, kind) if fmt in (None, x[0])]
-    if not files:
-        return [f"covers/covers.json lists no {'16:9 ' if fmt == 'youtube' else ''}cover of variant '{var}' (run thumb.py)"]
-    errors = []
-    for which, f in files:
+    """Errors of the covers of variant var (only its fmt one, when given): its kind's covers (NEEDED: a long video's
+    16:9; a short's 9:16 and 16:9) listed in covers.json, present in covers/ ({file: png_info}), and each 16:9 within
+    YouTube's thumbnail limits."""
+    have = dict(cover_list(used, var, kind))
+    if not have and fmt is None:
+        return [f"covers/covers.json lists no cover of variant '{var}' (run thumb.py)"]
+    errors = [f"covers/covers.json lists no {RATIO[f]} cover of variant '{var}', which a {kind} video needs (run "
+              "thumb.py)" for f in ((fmt,) if fmt else NEEDED[kind]) if f not in have]
+    for which, f in have.items():
+        if fmt not in (None, which): continue
         if f not in covers: errors.append(f"cover not found: {f} (run thumb.py)")
         elif which == "youtube": errors += thumbnail_errors(f, *covers[f], P)
     return errors
@@ -350,13 +358,13 @@ def cover_section(M, thumb, used, kind="short"):
     if files:
         label = {"vertical": "vertical", "youtube": "YouTube"}
         o.append("- Files: " + " and ".join(f"`{f}` ({label[fmt]})" for fmt, f in files))
-    if kind == "long":
-        return o + [long_cover_steps(M, used, var)]
     t = ((used or {}).get(var) or {}).get("vertical", {}).get("time_s")
     if t is None and vinfo and isinstance(vinfo.get("vertical"), dict):
         t = vinfo["vertical"].get("time_s")
-    if isinstance(t, (int, float)) and not isinstance(t, bool):
+    if isinstance(t, (int, float)) and not isinstance(t, bool) and (kind != "long" or "vertical" in dict(files)):
         o.append(f"- TikTok: in the cover editor, pick the frame at ~{t:g} s (the frame used in variant {var}).")
+    if kind == "long":
+        return o + [long_cover_steps(M, used, var)]
     o.append("- YouTube: upload the 16:9 cover as a custom thumbnail. _For Shorts, check whether Studio accepts a custom thumbnail in your case (not verified)._\n")
     return o
 
@@ -470,7 +478,7 @@ def main(argv=None):
     except (OSError, ValueError, SystemExit) as e:  # a missing base, a bad "kind": reported with the rest
         errors.append(f"video preset unreadable ({v.preset_path()}): {e}")
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
-    used = read_json(cj, "covers/covers.json", errors) if os.path.exists(cj) else None
+    used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
     if M is not None and P is not None:
         M = nfc(M)
         files = ({f: png_info(os.path.join(covers, f)) for f in os.listdir(covers)

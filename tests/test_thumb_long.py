@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from PIL import Image
-from vtk import facestrip, preset, thumb, video
+from vtk import facestrip, preset, publish, thumb, video
 
 P = preset.load("presets/thumbnail.json")
 LONG = preset.load("presets/camera-horizontal.json")
@@ -42,6 +42,12 @@ class Formats(unittest.TestCase):
             with self.subTest(fs=fs), self.assertRaises(SystemExit) as c:
                 thumb.validate({"time_s": 1, "title": "t", "formats": fs}, P, "long")
             self.assertIn("formats must be", str(c.exception.code))
+
+    def test_formats_must_keep_the_kinds_primary_cover(self):
+        for kind, fs, msg in (("long", ["vertical"], "youtube"), ("short", ["youtube"], "vertical")):
+            with self.subTest(kind=kind), self.assertRaises(SystemExit) as c:
+                thumb.validate({"time_s": 1, "title": "t", "formats": fs}, P, kind)
+            self.assertIn("formats must include %s" % msg, str(c.exception.code))
 
     def test_a_long_spec_checks_only_the_formats_it_makes(self):
         # reaction has no kicker in either format; a kicker only in the 9:16 block matters only when the 9:16 is made
@@ -169,6 +175,21 @@ class ShortUnchanged(unittest.TestCase):
                     thumb.Cover(P).draw(fmt, face, thumb.resolve(S, S["variants"][0], fmt)).save(want)  # the old write
                 with open(want, "rb") as a, open(made[thumb.FILES[fmt] % "_A"], "rb") as b:
                     self.assertEqual(a.read(), b.read())
+
+
+    def test_only_youtube_over_an_old_covers_json_leaves_publish_refusing_the_missing_9x16(self):
+        # covers.json written before thumb.py named the files: --only youtube cannot keep its 9:16 entry
+        with tempfile.TemporaryDirectory() as d:
+            v = clip(os.path.join(d, "v.mp4"), "1080x1920")
+            S = {"time_s": 1, "face_x": 0.5, "title": "Título", "variants": [{"name": "A"}]}
+            out = os.path.join(d, "c"); os.mkdir(out)
+            with open(os.path.join(out, "covers.json"), "w") as f:
+                json.dump({"A": {"vertical": {"time_s": 1.0, "face_x": 0.5}}}, f)
+            with quiet(): thumb.run(v, S, P, out, only="youtube", region=facestrip.strip(P, SHORT), layout=SHORT)
+            with open(os.path.join(out, "covers.json")) as f: used = json.load(f)
+            covers = {f: publish.png_info(os.path.join(out, f)) for f in os.listdir(out) if f.endswith(".png")}
+            errors = publish.cover_errors("A", used, covers, thumb.thumbnail_limits(), "short")
+            self.assertTrue(any("lists no 9:16 cover of variant 'A'" in e for e in errors), errors)
 
 
 if __name__ == "__main__":
