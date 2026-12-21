@@ -77,7 +77,7 @@ bin/py src/vtk/layout.py --name <name> --video RECORDING.mov --format vertical|h
 #    never replaces an existing preset.json without --force
 #    render.py stops with an error if the recording has another resolution, a crop falls outside the frame,
 #    (camera only) the camera crop is not the canvas's shape (it would stretch) or (horizontal) the canvas fps is
-#    not the recording's; a camera-only preset takes no --panel
+#    not the recording's; with a camera-only preset render.py takes no --panel
 # 1. transcribe with per-word timing (free, local): audio, silences and windows are handled inside the script
 bin/py src/vtk/transcribe_words.py --video RECORDING.mov --name <name>   # videos/<name>/transcript.json + .txt
 #    (--audio x.wav instead of --video; --out DIR instead of --name; --model-dir if the model is not in models/)
@@ -94,32 +94,34 @@ bin/py src/vtk/voice.py --name <name> [--video RECORDING.mov] [--force]
 bin/py src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scenes] [--force]
 #    reads videos/<name>/transcript.json, edit.json and preset.json by default (if they exist)
 #    adjustments in videos/<name>/edit.json, with times of the original recording (they survive --force):
-#      cut [[a, b, "note"]]          removes the words in the range (warns if it catches none)
-#      keep [[a, b]]                 protects the range
-#      trim [[a, b, "note"]]         removes the raw range, even without words (long pause, noise)
-#      replace {"chat GPT": "ChatGPT"} fixes the caption (works with more than one word)
-#      zoom [[t, 1.1]]               zoom on the camera only, in the piece that contains t (max 1.2; 1 removes it)
-#      blur [[t0, t1, x, y, w, h, "note"]] blurs the box (recording pixels) between t0 and t1
-#      lang "en"                     spoken language, when detection gets it wrong or can't tell
-#      intro 6.2                     the video opens at this time, raw (e.g. the author sitting down before speaking)
-#      outro 65.6                    the video ends at this time, raw (speech the transcript missed, a closing beat)
-#      jcut [[t]]                    J-cut at the join nearest t: the next piece's voice starts before its picture
-#                                    ([t, 0.6, "slide"] sets length and area; left out, cuts.py picks them per join).
-#                                    Joins that can take one: "J-cut candidates" in edit-plan.md (mouth checked)
-#      lcut [[t]]                    L-cut, the mirror: the next piece's picture comes in under the last words
-#                                    of the one before (same form; "L-cut candidates" in edit-plan.md)
-#      shots [{"from": 12, "to": 31.5, "view": "camera"}]  horizontal screen + camera: the view of a stretch
-#                                    (pip, camera, screen; the rest the preset's views.default): edit-plan.md
-#                                    "Shots" says where each lands; drawn by render.py
-#      punch [{"at": 41.2, "punch": false}]  no change of framing on that join (src/vtk/punch.py; false: none in this video)
-#      style, pauses, extra_fillers  engine.py keys
-#      level 2                       edit level, 1 to 4 (left out: 4): bin/py src/vtk/levels.py lists what each
-#                                    adds; the later scripts skip what it leaves out and say so
-#      chapters [{"at": 0, "title": "Intro"}, ...]  a long video's chapters (src/vtk/chapters.py): edit-plan.md
-#                                    groups the removals by chapter (obvious ones collapsed, doubtful ones in full),
-#                                    each approved with its "approved" stamp; YouTube's rules refuse a broken list
-#      resolution "4k"               a horizontal video's final render at 3840x2160 (the preset's sizes doubled), only
-#                                    when the author asks; refused for a recording under 3840x2160
+#      "cut": [[a, b, "note"]]           removes the words in the range (warns if it catches none)
+#      "keep": [[a, b]]                  protects the range
+#      "trim": [[a, b, "note"]]          removes the raw range, even without words (long pause, noise)
+#      "replace": {"chat GPT": "ChatGPT"}  fixes the caption (works with more than one word)
+#      "zoom": [[t, 1.1]]                zoom on the camera only, in the piece that contains t (max 1.2; 1 removes it)
+#      "blur": [[t0, t1, x, y, w, h, "note"]]  blurs the box (recording pixels) between t0 and t1
+#      "lang": "en"                      spoken language, when detection gets it wrong or can't tell
+#      "intro": 6.2                      the video opens at this time, raw (the author sitting down before speaking)
+#      "outro": 65.6                     the video ends at this time, raw (speech the transcript missed, a closing beat)
+#      "jcut": [[t]]                     J-cut at the join nearest t: the next piece's voice starts before its picture
+#                                        ([t, 0.6, "slide"] sets length and area; left out, cuts.py picks them per
+#                                        join). Joins that can take one: "J-cut candidates" in edit-plan.md (mouth
+#                                        checked)
+#      "lcut": [[t]]                     L-cut, the mirror: the next piece's picture comes in under the last words
+#                                        of the one before (same form; "L-cut candidates" in edit-plan.md)
+#      "shots": [{"from": 12, "to": 31.5, "view": "camera"}]  horizontal screen + camera: the view of a stretch
+#                                        (pip, camera, screen; the rest the preset's views.default): edit-plan.md
+#                                        "Shots" says where each lands; drawn by render.py
+#      "punch": [{"at": 41.2, "punch": false}]  no change of framing on that join (src/vtk/punch.py; false:
+#                                        none in this video)
+#      "style", "pauses", "extra_fillers"  engine.py keys
+#      "level": 2                        edit level, 1 to 4 (left out: 4): bin/py src/vtk/levels.py lists what each
+#                                        adds; the later scripts skip what it leaves out and say so
+#      "chapters": [{"at": 0, "title": "Intro"}, ...]  a long video's chapters (src/vtk/chapters.py): edit-plan.md
+#                                        groups the removals by chapter (obvious ones collapsed, doubtful ones in full),
+#                                        each approved with its "approved" stamp; YouTube's rules refuse a broken list
+#      "resolution": "4k"                a horizontal video's final render at 3840x2160 (the preset's sizes doubled),
+#                                        only when the author asks; refused for a recording under 3840x2160
 #    zoom is optional and off: only if the jump cuts feel abrupt (--zoom suggests, edit.json decides)
 #    --no-scenes ignores slide changes when placing cuts
 #    --force rebuilds plan.json (the previous one goes to plan.json.bak); captions edited directly in plan.json are lost
@@ -132,15 +134,15 @@ bin/py src/vtk/sfx.py check --name <name>   # sfx.json against plan.json
 bin/py src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <final video s>
 #    videos/<name>/illustration/ (HyperFrames project from the style's example, brand.css, fonts) + style.json;
 #    --force replaces an existing project. Styles and variants: presets/illustration/styles/*/style.md
-#    Sized from the video's preset: 882x850 vertical, 1920x1080 on 16:9 with the camera's corner reserved
+#    Sized from the video's preset (its layout.slide; on 16:9 the camera's corner reserved)
 bin/py src/vtk/illustration.py previews [--out work/previews] [--preset presets/youtube-horizontal.json]   # every style x variant in the author's brand:
 #    lint + snapshot each, prints the contact-sheet paths (skill branding)
 bin/py src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--style S [--variant V]]
 #    every style x variant rendered and put through render.py --panel (stand-in gray recording): fails when the
 #    panel shows as a box against canvas.bg, comes out blank or has anything but the ground under the 16:9 camera.
 #    ~3 min for all; needs Node
-bin/py src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every 0.5 s: refuses it
-#    when blank or with anything but the ground under the camera (its preset's reserved area)
+bin/py src/vtk/illustration.py check --name <name>   # the video's own illustration.mp4, every VIDEO_STEP s:
+#    refuses it when blank or with anything but the ground under the camera (its preset's reserved area)
 # 3. preview and final: resumes where it stopped and redoes only the clips whose piece, preset or options changed
 #    output: render/clips/<hash>.mov (picture only, cut at the picture edit points, cached by content: a cut that
 #    moves clips does not redo them), render/sound.wav (the sound track, PCM, cut at the plan's pieces),
@@ -153,7 +155,6 @@ bin/py src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter
 #    a long video: no captions on the picture unless edit.json "burn_captions": true (then one discreet line); its
 #    final render (level 2 up) writes videos/<name>/captions.<lang>.srt first; a cue that breaks a caption-file rule
 #    skips it (cuts.py lists that cue in edit-plan.md's "Subtitles refused") and the render goes on
-bin/py src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short's, on request)
 #    --name fills --preset (videos/<name>/preset.json, or the base preset when the folder has none), --plan and --out;
 #    a flag given wins. + --panel videos/<name>/illustration.mp4 with an illustration; --budget S limits the time per run
 #    horizontal screen + camera: edit.json "shots" switch each stretch's view (src/vtk/shots.py); a change moves
@@ -164,6 +165,7 @@ bin/py src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short'
 #    change, the author's zoom or a piece under 1 s; its "punch-in:" lines (also in edit-plan.md and punch.json in
 #    the render folder) say how many joins alternate and which were skipped or refused
 #    edit.json "resolution": "4k": the final render (only) at 3840x2160, clean.mp4 too; the preview stays at 0.5
+bin/py src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short's, on request)
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).
 #    "audio": {"chain": "off"} in the video's preset: the voice as recorded, only effects + peak limiter + AAC
@@ -180,9 +182,9 @@ bin/py src/vtk/face.py --name <name> --expression reaction   # -> face_reaction.
 #    clean.mp4; on final.mp4 above the captions when they sit on it. "face_region": {x, y, w, h} in thumb.json sets
 #    it by hand for that video (face.py and thumb.py; it wins over --layout). face.py warns when a candidate is cut
 #    by its edge, or a large share of the frames are (EDGE_SHARE in face.py).
+bin/py src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
 #    covers -> videos/<name>/covers/ (default). Each format and variant can have its own frame and texts:
 #    "youtube": {"title": .., "highlight": ..} in thumb.json; --only vertical|youtube generates one format only
-bin/py src/vtk/thumb.py --name <name>   # videos/<name>/clean.mp4 (else final.mp4) + thumb.json -> covers/
 #    a variant's "layout" (reaction, screen_banner, boxed: presets/thumbnail.json "layouts") changes its arrangement
 #    a long video (preset "kind": "long") makes only the 16:9, its primary cover: 3 variants for YouTube Test & Compare;
 #    "formats": ["youtube", "vertical"] in thumb.json adds the 9:16
