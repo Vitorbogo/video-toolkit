@@ -24,7 +24,8 @@ Default in --join mode: hard cut, punch-in 1.1, J-cut V 0.25 and 0.6 (add {"V": 
 for one area only). With a camera-only preset (no slide panel) the camera is the only area: "both" becomes
 "camera", and "slide" is an error.
 
-The excerpt is rendered by render.render_plan, as the real video will be (captions burned in as captions.burned says). Out: <tag>_<k>-<name>.mkv per variant (picture
+The excerpt is rendered by render.render_plan, as the real video will be (captions burned in as captions.burned says),
+without the automatic punch-in (src/vtk/punch.py): each variant states its own framing ("z"). Out: <tag>_<k>-<name>.mkv per variant (picture
 and PCM sound copied from render.py's final.mov; its work/ is deleted) and <tag>_report.json (join measurements,
 picture lead, frames, audio samples). The sound is the same in every variant; every output must have the same frame
 count and audio length, or this exits with an error. Loudness (postaudio.py) is not applied: same for all,
@@ -220,7 +221,7 @@ def main(argv=None):
             print(f"skipped {v['name']}: {info['skipped']}"); continue
         try:
             r = render.render_plan(vplan, P, a.video, os.path.join(out, "work", v["name"]), scale=a.scale, crf=a.crf,
-                                   lang=lang, burn=burn)
+                                   lang=lang, burn=burn, punch=False)  # a variant states its own treatment
         except render.RenderError as e:
             raise SystemExit(f"variants: {v['name']}: {e}")
         if r.final is None:

@@ -120,15 +120,16 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             overlapping shots, one past the recording, any on a preset without views (vertical, camera
                             only), "screen" while slide_crop holds the recording's camera window. edit-plan.md's
                             "Shots" lists where each one lands in the final video, or why it is not in it
-  "punch": [{"at": 41.2, "scale": 1.0}]  the punch-in (src/vtk/punch.py, drawn by render.py from level 2): where the
-                            camera fills the canvas (a camera-only preset, the "camera" view) its scale alternates
+  "punch": [{"at": 41.2, "punch": false}]  the punch-in (src/vtk/punch.py, drawn by render.py from level 2): where
+                            the camera fills the canvas (a camera-only preset, the "camera" view) its scale alternates
                             between 1.0 and the preset's "punch" "scale" at each join, so a jump cut reads as an edit
                             (craft rule); skipped on a join that already hides the jump (a J/L-cut, a whoosh, a view
-                            change, a piece with a plan zoom: the author's zoom wins). Left out: on. An item sets the
-                            scale after the join nearest "at" (within 2 s), 1.0 to 1.2, and the alternation goes on from
-                            it; one that would add a change of framing to a skipped join is refused, the reason in
-                            render.py's report. false: no punch-in in this video (the author finds it distracting).
-                            cuts.py only checks the form
+                            change, the author's "zoom", which wins) and on the joins of a piece under 1 s. Left out:
+                            on. An item leaves the join nearest "at" (within 2 s) unchanged, the alternation goes on
+                            after it; refused on the author's zoom, outside a camera-full stretch (or in a video with
+                            none) or with no join near. false: no punch-in in this video (the author finds it
+                            distracting). edit-plan.md's "Punch-in" lists each camera join (punched, or skipped or
+                            refused and why), as render.py will draw it at the video's level
   "resolution": "4k"        a horizontal video's final render at 3840x2160 instead of the preset's 1920x1080, only
                             when the author asks (it renders several times slower). Refused here and by render.py for
                             a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale), and
@@ -158,8 +159,10 @@ Every manual decision goes in edit.json: --force rebuilds plan.json without losi
 fix goes in "replace"). The language's fillers and retake cues (presets/fillers-<lang>.json) always apply;
 edit.json's add to them.
 Automatic zoom is optional and OFF: use --zoom only when the jump cuts feel abrupt. With it, the skill's rule
-(alternate zoom/no zoom at cuts of 1 s or more, or after 4 s on the same framing) sets "z" on the pieces; edit.json's
-"zoom" goes on top.
+(alternate zoom/no zoom at cuts of 1 s or more, or after 4 s on the same framing) sets "z" on the pieces, marked
+punch.AUTO (not the author's: a punch-in replaces it); edit.json's "zoom" goes on top. Refused, the reason in
+edit-plan.md's "Punch-in", where the punch-in runs (a camera-full clip, level 2 up, "punch" not false): it already
+changes the framing at each join, and one transition per join.
 
 plan.json: [{"s", "e", "ev": [[x0, x1, "text"]], "wt": [[start of each word]], "z"?, "blur_rec"?: [[t0, t1, x, y, w,
 h]], "j"?: [lead, area]}]; s/e on the frame, ev relative to s; blur_rec in recording time, unclipped, as edit.json has
@@ -195,7 +198,7 @@ TAIL = 0.03       # slack after a word (the skill's, when there is no audio meas
 MIN_GAP = 0.12    # a cut shorter than this is a pointless jump cut (same limit as the skill)
 MIN_PIECE = 0.4   # a piece shorter than this flickers (same limit as the skill)
 MIN_ROW = 0.05    # a removal shorter than this is no edit-plan.md row (it would show as "0.0 s")
-MAX_ZOOM = 1.2
+MAX_ZOOM = punch.MAX_SCALE
 # craft rules for edit-plan.md's "Opening" (issue #91): the Shorts feed autoplays the opening, so a first word after
 # FIRST_WORD_MAX s (silence, a breath, a long intro) is a warning, for a short only; the line shows the captions of
 # OPENING_WORDS s
@@ -213,7 +216,7 @@ EDIT_KEYS += ("author",)  # read by src/vtk/authors.py, not here
 EDIT_KEYS += ("burn_captions",)  # read by src/vtk/render.py (captions.burned), not here
 EDIT_KEYS += ("chapters",)  # a long video's (src/vtk/chapters.py): the review by chapter and the YouTube timestamps
 EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
-EDIT_KEYS += ("punch",)  # its form checked here, decided and drawn by render.py (src/vtk/punch.py)
+EDIT_KEYS += ("punch",)  # listed here (edit-plan.md "Punch-in"), drawn by render.py (src/vtk/punch.py)
 EDIT_KEYS += ("resolution",)  # checked here against the recording, used by render.py's final render (preset.output_scale)
 
 
@@ -437,12 +440,12 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     if zoom > 1:
         zs = ev.zoom_plan(spans, {"style": spec.get("style", "youtube"), "punch_in": zoom}, list(scenes), list(blacks))
         for c, z in zip(plan, zs):
-            if z > 1: c["z"] = z
+            if z > 1: c["z"], c[punch.AUTO] = z, True  # not the author's: a punch-in replaces it (src/vtk/punch.py)
     for it in spec.get("zoom", []):
         t, z = float(it[0]), float(it[1])
         c = next((c for c in plan if c["s"] <= t < c["e"]), None)
         if c is None: warnings.append(f"zoom at {t} s: outside the kept pieces"); continue
-        c.pop("z", None)
+        c.pop("z", None); c.pop(punch.AUTO, None)
         if z > 1: c["z"] = round(min(MAX_ZOOM, z), 3)
     # the split edits measure V to the voice's end (engine.voice_ends), not to the transcriber's early word end
     ends = vends if db else [w["end"] for w in words]
@@ -515,7 +518,7 @@ def srt_problems(plan, P, lang, level):
 
 
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
-           max_duration=None, kind="short", chs=None, shots=(), subtitles=()):
+           max_duration=None, kind="short", chs=None, shots=(), subtitles=(), punch_lines=()):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
@@ -524,7 +527,7 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     chs = a long video's chapters (chapters.parse, that keep chapters.refusal's rules; None: one group): its removals are
     grouped by chapter (by_chapter) in place of the one table. A short ignores them.
     shots = shots.switches()' lines for edit.json "shots" (where each lands, or why it is not in the video).
-    subtitles = srt_problems(): the cues the .srt would be refused for."""
+    subtitles = srt_problems(): the cues the .srt would be refused for. punch_lines = punch_report()'s."""
     dur = timeline.Timeline(plan, fps).duration
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
     o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
@@ -595,6 +598,9 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     if shots:
         o.append("## Shots (views; recording time -> final time; judge them on the preview)\n")
         o += [f"- {line}" for line in shots] + [""]
+    if punch_lines:
+        o.append("## Punch-in (drawn by render.py; joins in final time; judge it on the preview)\n")
+        o += [f"- {line}" for line in punch_lines] + [""]
     if maybe and short:  # a long video's go in their chapter
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")
         o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in maybe] + [""]
@@ -654,6 +660,24 @@ def by_chapter(plan, removed, maybe, chs, total, fps):
     return o
 
 
+def punch_applies(P, used, level, spec):
+    """Does the punch-in run on this video: a camera-full clip (used: the views its clips show, None: a preset
+    without views), from its level, not turned off in edit.json."""
+    return levels.runs("punch", level) and spec is not False and punch.camera_full(P, used or (None,))
+
+
+def punch_report(plan, P, fps, level, switches, spec, cues):
+    """edit-plan.md's "Punch-in" lines: the punch-in render_plan will draw at this level (punch.scales on the same
+    joins, J/L-cuts, zooms, views and whooshes), or why it won't. switches: shots.switches' (None: a preset without
+    views). Raises punch.PunchError."""
+    used = {x for _, x in switches} if switches else None
+    if len(plan) < 2 or not (punch.camera_full(P, used or (None,)) or spec): return []
+    skipped = levels.skipped("punch", level)
+    if skipped: return [skipped]
+    zoomed = punch.zoomed(plan) if levels.runs("zoom", level) else {}
+    return punch.scales(timeline.Timeline(plan, fps), P, switches, spec, zoomed, cues)[1]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--video", required=True); ap.add_argument("--name", required=True)
@@ -704,6 +728,14 @@ def main():
     except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
     try: preset.output_scale(P, edit.get("resolution"), (rec.w, rec.h))  # before the slow part; render.py uses it
     except ValueError as e: sys.exit(f"ERROR: {e}")
+    zoom_refused = []
+    if a.zoom and punch_applies(P, {views["default"], *(x for _, _, x in shots)} if views else None, level,
+                                edit.get("punch")):  # one change of framing per join: the punch-in's
+        zoom_refused = [f"cuts.py --zoom refused: the punch-in already changes the camera's framing at each join "
+                        f"from level {levels.STEPS['punch'][0]} (src/vtk/punch.py). For the engine's zooms instead: "
+                        "\"punch\": false in edit.json; the author's own zoom goes in \"zoom\""]
+        print("  " + zoom_refused[0], flush=True)
+        a.zoom = 0
     print("listening and looking...", flush=True)
     db, floor = ev.audio_energy(a.video)
     blacks, scenes = ev.visual_events(a.video)
@@ -728,12 +760,18 @@ def main():
         warnings.append(f"chapters refused: {why_chs}. Fix \"chapters\" in edit.json and run again with --force")
         chs = []
     shot_lines = shots_mod.switches(timeline.Timeline(plan, fps), shots, views["default"])[1] if shots else []
+    sw = shots_mod.switches(timeline.Timeline(plan, fps), shots, views["default"])[0] if views else None
+    sfx = v.path(workspace.SFX)  # render.py's whooshes take their joins, from the level that mixes them
+    cues = workspace.load(sfx) if levels.runs("sfx", level) and os.path.exists(sfx) else ()
+    try: punch_lines = zoom_refused + punch_report(plan, P, fps, level, sw, edit.get("punch"), cues)
+    except punch.PunchError as e: sys.exit(f"ERROR: {e} (plan.json not written)")
     bak = os.path.exists(pp)
     if bak: shutil.copyfile(pp, pp + ".bak")
     write_text(pp, json.dumps(plan, ensure_ascii=False, indent=1))
     subtitles = srt_problems(plan, P, lang, level)
     md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
-                max_duration=max_duration, kind=preset.kind(P), chs=chs, shots=shot_lines, subtitles=subtitles)
+                max_duration=max_duration, kind=preset.kind(P), chs=chs, shots=shot_lines, subtitles=subtitles,
+                punch_lines=punch_lines)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

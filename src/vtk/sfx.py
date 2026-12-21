@@ -4,6 +4,7 @@
   python3 src/vtk/sfx.py generate                               # (re)generates sfx/*.wav, deterministic
   python3 src/vtk/sfx.py marks --name <name>   # times in the final video (videos/<name>/plan.json): pieces, captions, J/L-cuts
   python3 src/vtk/sfx.py check --name <name>   # videos/<name>/sfx.json against videos/<name>/plan.json (required)
+                                               # and the joins render/punch.json says the final render punched
   --plan and --sfx override the files of --name. Without --name, check's --plan is optional (no plan: no plan checks).
   check --name below the "sfx" step's edit level (edit.json "level", src/vtk/levels.py) checks nothing and says it
   skipped: no effects at that level (postaudio.py mixes none). marks runs at every level (the J/L-cut times for the
@@ -22,7 +23,7 @@ import argparse, os, sys, wave
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import levels, preset, timeline, transitions, video as workspace
+from vtk import levels, preset, punch, timeline, transitions, video as workspace
 SFX_DIR = os.path.join(ROOT, "sfx")
 SR = 48000
 MIN_GAP_S = 3.5  # less than this between effects feels cluttered (skill rule; was 5, lowered in the illustration test)
@@ -109,10 +110,11 @@ def marks(plan, fps):
     return out
 
 
-def check(cues, duration=None, tl=None):
+def check(cues, duration=None, tl=None, punched=()):
     """List of problems (empty = ok): unknown sound, outside the video, effects too close together and, with the
     plan's timeline.Timeline, a whoosh on a join that already has a transition (one transition per join:
-    transitions.py). duration: the video's (s), tl.duration when left out."""
+    transitions.py), the render's punch-in included (punched: punch.punched of its punch.json). duration: the
+    video's (s), tl.duration when left out."""
     if duration is None and tl is not None: duration = tl.duration
     errors = []
     for i, c in enumerate(cues):
@@ -127,11 +129,13 @@ def check(cues, duration=None, tl=None):
         v = c.get("vol")
         if v is not None and not (0 < v <= 1):
             errors.append(f"#{i}: vol={v} outside (0, 1]")
-    for n, a, b, got in (transitions.conflicts(tl, cues) if tl else []):
+    for n, a, b, got in (transitions.conflicts(tl, cues, punched) if tl else []):
+        again = (": the render punched this join before the whoosh was in sfx.json; run render.py again (it leaves "
+                 "a join with a whoosh unchanged)") if ("punch-in", None) in got else ""
         for k, i in got:
             if i is not None:
                 errors.append(f"#{i}: {k} at {cues[i]['t']:.1f}s on the join {a:.2f}s-{b:.2f}s, which has "
-                              f"{transitions.names(got)} (one transition per join)")
+                              f"{transitions.names(got)} (one transition per join){again}")
     ts = sorted(c["t"] for c in cues if isinstance(c.get("t"), (int, float)))
     for a, b in zip(ts, ts[1:]):
         if b - a < MIN_GAP_S:
@@ -196,7 +200,9 @@ def main(argv=None):
     plan = workspace.load_plan(a.plan, v) if a.plan else None
     try: tl = timeline.Timeline(plan, plan_fps(a.preset, a.plan)) if plan else None
     except timeline.TimelineError as e: sys.exit(f"sfx: {e}")
-    errors = check(cues, tl=tl)
+    rec = v.path(workspace.RENDER, workspace.PUNCH) if v else None  # the final render's punch-ins
+    punched = punch.punched(workspace.load(rec), tl) if tl and rec and os.path.exists(rec) else ()
+    errors = check(cues, tl=tl, punched=punched)
     for e in errors: print("ERROR", e)
     if errors: sys.exit(1)
     print(f"ok: {len(cues)} effects")

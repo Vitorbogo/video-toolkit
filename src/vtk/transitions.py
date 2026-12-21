@@ -5,7 +5,9 @@ A join is plan[n] | plan[n+1]. Its transitions, in final time (src/vtk/timeline.
   - "zoom":   the zoom ("z") changes across the join (a punch-in or punch-out);
   - "J-cut":  "j" on plan[n+1] with a positive lead (voice before picture, jcut.py);
   - "L-cut":  "j" with a negative lead (picture before voice);
-  - "whoosh": a whoosh in sfx.json on the join's span, PAD s of slack each side.
+  - "whoosh": a whoosh in sfx.json on the join's span, PAD s of slack each side;
+  - "punch-in": render.py's punch-in changed the framing there (src/vtk/punch.py). Not in the plan: only when the
+    caller passes the joins a render punched (its punch.json, punch.punched).
 The join's span runs from the sound cut to the picture cut (one point without a J/L-cut).
 
 Craft rule (true for any author): one transition per join. Two devices
@@ -43,24 +45,24 @@ def spans(tl):
     return [(j.n, round(min(j.sound, j.picture), 3), round(max(j.sound, j.picture), 3)) for j in tl.joins()]
 
 
-def at(tl, cues=()):
+def at(tl, cues=(), punched=()):
     """timeline.Timeline -> {n: [(name, cue index or None)]}: the transitions at each join (joins with none left
-    out)."""
+    out). punched: the joins a render punched in."""
     out = {}
     for n, a, b in spans(tl):
         A, B = tl.plan[n], tl.plan[n + 1]
-        got = [(k, None) for k, test in ON_PLAN.items() if test(A, B)]
+        got = [(k, None) for k, test in ON_PLAN.items() if test(A, B)] + [("punch-in", None)] * (n in punched)
         got += [(k, i) for i, c in enumerate(cues) for k, test in ON_CUES.items()
                 if test(c) and isinstance(c.get("t"), (int, float)) and a - PAD <= c["t"] <= b + PAD]
         if got: out[n] = got
     return out
 
 
-def conflicts(tl, cues=()):
+def conflicts(tl, cues=(), punched=()):
     """timeline.Timeline -> [(n, a, b, [(name, cue index or None)])]: the joins with more than one kind of
     transition (empty = ok). The same kind twice (two whooshes on one join) is not a second device: sfx.py's
-    MIN_GAP_S check reports it."""
-    found = at(tl, cues)
+    MIN_GAP_S check reports it. punched: as at()."""
+    found = at(tl, cues, punched)
     return [(n, a, b, found[n]) for n, a, b in spans(tl) if len({k for k, _ in found.get(n, ())}) > 1]
 
 

@@ -40,12 +40,19 @@ The author runs nothing: you run everything and stop at the **review checkpoints
    - Check the `Language:` line at the top of `edit-plan.md` (language, why, filler list used). Wrong: set `"lang"` in `edit.json` and run again with `--force`.
    - **Retakes**: the engine cuts the ones announced by a cue from the language preset ("vamos de novo", "pera aí", "let me start over") when the words after the cue restart an earlier sentence. It also cuts some it guesses with no cue: a short unfinished sentence (8 words or fewer, no final punctuation) when the next one opens with the same words, and the sentence before a `"retake_cues"` cue when the restart shares half its words; `edit-plan.md` shows both as "retake", so check them at Review 1. Check "Possible retakes" in `edit-plan.md` (a cue with no restart found, or two sentences with the same opening) and read the transcript for the rest: a restart worded differently, or a take abandoned with no cue. An author cue the preset lacks (`profile/<author>/recording.md`) goes in `"soft_retake_cues"` in `edit.json`. Remove what's left with `cut`.
    - **Sensitive data on screen** (chat titles, e-mails, client names, tabs): look at frames of the screen area throughout the video and cover it with `blur` (times and pixels of the original recording).
-   - Zoom stays off; only if the author finds the jump cuts abrupt. A camera-full stretch (camera-only, the
-     `"camera"` view) already gets the punch-in (see Gotchas).
-   - **Punch-in** (level 2+, on by default where the camera fills the canvas): if `profile/<author>/brand.md`
-     ("Cuts") rejects it, write `"punch": false`. A single join the author wants another way at Review 2 (a punch-in
-     that lands badly, or one wanted on a join it left alone): `"punch": [{"at": <recording s>, "scale": 1.0}]`
-     (`1.0` none, up to `1.2`), then render again; no `cuts.py --force` needed.
+   - **Zoom** (`cuts.py --zoom`) stays off, and where the punch-in runs it is refused (`edit-plan.md`'s "Punch-in"
+     says so): the punch-in already changes the framing at each join. Elsewhere (the vertical screen + camera layout,
+     the pip) use it only if the author finds the jump cuts abrupt. A framing the author asks for on one piece goes
+     in `"zoom"`: it wins over the punch-in.
+   - **Punch-in** (level 2+, on by default where the camera fills the canvas; a craft rule, not a preference): if
+     `profile/<author>/brand.md` ("Cuts") rejects it, write `"punch": false` (or the video stays at `"level": 1`).
+     A punch-in that lands badly on one join at Review 2: `"punch": [{"at": <recording s>, "punch": false}]` keeps
+     the framing across that join (the alternation goes on after it), then render again; no `cuts.py --force`
+     needed. `edit-plan.md`'s "Punch-in" lists each camera join: punched, or skipped or refused and why.
+   - **A video approved at Review 2 before the punch-in existed** (no `render/punch.json`, no "Punch-in" section in
+     `edit-plan.md`) on a camera-only preset or with `"camera"` shots: its next render at level 2+ punches in, so it
+     looks different from what the author approved. Render the preview again and show Review 2 again (with its
+     `punch-in:` lines) before the final.
    - **Sound in kept pauses** (`edit-plan.md`): before Review 1, listen to each item (its range in the recording, or
      its pitch and level against the words around it). A stutter, an "ééé" or a stray sound: `trim` it, leaving
      ~0.05 s before the next word's onset. The end of a word the transcript timed short stays.
@@ -99,7 +106,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
      `false` takes them off a short (only on the author's request: a short is watched muted).
    **Done when** cuts and captions are approved.
 
-5. **Preview** (`render.py --name <name> --video RECORDING.mov --preview`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J/L-cut lead, a closed mouth; the hook, if any, readable and gone by its `until`; each shot's view where `edit-plan.md`'s "Shots" says it landed). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one, and `render.py`'s `punch-in:` lines (how many joins alternate, which were skipped or refused and why). **Done when** the preview is approved; changes go back to `edit.json` (step 4).
+5. **Preview** (`render.py --name <name> --video RECORDING.mov --preview`, plus `--panel videos/<name>/illustration.mp4` if there is an illustration). It comes out at `render_prev/final.mov`. Look at a few frames (blur in place, caption whole inside the screen, face framed; inside each J/L-cut lead, a closed mouth; the hook, if any, readable and gone by its `until`; each shot's view where `edit-plan.md`'s "Shots" says it landed). 👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one, and `render.py`'s `punch-in:` lines (how many joins alternate, which were skipped or refused and why; also in `render_prev/punch.json`). **Done when** the preview is approved; changes go back to `edit.json` (step 4).
 
 6. **Final.** `render.py --name <name> --video RECORDING.mov` (no `--preview`), into `videos/<name>/render`, plus `clean.mp4` (no captions, for the covers) and, for a long video from level 2 (the captions' level), `captions.<lang>.srt` (a short's on request: `srt.py --name <name>`). Then `postaudio.py --name <name>`: it reads `render/final.mov`, writes `final.mp4` and mixes `sfx.json` when it exists (`--no-sfx` to skip it), after checking it against `plan.json` (a refusal names the cue to fix in `sfx.json`; a duration refusal means `final.mov` came from another plan: render again). **Done when** `postaudio.py` ends with `ok (chain on)` (the preset's `loudnorm.I`: -14 LUFS, or the lower target `voice.py` wrote for a noisy recording, e.g. -16.2; peak ≤ -1.5 dBTP, `normalization_type=linear`), or with `ok (chain off)` (peak ≤ -1.5 dBTP; the loudness is the recording's own, no target). The ok line ends with what the final limiter did: `limiter idle`, or `limiter -1.9 dB (true peak in -0.6 dBTP, limit -2.5)`, the most it took off the loudest peak. In chain on the pre-limiter comes before it: `pre-limiter -3.0 dB (peak in -0.5 dBTP, limit -3.5)` (`pre-limiter off` when linear gain needed none; `pre-limiter limit ... (peak in not measured)` for a fixed `pre_limiter`). In chain on the final limiter is usually idle because the pre-limiter already took the peaks down: the total peak reduction is pre-limiter + final limiter, and that total is what compares with chain off, where the final limiter is the only one. In chain off on a phone recording a cut of about 2 dB is normal (it peaks near 0 dBFS); tell the author the figure. A `chain off: ignoring ...` line lists chain settings the preset carries (usually from its base) that off does not use: not an error. Never mix the final by hand: it skips the effects check and the peak check.
 
@@ -229,9 +236,13 @@ The author runs nothing: you run everything and stop at the **review checkpoints
   in place. From level 2 `render.py` alternates the camera's scale between 1.0 and the preset's `"punch"` `"scale"`
   (1.15, grown from the eye line) at each join where the camera fills the canvas (a camera-only preset, the
   `"camera"` view), so the jump reads as an edit; each stretch opens at 1.0. A join that already hides the jump keeps
-  the scale before it (one transition per join): a J/L-cut, a whoosh in `sfx.json`, a view change, a piece with a
-  plan zoom (the author's `"zoom"` wins). A `"punch"` item that would add a change of framing there is refused, the
-  reason in `render.py`'s output. The vertical screen + camera layout and the pip get none: the camera is a box there.
+  the scale across it (one transition per join): a J/L-cut, a whoosh in `sfx.json`, a view change, the author's
+  `"zoom"` (it wins, and its neighbours never take its scale, so its joins show the change). No change of framing
+  into or out of a piece under 1 s: two changes that close read as a glitch of their own. A `"punch"` item on the
+  author's zoom, outside a camera-full stretch or in a video with none is refused, the reason in `edit-plan.md`'s
+  "Punch-in" and `render.py`'s lines. The vertical screen + camera layout and the pip get none: the camera is a box
+  there. `render/punch.json` records the joins the render punched: `sfx.py check` and `postaudio.py` refuse a whoosh
+  on one (one transition per join); render again, it leaves a join with a whoosh unchanged.
 - **The `"camera"` view scales the camera window up to the whole canvas** (a 480x270 window is 4x on 1920x1080):
   check it on the preview, and if it looks soft keep that stretch on the pip. The crop must keep the canvas's shape
   there too (`render.py` refuses it, it would stretch).

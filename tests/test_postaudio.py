@@ -395,7 +395,7 @@ class Name(unittest.TestCase):
         with open(os.path.join(self.dir, "sfx.json"), "w") as f: f.write(cues)
 
     def test_name_fills_in_out_and_the_preset_and_no_sfx_json_means_no_cues(self):
-        inp, out, audio, cues, tl = self.main(["--name", "clip"])
+        inp, out, audio, cues, tl, punched = self.main(["--name", "clip"])
         self.assertEqual((inp, out), (os.path.join(self.dir, "render", "final.mov"), os.path.join(self.dir, "final.mp4")))
         self.assertEqual(audio, A)
         self.assertEqual(list(cues), [])
@@ -403,7 +403,7 @@ class Name(unittest.TestCase):
 
     def test_name_mixes_sfx_json_when_it_exists(self):
         self.sfx('[{"t": 1.0, "sound": "click"}]')
-        _, _, _, cues, tl = self.main(["--name", "clip"])
+        _, _, _, cues, tl, _ = self.main(["--name", "clip"])
         self.assertEqual((cues, tl.plan, tl.fps), ([{"t": 1.0, "sound": "click"}], [{"s": 0.0, "e": 9.0, "ev": []}], 30.0))
 
     def test_a_video_preset_with_only_chain_off_keeps_the_base_peak_and_bitrate(self):
@@ -488,6 +488,15 @@ class PlanCheck(unittest.TestCase):
         msg, _ = self.main("--sfx", sfx_json)
         self.assertIn("sfx.json has problems", msg)
         self.assertIn("#0: whoosh at 4.2s on the join", msg)
+
+    def test_refuses_a_whoosh_on_a_join_the_render_punched(self):
+        self.write("plan.json", [self.PLAN[0], {"s": 5.0, "e": 9.0, "ev": []}])  # a plain join at 4 s
+        sfx_json = self.write("sfx.json", [{"t": 4.0, "sound": "whoosh-short"}])
+        self.assertIsInstance(self.main("--sfx", sfx_json)[0], Mixed)
+        self.write("punch.json", {"lines": [], "joins": [{"n": 0, "t": 4.0}]}, os.path.dirname(self.inp))
+        msg, _ = self.main("--sfx", sfx_json)
+        self.assertIn("#0: whoosh at 4.0s on the join 4.00s-4.00s, which has punch-in and whoosh", msg)
+        self.assertIn("run render.py again", msg)
 
     def test_refuses_a_cue_outside_the_video(self):
         msg, _ = self.main("--sfx", self.write("sfx.json", [{"t": 8.5, "sound": "click"}]))

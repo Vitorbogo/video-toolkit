@@ -45,7 +45,8 @@ through the compressor together with the voice (2:1, gentle: doesn't change thei
 float PCM (pcm_f32le): a hot voice (chain off keeps a phone's, near 0 dBFS) plus an effect can sum
 over full scale, and 16-bit PCM would clip those samples flat before the final limiter could act on them.
 Before any ffmpeg call the effects are checked against plan.json's timeline.Timeline (sfx.check, as sfx.py check: a
-whoosh on a J/L-cut join, a cue past the end): --plan, default videos/<name>/plan.json with --name, else plan.json
+whoosh on a J/L-cut join, or on a join the render punched in, as punch.json next to --in records it; a cue past
+the end): --plan, default videos/<name>/plan.json with --name, else plan.json
 next to --sfx. With cues and no plan found it refuses (--no-plan, only when there is no plan: the basic check only). It also refuses an --in whose duration differs from the
 plan's by more than one frame (a render made from another plan), and warns when plan.json is newer than sfx.json
 (the effect times may be stale after a re-cut).
@@ -67,7 +68,7 @@ import argparse, json, math, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, levels, preset, sfx, timeline, video as workspace
+from vtk import ff, levels, preset, punch, sfx, timeline, video as workspace
 
 EQ_TYPES = {"lowshelf": "lowshelf", "highshelf": "highshelf", "peak": "equalizer"}  # audio.eq: [type, Hz, dB, q]
 TOL_I = 0.5           # LU tolerance on the integrated loudness of the result
@@ -285,13 +286,13 @@ def check_duration(inp, tl):
                  f"Run render.py again (or check --plan)")
 
 
-def mix_sfx(inp, cues, tmp, tl=None):
+def mix_sfx(inp, cues, tmp, tl=None, punched=()):
     """Mixes the effects into the audio track (float PCM, so a sum over 0 dBFS reaches the final limiter unclipped;
     video copied) and returns the path of the intermediate file.
     With tl (plan.json's timeline.Timeline), the cues get sfx.check against it (a whoosh on a J/L-cut join, a cue
     past the end) and inp must last as long as the plan; without it, only the basic check. Every refusal comes
     before any ffmpeg call."""
-    errors = sfx.check(cues, tl=tl)
+    errors = sfx.check(cues, tl=tl, punched=punched)
     if errors: sys.exit("sfx.json has problems:\n  " + "\n  ".join(errors))
     if tl is not None: check_duration(inp, tl)
     missing = sorted({c["sound"] for c in cues if not os.path.exists(sfx.path(c["sound"]))})
@@ -305,7 +306,7 @@ def mix_sfx(inp, cues, tmp, tl=None):
     return tmp
 
 
-def run(inp, out, A, cues=(), tl=None):
+def run(inp, out, A, cues=(), tl=None, punched=()):
     check_preset(A)
     ignored = ignored_chain_keys(A)
     if ignored:
@@ -314,7 +315,7 @@ def run(inp, out, A, cues=(), tl=None):
         # remove them, so refusing would make chain "off" unusable over a base. Off reads none of them.
         print("chain off: ignoring %s (from the preset)" % ", ".join(ignored))
     if cues:
-        inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", tl)
+        inp = mix_sfx(inp, list(cues), os.path.splitext(out)[0] + ".sfx.mov", tl, punched)
     passthrough = mode(A) == "off"
     ln = A["loudnorm"]
     # in chain "off" I and LRA are only loudnorm's measuring arguments: the result is never pulled toward them
@@ -413,7 +414,9 @@ def main(argv=None):
     tl = plan_timeline(a, v, cues)
     A = preset.load(a.preset)["audio"]
     if no_chain: print(no_chain); A = {**A, "chain": "off"}  # the recording's own sound, only peak-limited
-    return run(a.inp, a.out, A, cues, tl)
+    rec = os.path.join(os.path.dirname(os.path.abspath(a.inp)), workspace.PUNCH)  # the punch-ins of the render
+    punched = punch.punched(workspace.load(rec), tl) if cues and tl and os.path.exists(rec) else ()
+    return run(a.inp, a.out, A, cues, tl, punched)
 
 
 if __name__ == "__main__":

@@ -205,7 +205,7 @@ class Name(unittest.TestCase):
     def main(self, argv):
         calls = []
         def fake(plan, P, vid, out, **kw):
-            calls.append(dict(plan=plan, P=P, out=out, burn=kw.get("burn")))
+            calls.append(dict(plan=plan, P=P, out=out, burn=kw.get("burn"), punch=kw.get("punch")))
             return render.RenderResult(out=out, final=None, clips=1)
         with mock.patch.object(render, "render_plan", fake), contextlib.redirect_stdout(io.StringIO()), \
                 self.assertRaises(SystemExit):  # the fake render leaves no final.mov
@@ -234,6 +234,9 @@ class Name(unittest.TestCase):
         with self.assertRaises(SystemExit) as e, contextlib.redirect_stdout(io.StringIO()):
             variants.main(["--name", "clip", "--video", "rec.mov", "--join", "0"])
         self.assertIn("\"burn_captions\" in edit.json must be true or false", str(e.exception.code))
+
+    def test_no_automatic_punch_in_a_variant_states_its_own_framing(self):
+        self.assertIs(self.main(["--name", "clip"])["punch"], False)
 
     def test_explicit_out_wins(self):
         out = os.path.join(self.tmp.name, "o")

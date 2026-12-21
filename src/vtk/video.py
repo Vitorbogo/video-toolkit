@@ -32,6 +32,7 @@ TRANSCRIPT = "transcript.json"  # the per-word transcript (transcribe_words.py o
 SFX = "sfx.json"      # the sound effects (skill sound-effects)
 RENDER = "render"     # render.py's final render folder (render/final.mov goes to postaudio.py)
 VIEWS = "views.json"  # in RENDER, a preset with views: each stretch's view in final time (render.py), read by face
+PUNCH = "punch.json"  # in a render folder: render.py's punch-in lines and the joins it punched (sfx.py check, postaudio.py)
 BASE_PRESET = os.path.join(ROOT, "presets", "tiktok-vertical.json")  # a folder without preset.json (vertical)
 PRESET_HELP = ("default: videos/<name>/preset.json, if it exists, or %s (src/vtk/layout.py writes the video's)"
                % os.path.relpath(BASE_PRESET, ROOT))  # every CLI's --preset help

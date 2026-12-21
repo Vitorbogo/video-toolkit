@@ -111,7 +111,7 @@ class Scripts(Folder):
         self.level(n); calls = []
         with mock.patch.object(postaudio, "run", lambda *a: calls.append(a)):
             _, out = self.run_main(postaudio.main, ["--name", "clip"])
-        inp, o, audio, cues, tl = calls[0]
+        inp, o, audio, cues, tl, punched = calls[0]
         return postaudio.mode(audio), list(cues), out
 
     def test_postaudio_level_1_has_no_voice_chain_and_no_effects(self):

@@ -156,7 +156,8 @@ python3 src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short
 #    view for face.py
 #    punch-in (src/vtk/punch.py, level 2+): where the camera fills the canvas (camera only, the "camera" view) its
 #    scale alternates 1x / the preset's "punch" "scale" at each join, except a join with a J/L-cut, a whoosh, a view
-#    change or a plan zoom; its "punch-in:" lines say how many joins alternate and which were skipped or refused
+#    change, the author's zoom or a piece under 1 s; its "punch-in:" lines (also in edit-plan.md and punch.json in
+#    the render folder) say how many joins alternate and which were skipped or refused
 #    edit.json "resolution": "4k": the final render (only) at 3840x2160, clean.mp4 too; the preview stays at 0.5
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).

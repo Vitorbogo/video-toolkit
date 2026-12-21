@@ -3,13 +3,13 @@ the jump; and a real render whose frames show it (render.py), with level 1 and "
 
     python3 -m unittest discover tests
 """
-import contextlib, io, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
-from vtk import ff, preset, punch, render, timeline
+from vtk import cuts, ff, preset, punch, render, sfx, timeline
 
 CAM = preset.load(os.path.join(ROOT, "presets/camera-vertical.json"))
 VERTICAL = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
@@ -20,7 +20,8 @@ S = punch.SCALE
 
 
 def scales(plan=PLAN, P=CAM, **kw):
-    return punch.scales(timeline.Timeline(plan, 30), P, **kw)
+    """punch.scales' (scales, lines), without the punched joins."""
+    return punch.scales(timeline.Timeline(plan, 30), P, **kw)[:2]
 
 
 def with_(n, **keys):
@@ -30,9 +31,10 @@ def with_(n, **keys):
 
 class Alternates(unittest.TestCase):
     def test_each_join_of_a_camera_only_video_flips_the_scale(self):
-        z, lines = scales()
+        z, lines, punched = punch.scales(timeline.Timeline(PLAN, 30), CAM)
         self.assertEqual(z, [1.0, S, 1.0, S, 1.0])
         self.assertEqual(lines, [f"punch-in: 4 of 4 camera joins alternate 1x / {S:g}x"])
+        self.assertEqual(punched, [0, 1, 2, 3])
 
     def test_the_preset_sets_the_scale(self):
         self.assertEqual(scales(P=preset.merge(CAM, {"punch": {"scale": 1.1}}))[0], [1.0, 1.1, 1.0, 1.1, 1.0])
@@ -49,26 +51,56 @@ class Alternates(unittest.TestCase):
         self.assertTrue(punch.camera_full(CAM))
         self.assertEqual((punch.camera_full(YT, {"pip"}), punch.camera_full(YT, {"pip", "camera"})), (False, True))
 
+    def test_the_max_scale_is_the_renders_max_zoom(self):
+        self.assertEqual((render.MAX_ZOOM, cuts.MAX_ZOOM), (punch.MAX_SCALE, punch.MAX_SCALE))
+
 
 class Skipped(unittest.TestCase):
-    """A skipped join keeps the scale before it; the alternation goes on after it."""
+    """A skipped join keeps the scale across it; the alternation goes on after it."""
 
     def test_a_j_cut_or_an_l_cut_hides_the_jump(self):
         for lead, kind in ((0.2, "J-cut"), (-0.2, "L-cut")):
             z, lines = scales(with_(3, j=[lead, "both"]))
             self.assertEqual(z, [1.0, S, 1.0, 1.0, S], kind)
             self.assertIn(f"3.00 s (join 2): no punch-in, the {kind} already hides the jump", lines)
+            self.assertEqual(lines[0], f"punch-in: 3 of 4 camera joins alternate 1x / {S:g}x")  # the J-cut's not counted
 
     def test_a_whoosh_on_the_join_hides_it(self):
         z, lines = scales(cues=[{"t": 2.1, "sound": "whoosh-short"}, {"t": 3.0, "sound": "pop-blip"}])
         self.assertEqual(z, [1.0, S, S, 1.0, S])
         self.assertIn("2.00 s (join 1): no punch-in, the whoosh already hides the jump", lines)
 
-    def test_the_authors_zoom_wins(self):
-        z, lines = scales(zoomed={2})
-        self.assertEqual(z, [1.0, S, None, S, 1.0])  # piece 2 keeps its own zoom; joins 1 and 2 keep the scale
-        self.assertIn("2.00 s (join 1): no punch-in, a zoom in the plan (the author's) already hides the jump", lines)
-        self.assertEqual(punch.zoomed([{"z": 1.1}, {}, {"z": 1}, {"z": 1.2}]), {0, 3})
+    def test_the_authors_zoom_wins_and_its_joins_change(self):
+        # a zoom unlike the punch-in's scale: the alternation goes on across it
+        z, lines = scales(with_(2, z=1.1), zoomed={2: 1.1})
+        self.assertEqual(z, [1.0, S, None, 1.0, S])
+        self.assertIn("2.00 s (join 1): no punch-in, the author's zoom already hides the jump", lines)
+        # a zoom at the punch-in's scale: its neighbours never take it, or its joins would show no change (#127 review)
+        z, lines = scales(with_(2, z=S), zoomed={2: S})
+        self.assertEqual(z, [1.0, 1.0, None, 1.0, S])
+        self.assertEqual(lines[0], f"punch-in: 1 of 4 camera joins alternate 1x / {S:g}x")
+        self.assertIn("1.00 s (join 0): no punch-in, no scale fits it and the joins around it (a stretch opens at 1x, "
+                      "the author's zoom changes on its joins, a hidden join keeps its scale)", lines)
+        self.assertEqual(punch.zoomed([{"z": 1.1}, {}, {"z": 1}, {"z": 1.5}, {"z": 1.1, punch.AUTO: True}]),
+                         {0: 1.1, 3: punch.MAX_SCALE})  # cuts.py --zoom's are not the author's
+
+    def test_no_join_next_to_a_zoomed_piece_shows_one_scale_on_both_sides(self):
+        tl = timeline.Timeline(PLAN, 30)
+        for zs in ({2: S}, {1: S}, {1: S, 3: S}, {0: 1.1, 4: S}, {2: 1.1, 3: S}):
+            with self.subTest(zs):
+                z = punch.scales(tl, CAM, zoomed=zs)[0]
+                drawn = [zs.get(i, x) for i, x in enumerate(z)]
+                for k in range(4):
+                    if {k, k + 1} & set(zs):
+                        self.assertNotAlmostEqual(drawn[k], drawn[k + 1], msg=(k, drawn))
+
+    def test_no_change_of_framing_into_or_out_of_a_short_piece(self):
+        plan = [dict(c, e=c["s"] + 0.5) if i == 2 else c for i, c in enumerate(PLAN)]  # piece 2 lasts 0.5 s
+        z, lines = scales(plan)
+        self.assertEqual(z, [1.0, S, S, S, 1.0])
+        self.assertIn("2.00 s (join 1): no punch-in, piece 2 lasts 0.50 s, under 1 s (framing changes that close read "
+                      "as a glitch)", lines)
+        self.assertEqual(lines[0], f"punch-in: 2 of 4 camera joins alternate 1x / {S:g}x")
 
     def test_a_view_change_opens_a_stretch_at_1x(self):
         # the camera view 1.5-2.5 s, changes mid-piece: one join inside it (2.0 s), piece 1's camera opens it at 1x
@@ -86,37 +118,57 @@ class EditJson(unittest.TestCase):
     def test_false_turns_it_off(self):
         self.assertEqual(scales(spec=False), ([None] * 5, ["punch-in: off (edit.json \"punch\": false)"]))
 
-    def test_an_item_sets_the_scale_after_its_join_and_the_alternation_goes_on(self):
-        z, lines = scales(spec=[{"at": 2.6, "scale": S}])  # join 1: between 2.5 and 3.0 s of the recording
+    def test_an_item_keeps_the_scale_across_its_join_and_the_alternation_goes_on(self):
+        z, lines = scales(spec=[{"at": 2.6, "punch": False}])  # join 1: between 2.5 and 3.0 s of the recording
         self.assertEqual(z, [1.0, S, S, 1.0, S])
-        self.assertIn(f"2.00 s (join 1): {S:g}x, from edit.json \"punch\"", lines)
-        self.assertEqual(scales(spec=[{"at": 1.2, "scale": 1.1}])[0], [1.0, 1.1, 1.0, S, 1.0])
+        self.assertIn("2.00 s (join 1): no punch-in, edit.json \"punch\" at 2.6 s", lines)
+        self.assertEqual(lines[0], f"punch-in: 3 of 4 camera joins alternate 1x / {S:g}x")  # the kept join not counted
 
-    def test_an_item_that_would_add_a_second_transition_is_refused(self):
-        jc = with_(3, j=[0.2, "both"])
-        z, lines = scales(jc, spec=[{"at": 4.2, "scale": S}])
-        self.assertEqual(z, [1.0, S, 1.0, 1.0, S])
-        self.assertIn(f"punch at 4.2 s: refused, {S:g}x on join 2 would add a change of framing to the J-cut "
-                      "(one transition per join)", lines)
-        lines = scales(jc, spec=[{"at": 4.2, "scale": 1.0}])[1]  # the scale it already has: nothing to refuse
-        self.assertFalse(any(l.startswith("punch at") for l in lines), lines)
-        lines = scales(spec=[{"at": 2.6, "scale": 1.0}, {"at": 2.7, "scale": S}])[1]
+    def test_an_item_on_the_authors_zoom_or_twice_on_a_join_is_refused(self):
+        z, lines = scales(with_(2, z=1.1), zoomed={2: 1.1}, spec=[{"at": 2.6, "punch": False}])
+        self.assertEqual(z, [1.0, S, None, 1.0, S])
+        self.assertIn("punch at 2.6 s: refused, join 1 is on the author's zoom (edit.json \"zoom\"), whose change of "
+                      "framing stays", lines)
+        lines = scales(spec=[{"at": 2.6, "punch": False}, {"at": 2.7, "punch": False}])[1]
         self.assertIn("punch at 2.7 s: refused, join 1 already has the item at 2.6 s", lines)
 
     def test_an_item_with_no_camera_join_near_is_refused(self):
-        lines = scales(spec=[{"at": 30.0, "scale": 1.0}])[1]
+        lines = scales(spec=[{"at": 30.0, "punch": False}])[1]
         self.assertIn("punch at 30 s: refused, no join within 2 s", lines)
-        lines = scales(P=YT, switches=[(0, "pip")], spec=[{"at": 2.6, "scale": S}])[1]
-        self.assertEqual(lines, ["punch at 2.6 s: refused, join 1 is not inside a camera-full stretch"])
+        lines = scales(P=YT, switches=[(0, "pip"), (75, "camera")], spec=[{"at": 2.6, "punch": False}])[1]
+        self.assertIn("punch at 2.6 s: refused, join 1 is not inside a camera-full stretch", lines)
+
+    def test_an_item_on_a_video_with_no_camera_full_stretch_is_refused(self):
+        for P, sw in ((VERTICAL, None), (YT, [(0, "pip")])):
+            self.assertEqual(scales(P=P, switches=sw, spec=[{"at": 2.6, "punch": False}]),
+                             ([None] * 5, ["punch at 2.6 s: refused, no clip of this video shows the camera full canvas"]))
 
     def test_a_bad_form_is_refused(self):
         self.assertIsNone(punch.check(None))
         self.assertIs(punch.check(False), False)
-        self.assertEqual(punch.check([{"at": 3, "scale": 1}]), [(3.0, 1.0)])
-        for bad in (True, {"at": 1}, [{"at": 1}], [{"at": 1, "scale": 1.3}], [{"at": 1, "scale": 0.9}],
-                    [{"at": "1", "scale": 1}], [{"at": 1, "scale": 1, "area": "camera"}], [[1, 1.1]]):
+        self.assertEqual(punch.check([{"at": 3, "punch": False}]), [3.0])
+        for bad in (True, {"at": 1}, [{"at": 1}], [{"at": 1, "punch": True}], [{"at": 1, "scale": 1.0}],
+                    [{"at": "1", "punch": False}], [{"at": 1, "punch": False, "area": "camera"}], [[1, False]]):
             with self.subTest(bad), self.assertRaises(punch.PunchError):
                 punch.check(bad)
+
+
+class Record(unittest.TestCase):
+    """render.py's punch.json -> the joins sfx.py check and postaudio.py refuse a whoosh on."""
+
+    def test_the_punched_joins_of_this_plan(self):
+        tl = timeline.Timeline(PLAN, 30)
+        rec = {"lines": [], "joins": [{"n": 0, "t": 1.0}, {"n": 2, "t": 3.4}, {"n": 9, "t": 1.0}]}
+        self.assertEqual(punch.punched(rec, tl), {0})  # join 2 moved (another plan), join 9 is gone
+
+    def test_a_whoosh_on_a_punched_join_is_refused(self):
+        tl = timeline.Timeline(PLAN, 30)
+        cues = [{"t": 2.0, "sound": "whoosh-short"}]
+        self.assertEqual(sfx.check(cues, tl=tl), [])
+        errs = sfx.check(cues, tl=tl, punched={1})
+        self.assertEqual(len(errs), 1)
+        self.assertIn("#0: whoosh at 2.0s on the join 2.00s-2.00s, which has punch-in and whoosh", errs[0])
+        self.assertIn("render.py again", errs[0])
 
 
 @media.skip_without_ffmpeg
@@ -136,9 +188,9 @@ class Rendered(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
-    def render(self, out, **kw):
+    def render(self, out, plan=PLAN, **kw):
         with contextlib.redirect_stdout(io.StringIO()):
-            return render.render_plan(PLAN, self.P, self.rec, os.path.join(self.d, out), **kw)
+            return render.render_plan(plan, self.P, self.rec, os.path.join(self.d, out), **kw)
 
     def widths(self, final):
         """Width (px) of the white bar on row 120 of the frame in the middle of each piece."""
@@ -154,6 +206,14 @@ class Rendered(unittest.TestCase):
         self.assertEqual(w[0], w[2]); self.assertEqual(w[2], w[4]); self.assertEqual(w[1], w[3])
         self.assertAlmostEqual(w[1] / w[0], S, delta=0.06)
         self.assertEqual(r.punch[0], f"punch-in: 4 of 4 camera joins alternate 1x / {S:g}x")
+        with open(os.path.join(r.out, "punch.json"), encoding="utf-8") as f:  # the report and the punched joins
+            self.assertEqual(json.load(f), {"lines": r.punch, "joins": [{"n": k, "t": k + 1.0} for k in range(4)]})
+
+    def test_at_level_2_a_plan_zoom_is_not_drawn_and_its_piece_gets_the_punch_in(self):
+        zoomed = with_(2, z=1.1)
+        self.assertEqual(self.widths(self.render("l2", zoomed, level=2).final), self.widths(self.render("on").final))
+        w = self.widths(self.render("l3", zoomed, level=3).final)  # the zoom draws: it differs from both neighbours
+        self.assertEqual((w[1] == w[2], w[2] == w[3]), (False, False))
 
     def test_none_at_level_1_or_with_punch_false(self):
         for out, kw in (("level1", {"level": 1}), ("off", {"punch": False})):

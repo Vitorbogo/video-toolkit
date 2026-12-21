@@ -127,7 +127,7 @@ One stretch of the picture timeline, rendered as one file.
 _Avoid_: segment
 
 **Punch-in**:
-A change of the camera's framing at a join (render.py zooms it, from the eye line) so a jump cut reads as an edit. On a camera-full stretch it alternates 1x / the preset's scale by itself from level 2 (`src/vtk/punch.py`); a plan zoom (`"z"`) is the author's own.
+A change of the camera's framing at a join (render.py zooms it, from the eye line) so a jump cut reads as an edit. On a camera-full stretch it alternates 1x / the preset's scale by itself from level 2 (`src/vtk/punch.py`); edit.json's `"zoom"` is the author's own and wins over it; it replaces a `cuts.py --zoom` zoom.
 _Avoid_: zoom (alone: that is any scale change, the author's included)
 
 **Render variant**:

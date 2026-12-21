@@ -55,14 +55,15 @@ ffmpeg filter string or an object with a LUT, its mix, a white balance and vibra
 --name <name> draws the same frames under every look, to pick one by looking.
 
 Zoom (optional): a plan.json piece with "z": 1.1 zooms only the camera window (slide and captions don't change).
-Without "z", or "z": 1, no zoom. Maximum 1.2 (skill rule).
+Without "z", or "z": 1, no zoom. Maximum MAX_ZOOM (punch.MAX_SCALE).
 
 Punch-in (src/vtk/punch.py, its craft rules there): where the camera fills the canvas (a camera-only preset, the
 "camera" view), its scale alternates between 1.0 and the preset's "punch" "scale" at each join, through the same zoom
 (zoom_crop), except on a join with a J/L-cut, a whoosh (sfx.json, when the level runs the sound effects), a view
-change or a piece with a plan zoom. edit.json "punch" (render_plan's punch) turns it off or sets one join's scale;
-RenderResult.punch says where it was skipped or refused. A clip at 1.0 keeps its hash: turning it on redoes only the
-punched clips.
+change, the author's zoom (a plan "z" that draws at this level) or a piece under punch.MIN_PIECE. edit.json "punch"
+(render_plan's punch) turns it off or leaves one join unchanged; RenderResult.punch says where it was skipped or
+refused, and out/punch.json keeps those lines and the joins it punched (written with final.mov: sfx.py check and
+postaudio.py refuse a whoosh on one). A clip at 1.0 keeps its hash: turning it on redoes only the punched clips.
 
 Illustration (optional, skill illustrations): --panel videos/<name>/illustration.mp4 puts that video in place of the
 cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.slide; slide_crop is not used (but is
@@ -77,7 +78,8 @@ Before rendering, checks the recording (ff.probe, which reads a rotated recordin
 crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the
 views drawn).
 
-In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=) -> RenderResult
+In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=, burn=, punch=,
+cues=) -> RenderResult
 (what was rendered, final.mov or None); every problem raises RenderError, which main() turns into the exit message.
 
 Captions: drawn with Pillow (src/vtk/captions.py), whole sentence with the spoken word highlighted
@@ -116,7 +118,7 @@ from vtk import shots as shots_mod
 from vtk import punch as punch_mod
 
 EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
-MAX_ZOOM = 1.2  # above this the zoom is too noticeable
+MAX_ZOOM = punch_mod.MAX_SCALE  # above this the zoom is too noticeable
 STRETCH_PX = 2  # a camera crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
 VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
@@ -503,8 +505,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         if line: skipped.append(line); print(line)
         return bool(line)
     show_captions = not skip("captions", any(c.get("ev") for c in plan))
-    zoomed = punch_mod.zoomed(plan)  # before the level drops the zooms: the author's zoom still wins over a punch-in
     if skip("zoom", any(float(c.get("z", 1)) > 1.001 for c in plan)): plan = [dict(c, z=1) for c in plan]
+    zoomed = punch_mod.zoomed(plan)  # the author's zooms that draw: they win over a punch-in
     if skip("hook", hook is not None): hook = None
     if skip("illustration", bool(panel)): panel = None
     if skip("cover", bool(clean_video)):  # no covers at this level: an older clean.mp4 would not match this render
@@ -554,9 +556,10 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
         frame = shots_mod.frame(views, brand) if views and "pip" in used else None
     except shots_mod.ShotsError as e:
         raise RenderError(f"render: {e}")
-    wants = len(plan) > 1 and punch is not False and punch_mod.camera_full(P, used)
+    wants = len(plan) > 1 and punch is not False and (punch_mod.camera_full(P, used or (None,)) or bool(punch))
     try:  # each piece's punch-in (src/vtk/punch.py), unless the level leaves it out
-        pz, punch_lines = (None, []) if skip("punch", wants) else punch_mod.scales(tl, P, switches, punch, zoomed, cues)
+        pz, punch_lines, punched = ((None, [], []) if skip("punch", wants)
+                                    else punch_mod.scales(tl, P, switches, punch, zoomed, cues))
     except punch_mod.PunchError as e:
         raise RenderError(f"render: {e}")
     errs = check_source(P["source"], size, plan, **camera_shape(P, used))
@@ -586,8 +589,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                        punch=punch_lines)
 
     if clean_path and os.path.exists(clean_path): os.remove(clean_path)  # rewritten below once it matches this plan
-    views_path = os.path.join(out, workspace.VIEWS)
-    if os.path.exists(views_path): os.remove(views_path)  # the same: written with final.mov
+    views_path, punch_path = os.path.join(out, workspace.VIEWS), os.path.join(out, workspace.PUNCH)
+    for path in (views_path, punch_path):
+        if os.path.exists(path): os.remove(path)  # the same: written with final.mov
+    punch_record = {"lines": punch_lines + [x for x in skipped if x.startswith("punch-in")],
+                    "joins": [{"n": k, "t": round(tl.joins()[k].sound, 6)} for k in punched]}
 
     t0 = time.time(); done = {"": 0, "-clean": 0}  # clips ready, captioned and clean
     even = lambda x: int(round(x * scale / 2)) * 2
@@ -642,6 +648,8 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
             with open(views_path, "w", encoding="utf-8") as f:
                 json.dump([{"from": round(a / fps, 6), "to": round(b / fps, 6), "view": v}
                            for (a, v), b in zip(switches, ends)], f, indent=1)
+        if punch_record["lines"]:
+            with open(punch_path, "w", encoding="utf-8") as f: json.dump(punch_record, f, ensure_ascii=False, indent=1)
     if clean_path and done["-clean"] == len(pics):
         concat(out, len(pics), clean_path)
         res.clean = clean_path

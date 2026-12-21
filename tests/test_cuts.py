@@ -222,6 +222,9 @@ class Decide(unittest.TestCase):
         self.assertEqual([c.get("z", 1) for c in plan], [1, 1.15, 1.2])
         plan, _, _ = decide(self, ws, {"zoom": [[4.3, 1]]}, total=10.0, zoom=1.1)
         self.assertEqual([c.get("z", 1) for c in plan], [1, 1, 1])
+        # --zoom's are marked as the engine's (a punch-in replaces them); the author's "zoom" over one is the author's
+        plan, _, _ = decide(self, ws, {"zoom": [[8.2, 1.15]]}, total=10.0, zoom=1.1)
+        self.assertEqual([(c.get("z", 1), c.get(cuts.punch.AUTO)) for c in plan], [(1, None), (1.1, True), (1.15, None)])
 
     def test_blur_stays_in_recording_time_on_one_piece(self):
         ws = words(phrase("Primeira frase.", 0.0) + phrase("Segunda frase.", 4.0) + phrase("Terceira frase.", 8.0))
@@ -582,6 +585,34 @@ class Cli(unittest.TestCase):
                 self.plan_md(d, {"punch": bad})
             self.assertIn("\"punch\"", str(e.exception.code))
             self.assertFalse(os.path.exists(os.path.join(d, "videos", "x", "plan.json")))
+
+    def test_the_punch_in_is_listed_in_edit_plan_md(self):
+        camera = {"base": "presets/camera-vertical.json"}
+        section = lambda md: md.split("## Punch-in")[1].split("\n## ")[0] if "## Punch-in" in md else None
+        cases = (({}, camera, "- punch-in: 1 of 1 camera joins alternate 1x / 1.15x"),
+                 ({"level": 1}, camera, "- punch-in: skipped: level 1 (cuts); from level 2 (basic)"),
+                 ({"punch": False}, camera, "- punch-in: off (edit.json \"punch\": false)"),
+                 ({"punch": [{"at": 4.0, "punch": False}]}, None,  # the vertical screen + camera layout: no camera full
+                  "- punch at 4 s: refused, no clip of this video shows the camera full canvas"))
+        for edit, preset_json, line in cases:
+            with self.subTest(edit), tempfile.TemporaryDirectory() as d:
+                self.assertIn(line, section(self.plan_md(d, edit, preset_json)))
+        with tempfile.TemporaryDirectory() as d:  # no camera-full clip, nothing asked: no section
+            self.assertIsNone(section(self.plan_md(d, {})))
+
+    def test_zoom_is_refused_where_the_punch_in_runs(self):
+        camera = {"base": "presets/camera-vertical.json"}
+        plan = lambda d: cuts.workspace.load(os.path.join(d, "videos", "x", "plan.json"))
+        with tempfile.TemporaryDirectory() as d:
+            md = self.plan_md(d, {}, camera, argv=["--zoom"])
+            self.assertIn("- cuts.py --zoom refused: the punch-in already changes the camera's framing at each join",
+                          md.split("## Punch-in")[1])
+            self.assertFalse(any("z" in c for c in plan(d)))
+        for edit, preset_json in (({"punch": False}, camera), ({"level": 1}, camera), ({}, None)):
+            with self.subTest(edit), tempfile.TemporaryDirectory() as d:
+                self.assertNotIn("--zoom refused", self.plan_md(d, edit, preset_json, argv=["--zoom"]))
+                self.assertEqual([(c.get("z"), c.get(cuts.punch.AUTO)) for c in plan(d)], [(None, None), (1.1, True)])
+
     def test_resolution_is_refused_before_the_plan(self):
         horizontal = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30}}
         uhd = lambda p: cuts.ff.Probe(3840, 2160, 5.0, 60.0)
