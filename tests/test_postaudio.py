@@ -1,6 +1,6 @@
 """postaudio: loudnorm parsing, the preset chain, the linear loudnorm math and a real run with ffmpeg.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_postaudio
 """
 import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 

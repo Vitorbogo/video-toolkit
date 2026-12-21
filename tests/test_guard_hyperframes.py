@@ -1,6 +1,6 @@
 """Hook guard.py: only what is local and free in HyperFrames gets through.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_guard_hyperframes
 """
 import importlib.util, os, unittest
 

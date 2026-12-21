@@ -2,7 +2,7 @@
 discreet "line" style of the horizontal ones (one line, wrapped by pixel width inside its area, no highlight by
 default), and render.py drawing them only when captions.burned says so.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_caption_style
 """
 import contextlib, io, json, os, shutil, sys, tempfile, unittest, unittest.mock
 

@@ -1,11 +1,11 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
-  python3 src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
-  python3 src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
-  python3 src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
-  python3 src/vtk/illustration.py check --name N
-  python3 src/vtk/illustration.py icons find <word>...
-  python3 src/vtk/illustration.py icons add --name N <icon>...
+  bin/py src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
+  bin/py src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
+  bin/py src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
+  bin/py src/vtk/illustration.py check --name N
+  bin/py src/vtk/illustration.py icons find <word>...
+  bin/py src/vtk/illustration.py icons add --name N <icon>...
 
 `init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
@@ -461,7 +461,7 @@ def check_video(name):
     mp4 = v.path("illustration.mp4")
     if not os.path.exists(mp4):
         raise SystemExit(f"check: {mp4} doesn't exist: render it first "
-                         "(npx hyperframes@0.9.16 render -o ../illustration.mp4, in illustration/)")
+                         f"({' '.join(HF)} render -o ../illustration.mp4, in illustration/)")
     try:
         p = ff.probe(mp4)
     except ff.FFmpegError as e:

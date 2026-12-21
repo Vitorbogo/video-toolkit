@@ -1,6 +1,6 @@
 """hook.py: edit.json's "hook" (on-screen text over the opening), its checks and its picture.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_hook
 """
 import os, sys, unittest
 

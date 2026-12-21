@@ -2,7 +2,7 @@
 """Decide the cuts with the engine (src/vtk/engine.py, derived from the dev-video-editing skill, MIT) and write render.py's plan.json.
 
 Usage:
-  python3 src/vtk/cuts.py --video RECORDING.mov --name <name>
+  bin/py src/vtk/cuts.py --video RECORDING.mov --name <name>
       [--transcript T] [--edit E] [--preset P] [--zoom [1.1]] [--no-scenes] [--force]
 Defaults: --transcript videos/<name>/transcript.json; --edit videos/<name>/edit.json (if it exists);
 --preset videos/<name>/preset.json (if it exists) or the default base preset video.BASE_PRESET (canvas fps,
@@ -479,6 +479,13 @@ def resolve_lang(edit, transcript):
     except ValueError as e: sys.exit(f"cuts: {e}")
 
 
+def check_max_duration(v):
+    """edit.json's "max_duration" -> v (None when left out). ValueError unless a number of seconds above 0."""
+    if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
+        raise ValueError(f"\"max_duration\" in edit.json must be a number of seconds above 0, not {v!r}")
+    return v
+
+
 def write_text(p, txt):
     with open(p, "w", encoding="utf-8") as f: f.write(txt)
 
@@ -705,10 +712,8 @@ def main():
     if why: sys.exit("ERROR: " + why.replace("--name <name>", f"--name {a.name}"))
     words = transcript["words"]
     lang, why = resolve_lang(edit, transcript)
-    max_duration = edit.get("max_duration")
-    if max_duration is not None and (isinstance(max_duration, bool) or not isinstance(max_duration, (int, float))
-                                     or max_duration <= 0):
-        sys.exit(f"ERROR: \"max_duration\" in edit.json must be a number of seconds above 0, not {max_duration!r}")
+    try: max_duration = check_max_duration(edit.get("max_duration"))
+    except ValueError as e: sys.exit(f"ERROR: {e}")
     try: hook.check(edit.get("hook"), math.inf)  # its text, style and keys before the slow part; "until" below
     except hook.HookError as e: sys.exit(f"ERROR: {e}")
     try: level = levels.of(edit)

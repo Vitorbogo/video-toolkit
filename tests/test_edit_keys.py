@@ -2,7 +2,7 @@
 docstring and in the edit-video skill, and cuts.py and the engine read no edit.json key missing from that list. Step 4's
 key list in the skill is a copy of EDIT_KEYS that this test keeps in step both ways (rule 5).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_edit_keys
 """
 import os, re, sys, unittest
 

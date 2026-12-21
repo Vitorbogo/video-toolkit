@@ -9,7 +9,7 @@ marked "(a short)" don't apply.
 - **Screen + camera:** base `presets/youtube-horizontal.json`. The screen fills the canvas, so `slide_crop` is 16:9;
   the camera is a picture-in-picture, `camera_crop` 16:9. Add the `"canvas": {"fps": N}` that `layout.py`'s message
   gives: a horizontal video keeps the recording's frame rate, and `render.py` refuses another. Camera only:
-  `--camera-only` writes `camera-horizontal.json` with that rate.
+  `layout.py --format horizontal --camera-only` writes `camera-horizontal.json` with that rate.
 - **4K:** a horizontal video renders at the preset's `canvas` size (1080p), a 4K recording too. Only when the author
   asks for a 4K upload (for this video, or as a standing choice in `profile/<author>/recording.md` "Setup", such as
   "always 4K when I record in 4K"), write `"resolution": "4k"` in `edit.json`: the final render comes out at

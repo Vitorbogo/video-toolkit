@@ -2,8 +2,8 @@
 """Edit levels: how much editing a video gets, from the cuts only to the illustrations. edit.json "level", 1 to 4;
 each level adds to the one below it.
 
-  python3 src/vtk/levels.py                 # the four levels, one line each (what the skill shows the author)
-  python3 src/vtk/levels.py --name <name>   # that video's level and which steps run
+  bin/py src/vtk/levels.py                 # the four levels, one line each (what the skill shows the author)
+  bin/py src/vtk/levels.py --name <name>   # that video's level and which steps run
 
 STEPS is the one table: each step (a script, or a feature of one) and the lowest level that runs it. The scripts read
 it through skipped() and say so when they skip ("captions: skipped: level 1 (cuts); from level 2 (basic)"); the

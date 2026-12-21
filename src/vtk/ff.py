@@ -1,6 +1,6 @@
 """Runs ffmpeg and ffprobe: how they are called, how they fail, and the few reads every tool shares. Two calls
-stay outside for now: face.frames (a stream read frame by frame) and clock.audio_offset (stream start times). Filter graphs stay in their modules; this only runs them. Named ff, not ffmpeg: the scripts run as
-`python3 src/vtk/x.py`, so a vtk/ffmpeg.py would shadow a top-level `ffmpeg` package.
+stay outside for now: face.frames (a stream read frame by frame) and clock.audio_offset (stream start times). Filter graphs stay in their modules; this only runs them. Named ff, not ffmpeg: a script run by its path
+(`bin/py src/vtk/x.py`) has src/vtk/ first on sys.path, so a vtk/ffmpeg.py would shadow a top-level `ffmpeg` package.
 
     run(args, cwd=None, binary=False, loglevel="error") -> CompletedProcess  ("ffmpeg" and its quiet flags prepended)
     probe(path) -> Probe(w, h, duration, fps)   1st video stream; w/h swapped for a 90/270 rotation

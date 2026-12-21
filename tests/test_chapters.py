@@ -1,7 +1,7 @@
 """Chapters of a long video (src/vtk/chapters.py) and the edit-plan.md grouped by chapter (cuts.report, kind "long").
 A short keeps today's edit-plan.md byte for byte (tests/fixtures/edit-plan-short.md, written by main before #110).
 
-    python3 -m unittest discover tests
+    bin/test tests.test_chapters
 """
 import io, json, os, re, sys, tempfile, unittest
 from unittest import mock

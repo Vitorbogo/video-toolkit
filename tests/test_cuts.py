@@ -1,7 +1,7 @@
 """cuts.decide: Parakeet words -> render.py's plan.json, with engine.py deciding the cuts. Caption text and line
 breaks on their own: test_caption_text.py.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_cuts
 """
 import contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock
@@ -438,6 +438,13 @@ class MaxDuration(unittest.TestCase):
         self.assertNotIn("## Warnings", cuts.report(plan, [], [], 600.0, fps=30, kind="long"))
         md = cuts.report(plan, [], [], 600.0, fps=30, kind="long", max_duration=540)
         self.assertIn("600 s long: above the 540 s target (\"max_duration\" in edit.json", md.split("## Warnings")[1])
+
+    def test_only_a_number_of_seconds_above_0_is_a_max_duration(self):
+        for good in (None, 45, 90.5):
+            self.assertEqual(cuts.check_max_duration(good), good)
+        for bad in (0, -5, True, "60", [60]):
+            with self.assertRaisesRegex(ValueError, "must be a number of seconds above 0"):
+                cuts.check_max_duration(bad)
 
     def test_a_short_is_the_default_kind(self):
         self.assertEqual(self.md(61.0), cuts.report([{"s": 0.0, "e": 61.0, "ev": [[0.1, 1.0, "Oi."]], "wt": [[0.1]]}],

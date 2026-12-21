@@ -1,6 +1,6 @@
 """Captions with the spoken word highlighted: each word's timing, blocks and the drawn strip.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_captions
 """
 import json, os, sys, tempfile, unittest
 

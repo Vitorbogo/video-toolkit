@@ -1,7 +1,7 @@
 """timeline.py: final time, the picture timeline and plan rebasing, one rule for every reader (render, sfx, jcut,
 cuts, variants). Plans: tests/timeline_fixtures.py.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_timeline
 """
 import contextlib, io, json, os, sys, unittest
 

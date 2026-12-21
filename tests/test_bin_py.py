@@ -1,5 +1,5 @@
 """bin/py runs the project's Python from any checkout (a git worktree has no .venv/ of its own) and never the system
-python3; bin/test runs the suite through it. Each case copies bin/ into a temp repo whose .venv/bin/python is a stub
+python3; bin/test runs the suite through it. Each case copies bin/ into a temp repo whose .venv/ holds a stub python
 that prints where it lives and its arguments.
 
     bin/test tests.test_bin_py

@@ -1,6 +1,6 @@
 """ff.py: the one place that runs ffmpeg/ffprobe, on a real lavfi recording.
 
-    python3 -m unittest discover tests
+    bin/test tests.test_ff
 """
 import os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
