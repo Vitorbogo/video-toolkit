@@ -11,7 +11,7 @@ while read -r lref lsha rref rsha; do
   esac
   case $lsha in *[!0]*) ;; *) continue ;; esac   # deleting a remote branch: nothing to test
   if [ "$lsha" != "$(git rev-parse HEAD)" ]; then
-    echo "pre-push: refused: $lref is not this checkout's HEAD, so bin/ci here would not test it; push it from its own checkout" >&2
+    echo "pre-push: refused: $lref is not this checkout's HEAD, which bin/ci tests; push it from its own checkout" >&2
     exit 1
   fi
   check=1

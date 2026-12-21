@@ -55,7 +55,8 @@ stage suite suite.log . bin/test || exit 1
 
 if [ -n "$merged" ]; then
   name="merged with origin/main"
-  git fetch -q origin main 2>"$logs/fetch.log" || echo "$name: fetch failed, using the local origin/main ($logs/fetch.log)"
+  git fetch -q origin main 2>"$logs/fetch.log" \
+    || echo "$name: fetch failed, using the local origin/main ($logs/fetch.log)"
   main=$(git rev-parse -q --verify 'origin/main^{commit}') || { echo "$name: FAILED (no origin/main)"; exit 1; }
   head=$(git rev-parse HEAD) || exit 1
   if git merge-base --is-ancestor "$main" "$head" && [ -z "$(git status --porcelain)" ]; then
