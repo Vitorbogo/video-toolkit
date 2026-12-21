@@ -60,7 +60,9 @@ of whole clips, and a change in one chapter re-renders only its clips (an illust
 in final time, so a change of length moves it under every later clip). --chapter N (with --preview, refused without
 it: the final render is the whole video) renders only chapter N's clips into <out>/chapterNN.mov, with its slice of
 sound.wav (sample exact): the preview to watch before reviewing the next chapter. An older chapterNN.mov is deleted
-when its render starts. Those clips are the same files the whole render joins, so it reuses them. The recording is
+when its render starts, and chapterNN.json keeps the key of what it holds (its clips and its slice of sound.wav): a
+whole render deletes every chapterNN.mov whose key no longer matches the plan (a re-cut since; a chapter the video no
+longer has), so a chapter file never shows an older cut. Those clips are the same files the whole render joins, so it reuses them. The recording is
 never split: one sound.wav for the whole plan, and postaudio.py's voice chain and loudness run once, on the whole
 final.mov (postaudio.py refuses an --in that does not last as long as the plan).
 
@@ -118,7 +120,7 @@ smaller than the doubled slide box (illustration.py draws it at 1920x1080: upsca
 4K without it, or keep it at 1080p). The preview stays at its 0.5 of the preset's canvas. The previews and another
 --out never read "resolution", so a bad value passes them: cuts.py and the final render refuse it.
 """
-import argparse, hashlib, json, math, os, re, sys, threading, time
+import argparse, hashlib, json, math, os, re, sys, threading, time, wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 
@@ -479,6 +481,37 @@ def ready(clipdir, h):
         return False
 
 
+def chapter_files(n):
+    """The files of chapter n's (from 1) preview, in --out."""
+    return f"chapter{n:02d}.mov", f"chapter{n:02d}.json", f"list-chapter{n:02d}.txt"
+
+
+def chapter_key(outdir, keys, samples):
+    """What a chapter's preview holds: its clips (their keys, in order) and samples [a, b) of outdir's sound.wav."""
+    h = hashlib.sha256("\n".join(keys).encode())
+    with wave.open(os.path.join(outdir, "sound.wav"), "rb") as w:
+        w.setpos(samples[0]); h.update(w.readframes(samples[1] - samples[0]))
+    return h.hexdigest()
+
+
+def stale_chapters(outdir, now):
+    """Deletes each chapterNN.mov (and its .json, list) of outdir whose key is not now's (now: {n: key} of the plan's
+    chapters): a re-cut since it was joined, a chapter the plan no longer has, or one written before the key."""
+    for f in sorted(os.listdir(outdir)):
+        m = re.fullmatch(r"chapter(\d{2,})\.mov", f)
+        if not m: continue
+        n = int(m.group(1))
+        try:
+            with open(os.path.join(outdir, chapter_files(n)[1]), encoding="utf-8") as fh: key = json.load(fh).get("key")
+        except (OSError, ValueError):
+            key = None
+        if key is None or key != now.get(n):
+            for g in chapter_files(n):
+                if os.path.exists(os.path.join(outdir, g)): os.remove(os.path.join(outdir, g))
+            print(f"{f}: removed, its cut is no longer the plan's (render --chapter {n} again to watch it alone)"
+                  if n in now else f"{f}: removed, the video has no chapter {n} now")
+
+
 def concat(outdir, keys, dest, name, audio=None):
     """<name>.txt listing clips/<key>.mov in order, joined without re-encoding -> dest. audio: None, the picture
     alone (an .mp4); "all", plus sound.wav; (a, b), plus samples a to b of sound.wav (a chapter's)."""
@@ -654,6 +687,10 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
     if chapter is None:  # a chapter render knows only its own clips' hashes: the whole render cleans
         clean(clipdir, {clip_key(h) for hs in hashes.values() for h in hs})
     sound(out, plan, tl.frames, P, video)
+    samples = lambda k: (round(parts[k][1] * AR / fps), round(parts[k][2] * AR / fps))  # chapter k's (from 0)
+    keys_of = lambda k: [clip_key(hashes[""][n]) for n in range(len(pics)) if part_of(n) == k]
+    if chapter is None:  # the chapter files of an older cut: gone, so none shows what the plan no longer has
+        stale_chapters(out, {k + 1: chapter_key(out, keys_of(k), samples(k)) for k in range(len(parts))})
     res = RenderResult(out, None, len(pics), camera_filter=cf_mode,
                        jcuts=sum(1 for c in plan if transitions.lead(c) > 0),
                        lcuts=sum(1 for c in plan if transitions.lead(c) < 0), skipped=skipped, shots=lines,
@@ -666,7 +703,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
             if os.path.exists(path): os.remove(path)  # the same: written with final.mov (an older final.mov would
             # outlive its punch.json if this run stops early, and postaudio would then miss its punched joins)
     else:  # an older chapterNN.mov would sit next to a newer sound.wav: written again once its clips are ready
-        for f in (f"chapter{chapter:02d}.mov", f"list-chapter{chapter:02d}.txt"):
+        for f in chapter_files(chapter):
             if os.path.exists(os.path.join(out, f)): os.remove(os.path.join(out, f))
     punch_record = {"lines": punch_lines + [x for x in skipped if x.startswith("punch-in")],
                     "joins": [{"n": k, "t": round(tl.joins()[k].sound, 6)} for k in punched]}
@@ -739,10 +776,11 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
             print(res.chapters[-1])
     if chapter is not None:
         if done[""] == len(todo):
-            _, f0, f1 = parts[chapter - 1]
-            res.chapter = os.path.join(out, f"chapter{chapter:02d}.mov")
-            concat(out, [clip_key(hashes[""][n]) for n in todo], res.chapter, f"list-chapter{chapter:02d}",
-                   (round(f0 * AR / fps), round(f1 * AR / fps)))
+            mov, meta, _ = chapter_files(chapter)
+            res.chapter = os.path.join(out, mov)
+            concat(out, keys_of(chapter - 1), res.chapter, f"list-chapter{chapter:02d}", samples(chapter - 1))
+            with open(os.path.join(out, meta), "w", encoding="utf-8") as f:
+                json.dump({"key": chapter_key(out, keys_of(chapter - 1), samples(chapter - 1))}, f)
         return res
     if done[""] == len(pics):
         concat(out, [clip_key(h) for h in hashes[""]], os.path.join(out, "final.mov"), "list", "all")
