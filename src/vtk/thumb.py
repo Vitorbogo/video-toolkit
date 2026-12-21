@@ -74,7 +74,9 @@ Before writing, deletes from the output folder the cover_*.png this spec no long
   python3 src/vtk/thumb.py --name <name> --sheet 3,20,48,75  # candidate sheet
   --video and --spec override the files of --name (and work without it).
   The face strip comes from thumb.json's "face_region", else the video's layout (src/vtk/facestrip.py):
-  videos/<name>/preset.json, or --layout.
+  videos/<name>/preset.json, or --layout. A horizontal screen + camera video (render/views.json) takes the strip of
+  the view at each cover's time, as face.py read it: the pip's box, the whole canvas on "camera"; a time in a
+  "screen" stretch has no camera and is refused.
   --face <face.json> (default: the one next to the spec) for the "auto" values.
   With --name below the "cover" step's edit level (edit.json "level", src/vtk/levels.py) it draws nothing and says
   it skipped.
@@ -373,6 +375,18 @@ def frame(video, t, R):
     return Image.frombytes("RGB", (R["w"], R["h"]), px)
 
 
+def strip_at(views, t, region):
+    """The face strip at final time t: that of the stretch of views (facestrip.stretches) holding t, else region. A
+    "screen" stretch (no camera) is refused: its face positions would point at the screen."""
+    for k, (a, b, view, R) in enumerate(views or ()):
+        if a <= t < b or (t == b and k == len(views) - 1):
+            if R is None:
+                sys.exit("cover: %gs is in a \"%s\" stretch (%gs to %gs, render/views.json): no camera there. Pick a "
+                         "time_s on another view (face.py's candidates)" % (t, view, a, b))
+            return R
+    return region
+
+
 def tune(im, I):
     im = ImageEnhance.Contrast(im).enhance(I["contrast"]); im = ImageEnhance.Color(im).enhance(I["saturation"])
     return ImageEnhance.Brightness(im).enhance(I["brightness"])
@@ -660,12 +674,13 @@ def distinct(imgs):
 
 
 def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=None, layout=None, brand=None,
-        limits=None):
+        limits=None, views=None):
     """Generates the covers. Returns {file: path}. Validates everything and builds the images before writing/deleting.
     faces: {expression: dict from its face.json} (the ones auto_expressions names). region: the face strip
     (facestrip.strip(); default: the base layout's). layout: the video's preset, whose slide panel a screen layout
     shows (facestrip.slide; default: the base preset) and whose kind picks the formats (formats_of). brand:
-    brand.load()'s slots (Cover). limits: presets/publish.json (default: thumbnail_limits())."""
+    brand.load()'s slots (Cover). limits: presets/publish.json (default: thumbnail_limits()). views: the video's
+    facestrip.stretches() (None: region throughout): each cover's strip is its time's (strip_at)."""
     kind = preset.kind(layout) if layout else "short"
     validate(S, P, kind)
     made = formats_of(S, kind)
@@ -682,7 +697,7 @@ def run(video, S, P, out, only=None, time=None, face_x=None, faces=None, region=
             o = auto(resolve(S, v, fmt, time, face_x), (faces or {}).get(expression_of(S, v, P)), vi)
             t = float(o["time_s"])
             used.setdefault(v.get("name", ""), {})[fmt] = {"time_s": t, "face_x": o["face_x"], "file": FILES[fmt] % suf}
-            if t not in frames: frames[t] = tune(frame(video, t, region), P["image"])
+            if t not in frames: frames[t] = tune(frame(video, t, strip_at(views, t, region)), P["image"])
             screen = None
             if o["layout"] and "screen" in P["layouts"][o["layout"]][PRESET_FMT[fmt]]:
                 panel = panel or facestrip.slide(layout, captions=os.path.basename(video) != workspace.CLEAN) or {}
@@ -752,7 +767,8 @@ def main(argv=None):
     here = os.path.dirname(os.path.abspath(a.spec))
     faces = {e: read_face(a.face if a.face and e == "neutral" else os.path.join(here, face_files(e)[0]), a.video,
                           region, e) for e in sorted(need)}
-    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region, VP, cover_brand(v, a.author))
+    views = facestrip.stretches(region, a.layout, v, a.video)
+    return run(a.video, S, P, out, a.only, a.time, a.face_x, faces, region, VP, cover_brand(v, a.author), views=views)
 
 
 def cover_brand(v, author):

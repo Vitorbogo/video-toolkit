@@ -150,6 +150,30 @@ class PictureInPicture(unittest.TestCase):
         made = self.run_thumb({"time_s": 1, "title": "A long one", "layout": "screen_banner"})
         self.assertEqual(sorted(made), ["cover_16x9_1280x720.png"])
 
+    def views(self):
+        """render/views.json's stretches as facestrip.stretches gives them: pip, then camera, then screen."""
+        boxes = facestrip.by_view(self.region, PIP, captions=False)
+        return [(0.0, 0.8, "pip", boxes["pip"]), (0.8, 1.6, "camera", boxes["camera"]), (1.6, 2.0, "screen", None)]
+
+    def test_a_time_on_the_camera_view_reads_the_whole_canvas(self):
+        S = {"time_s": 1.2, "face_x": 0.5, "title": "A long one"}
+        with quiet(), mock.patch.object(thumb, "frame", wraps=thumb.frame) as spy:
+            made = thumb.run(self.video, S, P, os.path.join(self.d, "c"), region=self.region, layout=PIP,
+                             views=self.views())  # the pip's box would be refused (2.67x): the camera view is not
+        self.assertEqual(sorted(made), ["cover_16x9_1280x720.png"])
+        self.assertEqual([(c.args[1], c.args[2]["w"], c.args[2]["h"]) for c in spy.call_args_list], [(1.2, 1920, 1080)])
+        with self.assertRaises(SystemExit) as c, quiet():  # on the pip stretch: its box, refused as before
+            thumb.run(self.video, dict(S, time_s=0.4), P, os.path.join(self.d, "c2"), region=self.region, layout=PIP,
+                      views=self.views())
+        self.assertIn("would be enlarged 2.67x", str(c.exception.code))
+
+    def test_a_time_on_the_screen_view_is_refused(self):
+        with self.assertRaises(SystemExit) as c, quiet():
+            thumb.run(self.video, {"time_s": 1.8, "title": "A long one", "layout": "screen_banner"}, P,
+                      os.path.join(self.d, "c"), region=self.region, layout=PIP, views=self.views())
+        self.assertIn('1.8s is in a "screen" stretch', str(c.exception.code))
+        self.assertFalse(os.path.exists(os.path.join(self.d, "c")))
+
 
 class DefaultZoom(unittest.TestCase):
     def test_the_short_presets_default_16x9_stays_under_max_zoom(self):
