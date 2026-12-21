@@ -317,6 +317,32 @@ detector, `thumb.py` refuses a cover that needs `face_x` and has none ("set face
 a missing `face_y` alone is centred, with `WARNING: face detection unavailable` once. The flow runs `face.py` and sets
 `"face_x": "auto"`, which never needs the fallback.
 
+## Checks
+
+Before a push or a PR, `bin/ci`. It runs its stages in order, stops at the first that fails and prints one line per
+stage (`suite: N OK (skipped=K)`); for a failed stage, its failing tests and the path of its log.
+
+```bash
+bin/ci            # the suite (bin/test) in this checkout, uncommitted changes included
+bin/ci --merged   # then HEAD merged with origin/main (fetched first) in a temporary worktree, and the suite there
+bin/ci --e2e      # then the long flow end to end (VTK_E2E=1 tests.test_e2e_long, slow)
+```
+
+`--merged` catches a branch that is green on its own and red once merged with main. It leaves no worktree, branch
+or stash behind, even when interrupted. When HEAD already contains `origin/main` and nothing is uncommitted, the
+merge is HEAD itself and the suite runs once; otherwise twice (about 2.5 min each on an Apple M4).
+
+**Pre-push hook** (`.githooks/pre-push`): refuses a push to main, and runs `bin/ci --merged` before a push to any
+other branch, refusing the push when it fails. It also refuses to push a branch other than the checkout's HEAD (that
+is what `bin/ci` tests): push it from its own checkout. Enable it once per clone (its worktrees share the setting):
+`git config core.hooksPath .githooks`. In an emergency, `git push --no-verify` skips it.
+
+**GitHub Actions** (`.github/workflows/test.yml`, job `test`): on each PR into main, the suite on Ubuntu, run on
+GitHub's merge of the PR into main, so it also catches a push that skipped the hook. ffmpeg comes from apt; no models
+are downloaded and no media but the tests' own lavfi, so the tests that need a model or macOS `say` skip. To require
+it before a merge (a repo setting, changed by hand): Settings → Branches → the rule for `main` → "Require status
+checks to pass before merging" → `test`.
+
 ## Licenses
 
 See `THIRD_PARTY_LICENSES.md`.

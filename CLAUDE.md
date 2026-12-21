@@ -6,6 +6,7 @@ Local tools (ffmpeg + Python) for vertical shorts and horizontal (16:9) videos, 
 - **Publishing metadata** (title, description, hashtags, cover): skill `publish-video`.
 - **Sound effects** (whoosh, pops, click): skill `sound-effects`. **Animated illustrations** in place of the slide (HyperFrames): skill `illustrations`, when the video lacks visual content or when asked. **The author's brand** (colors, fonts, which illustration styles they like): skill `branding`.
 - **Reviewing a change** (a PR, a diff, a code review): judge it against `CODING_STANDARDS.md`.
+- **Before a push or a PR:** `bin/ci --merged` (the suite, then the suite on a trial merge with `origin/main`): README "Checks".
 - Commands and tool status: `README.md`. Python runs through `bin/py` (any checkout, a worktree included), the tests through `bin/test`, never the system `python3`. Terms (preference, craft rule, author profile): `GLOSSARY.md`.
 - **Author profile** (an author's preferences, setup and where their files live): `profile/<author>/`, outside git, one folder per author; a video names its author in `edit.json` `"author"`. Each skill names the file it reads; `src/vtk/authors.py which --name <name>` gives the folder. No profile for this author yet: create it with `profile.example/README.md` before their first video.
 
