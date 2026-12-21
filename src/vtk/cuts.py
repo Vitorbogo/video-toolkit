@@ -80,8 +80,9 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             L-cut is refused), the piece before keeps 1.5 s of its own picture, one transition per join
                             (a join asked for both a J-cut and an L-cut takes neither: keep one). Candidates in
                             edit-plan.md as for "jcut".
-  "max_duration": 45        the author's max length of a video, in seconds (a preference: the skill copies it from
-                            profile/<author>/brand.md, cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
+  "max_duration": 45        the author's max length of a video, in seconds (a preference: for a short the skill copies it
+                            from profile/<author>/brand.md, for a long video it is set only when the author asks;
+                            cuts.py never reads profile/). Left out: DEFAULT_MAX_DURATION (60 s,
                             a craft rule, below) for a short, no target for a long video. A final video longer than it
                             is a warning in edit-plan.md naming the target and its source; what to cut is the author's
                             call at review

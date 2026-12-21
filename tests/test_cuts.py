@@ -590,5 +590,35 @@ class Cli(unittest.TestCase):
                     cuts.main()  # audio with the picture: nothing to convert
             self.assertTrue(os.path.exists(os.path.join(v, "plan.json")))
 
+    def test_the_shorts_warnings_follow_the_video_preset_kind(self):
+        # end to end: the first word at 2 s and a ~65 s cut warn with no preset.json (a short), not with a
+        # youtube-horizontal base (kind long)
+        def run(d, preset_json):
+            v = os.path.join(d, "videos", "x"); os.makedirs(v)
+            ws = words(phrase(" ".join(f"p{i}" for i in range(160)), t0=3.0))
+            data = {"transcript.json": {"clock": "pts", "lang": "pt", "words": ws}, "edit.json": {"intro": 1.0}}
+            if preset_json: data["preset.json"] = preset_json
+            for f, x in data.items():
+                with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(x, fh)
+            stubs = dict(check_tools=lambda: None,
+                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
+            argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
+            with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
+                    mock.patch.multiple(cuts.ev, **stubs), \
+                    mock.patch.object(cuts.ff, "probe", lambda p: cuts.ff.Probe(100, 100, 70.0, 60.0)), \
+                    mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
+                cuts.main()
+            with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh: return fh.read()
+        with tempfile.TemporaryDirectory() as d:
+            short = run(d, None)
+        with tempfile.TemporaryDirectory() as d:
+            long = run(d, {"base": "presets/youtube-horizontal.json"})
+        self.assertIn("first word at 2.0 s: above 0.5 s", short)
+        self.assertIn("above the 60 s target", short)
+        self.assertIn("first word at 2.0 s", long)  # the Opening line stays
+        self.assertNotIn("above 0.5 s", long)
+        self.assertNotIn("above the 60 s target", long)
+
+
 if __name__ == "__main__":
     unittest.main()
