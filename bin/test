@@ -1,0 +1,10 @@
+#!/bin/sh
+# The test suite with the project's Python (bin/py), from any checkout and any folder.
+#   bin/test                          the whole suite
+#   bin/test -v -k caption            the whole suite, with unittest's own options
+#   bin/test tests.test_render -v     one or more modules (tests.<module>, or tests/<file>.py)
+cd "$(dirname "$0")/.." || exit 1
+for arg in "$@"; do
+  case $arg in tests.*|tests/*) exec bin/py -m unittest "$@" ;; esac
+done
+exec bin/py -m unittest discover tests "$@"
