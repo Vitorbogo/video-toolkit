@@ -13,7 +13,7 @@ marked "(a short)" don't apply.
 - **4K:** a horizontal video renders 1920x1080, a 4K recording too. Only when the author asks for a 4K upload (for
   this video, or as a standing choice in `profile/<author>/recording.md` "Setup", such as "always 4K when I record in
   4K"), write `"resolution": "4k"` in `edit.json`: the final render comes out 3840x2160, every size in the preset
-  doubled, several times slower; the preview stays light and the covers 1280x720. A `"camera"` shot upscales the
+  doubled, several times slower; the preview stays light and the covers at YouTube's thumbnail size. A `"camera"` shot upscales the
   camera window twice as much as at 1080p, a softness the 540p preview can't show: judge it on a frame of the 4K
   render. `cuts.py` and `render.py` refuse it for a recording under 3840x2160 (the message gives its size), and
   `render.py` refuses an illustration (`--panel`, drawn at 1920x1080) at 4K: tell the author (4K without the
@@ -25,12 +25,12 @@ marked "(a short)" don't apply.
   each with a short title in the spoken language, the first at 0. Once the author confirms them, write
   `"chapters": [{"at": <recording s>, "title": "..."}]` in `edit.json`. `edit-plan.md` then groups the removals by
   chapter, each with its length before and after the cuts.
-- **YouTube's chapter rules** (craft rule, `src/vtk/chapters.py`): the first chapter starts at 0:00, there are at
-  least 3, and each lasts 10 s or more of final video; with one broken YouTube shows no chapters at all. `cuts.py`
-  checks them on the plan and refuses the whole list (a warning in `edit-plan.md`, the review falls back to one
-  group): merge a short chapter into a neighbour, or move the first `"at"` to before the first word. `publish.py`
-  checks them again on the final video and writes no timestamps for a refused list (a warning in `publish.md`). The
-  numbers live in `presets/publish.json` (`limits.youtube.chapters`).
+- **YouTube's chapter rules** (craft rule, `src/vtk/chapters.py`): the first chapter starts at 0:00, with a minimum
+  count and a minimum length of final video each (`presets/publish.json` `limits.youtube.chapters`); with one broken
+  YouTube shows no chapters at all. Propose chapters that clear those numbers. `cuts.py` checks them on the plan and
+  refuses the whole list (a warning in `edit-plan.md` naming the rule, the review falls back to one group): merge a
+  short chapter into a neighbour, or move the first `"at"` to before the first word. `publish.py` checks them again
+  on the final video and writes no timestamps for a refused list (a warning in `publish.md`).
 - 👀 **Review 1, one chapter at a time,** in order, after the `Opening:` line and the warnings. Per chapter: its line
   in the `## Chapters` table, the count of obvious cuts (silence, filler, stutter, a retake a cue confirmed: accepted,
   don't list them unless asked) and every doubtful cut and possible retake in full, with the caption text of that
@@ -57,10 +57,11 @@ marked "(a short)" don't apply.
   `profile/<author>/brand.md` ("Look") gives the author's frame, write it into `views` of the video's `preset.json`.
   A radius is refused while the recording's camera window sits under the pip box's corners (they would uncover its
   square corners): there, a border only.
-- **Captions are an `.srt`** (`src/vtk/srt.py`, craft rules): at most 2 lines of 42 characters, each cue 1-7 s on
-  screen, none across a join unless a piece is too short to hold 1 s of its words. A cue that breaks one is listed
-  under "Subtitles refused" in `edit-plan.md` (from level 2): fix it at Review 1 in `edit.json` (a `keep` that
-  lengthens a tiny piece, a `replace` for a word over 42 characters), never the `.srt` by hand. Left unfixed, the
+- **Captions are an `.srt`** (craft rules: the line length and count and a cue's time on screen are in the
+  `src/vtk/srt.py` docstring): no cue across a join unless a piece is too short to hold its words long enough. A cue
+  that breaks one is listed under "Subtitles refused" in `edit-plan.md` (from level 2) with the limit it breaks: fix
+  it at Review 1 in `edit.json` (a `keep` that lengthens a tiny piece, a `replace` for a word longer than a line),
+  never the `.srt` by hand. Left unfixed, the
   final render writes no `.srt` (it says why) and `publish.py` refuses the video.
 - **Burned-in captions** (`"burn_captions": true` in `edit.json`), only if `profile/<author>/brand.md` ("Look") wants
   them or the author asks. The horizontal presets then draw one discreet line (`"style": "line"`) left of the camera

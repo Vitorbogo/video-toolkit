@@ -8,12 +8,12 @@ description: Creates animated illustrations (HTML + GSAP, rendered with HyperFra
 The illustration is a video the size of the slide panel (the preset's `layout.slide`) that `render.py --panel`
 puts in place of the cropped slide. It follows the speech: each thing appears on the word that names it.
 
-Two sizes, both from the video's preset (`init` reads it):
-- **Vertical** (`tiktok-vertical`): 882×850, the panel between the camera and the captions.
-- **16:9** (`youtube-horizontal`): 1920×1080, the whole canvas, in the screen's place. The camera picture-in-picture
+Two shapes, both sized from the video's preset (`init` reads it and writes the sizes into `assets/brand.css`):
+- **Vertical** (`tiktok-vertical`): the panel between the camera and the captions.
+- **16:9** (`youtube-horizontal`): the whole canvas, in the screen's place. The camera picture-in-picture
   covers its corner: that is the **reserved area**, and no content goes there. Each style lays its content out in the
-  **content box**, the largest strip of the panel clear of it (1392×1080 on the left, for the bottom-right camera);
-  its `style.md` says how. On the vertical panel the content box is the whole panel.
+  **content box**, the largest strip of the panel clear of it (on the left, for the bottom-right camera); its
+  `style.md` says how. On the vertical panel the content box is the whole panel.
 
 ## When to use
 
@@ -101,7 +101,7 @@ animation over.
 - **Appearing too early.** The element comes in on the word that names it, not at the start of the sentence. In
   the test, the spreadsheet came in on "work" and the review caught it: it should have been on "spreadsheet".
 - **Sound effect with it.** If the illustration has a strong moment (something appears, someone shouts), pair it
-  with the `sound-effects` skill at the same time. Minimum 3.5 s between effects.
+  with the `sound-effects` skill at the same time, keeping the gap between effects `sfx.py check` asks for.
 - **The illustration follows the final video.** If the cuts change later (`cuts.py --force`), the times change: run
   `marks` again and adjust the timeline before rendering.
 - **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
