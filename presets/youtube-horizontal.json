@@ -40,6 +40,13 @@
       "h": 1080
     }
   },
+  "views": {
+    "_note": "src/vtk/shots.py: edit.json \"shots\" picks a view per stretch of the recording (pip: the screen with the camera in layout.camera; camera: the camera fills the canvas; screen: the screen alone), the rest takes default. The pip's frame: border and radius in canvas px, color = a brand color slot (src/vtk/brand.py).",
+    "default": "pip",
+    "border": 4,
+    "radius": 16,
+    "color": "line"
+  },
   "subtitles": {
     "_note": "placeholder sized for a 1080 px tall canvas (the captions of long videos are tuned in their own ticket): one short line at the bottom, left of the camera box.",
     "size": 44,
