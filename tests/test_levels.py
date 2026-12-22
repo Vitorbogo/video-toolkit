@@ -11,8 +11,8 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from test_cuts import PROBE, phrase, words
-from vtk import cuts, face, ff, illustration, levels, postaudio, render, sfx, thumb, video, voice
+from test_cuts import phrase, run_main, words
+from vtk import face, ff, illustration, levels, postaudio, render, sfx, thumb, video, voice
 
 SKILL = os.path.join(ROOT, ".claude", "skills", "edit-video", "SKILL.md")
 
@@ -173,16 +173,10 @@ class Scripts(Folder):
 
 class Cuts(unittest.TestCase):
     """cuts.py refuses an invalid level before the slow part, and writes the same plan.json at every level."""
-    STUBS = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-
     def run_cuts(self, d, level):
         v = os.path.join(d, "videos", "x")
         dump({"level": level}, os.path.join(v, "edit.json"))
-        argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes", "--force"]
-        with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                mock.patch.multiple(cuts.ev, **self.STUBS), mock.patch.object(cuts.ff, "probe", PROBE), \
-                mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
-            cuts.main()
+        run_main(os.path.join(d, "videos"), "--video", "v.mov", "--name", "x", "--no-scenes", "--force")
         with open(os.path.join(v, "plan.json"), encoding="utf-8") as f: return f.read()
 
     def test_the_plan_is_the_same_at_every_level_and_an_invalid_one_is_refused(self):
