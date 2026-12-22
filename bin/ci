@@ -62,7 +62,8 @@ stage() {
   status=$?
   ran=$(sed -n 's/^Ran \([0-9]*\) tests* in .*/\1/p' "$log" | tail -n 1)
   result=$(grep -E '^(OK|FAILED)( \(.*\))?$' "$log" | tail -n 1)
-  if [ "$status" -eq 0 ]; then echo "$name: ${ran:+$ran }${result:-OK}"; return 0; fi
+  slowest=$(sed -n 's/^Slowest modules: //p' "$log" | tail -n 1)
+  if [ "$status" -eq 0 ]; then echo "$name: ${ran:+$ran }${result:-OK}${slowest:+ (slowest: $slowest)}"; return 0; fi
   if [ -n "$result" ]; then
     echo "$name: ${ran:+$ran }$result"
     grep -E '^(FAIL|ERROR): ' "$log" | sed 's/^/  /'

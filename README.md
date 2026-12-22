@@ -31,7 +31,8 @@ which finds that environment from any checkout (the checkout's own `.venv/` firs
 worktree without one uses the main's) and never falls back to the system `python3`; `bin/test` runs the tests with it,
 their modules in parallel on half the cores (`-j N` sets how many at once, `-j 1` runs one process; `-k`, `-v` and
 the other `unittest` options go to every module, `tests.<module>` runs just those: `tests/runner.py`'s docstring
-says which combine).
+says which combine). A module still running after 3 min (`bin/test --timeout S`) is killed and fails the run, so a hung test
+never holds it; the run ends naming its three slowest modules.
 Optional: run the `branding` skill to set your colors, fonts and illustration styles (without it, the default
 brand in `presets/illustration/brand.json` applies).
 
@@ -327,7 +328,8 @@ a missing `face_y` alone is centred, with `WARNING: face detection unavailable` 
 `bin/ci --merged` itself: don't run it again by hand before pushing, and give the push time (an agent's command
 timeout of at least 5 min: its time grows with the machine's load). By hand, run it when not pushing, or with the
 hook off. It runs its stages in order, stops at the first that fails and prints one line per stage
-(`suite: N OK (skipped=K)`); for a failed stage, its failing tests and the path of its log. The suites run under
+(`suite: N OK (skipped=K) (slowest: ...)`, the three slowest test modules); for a failed stage, its failing tests and
+the path of its log. The suites run under
 `nice`, so the machine stays usable meanwhile.
 
 ```bash
@@ -350,7 +352,9 @@ the `.githooks/pre-push` it has checked out, so one on a commit from before the 
 emergency, `git push --no-verify` skips it.
 
 **GitHub Actions** (`.github/workflows/test.yml`, job `test`): on each PR into main, the suite on Ubuntu, run on
-GitHub's merge of the PR into main, so it also catches a push that skipped the hook. ffmpeg is a pinned 9.1 static
+GitHub's merge of the PR into main, so it also catches a push that skipped the hook. It runs on every core, and again
+on main after each merge, which keeps the `.venv` and the runner's timings in the cache the PRs restore; the job is
+killed after 5 min (a run takes about 1.5). ffmpeg is a pinned 9.1 static
 build, checked against its sha256 (Ubuntu's apt 6.1 pads AAC audio, and `tests/test_ff.py` counts samples). No models
 are downloaded and no media but the tests' own lavfi, so the tests that need a model or macOS `say` skip. To require it
 before a merge (a repo setting, changed by hand): Settings → Branches → the rule for `main` → "Require status checks

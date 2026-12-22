@@ -4,7 +4,9 @@ its own, at most -j at a time (default half the cores, at least 1), the slowest 
 The output is unittest's: each module's progress (dots, or -v lines) as it ends, then every failing test's traceback,
 one `Ran N tests in Xs` and one `OK (...)` / `FAILED (...)` line for the whole run, which bin/ci reads. A worker that
 dies (os._exit, a signal) or exits without its result (sys.exit(0) at import) fails the run as one more erroring
-test, named `<module> (its worker exited with N)`.
+test, named `<module> (its worker exited with N)`; so does one still running after --timeout seconds, killed with its
+process group: a hung test (an ffmpeg waiting on input) fails the run instead of holding it, and `git push`, forever.
+Before the summary, the three slowest modules of the run, `Slowest modules: test_x 9.1s, ...`, which bin/ci shows.
 
 Options:
   -j N              N workers. -j 1 runs `unittest discover` in one process, as before this runner.
@@ -12,6 +14,8 @@ Options:
   -v -q -k -b --locals -c   unittest's own, given to every worker: their output combines.
   --durations N     combines too: one list of the N slowest tests across modules.
   -f                each worker stops at its first failure, and no new module starts after one.
+  --timeout S       a module's limit in seconds (default 180; 0: none). The serial runs below (-j 1, modules)
+                    have none.
   modules           (tests.test_render, tests/test_render.py) skip all of this: unittest itself, serially.
 
 Each module's time goes to vtk-test-times.json in the git dir (a run with -k or -f keeps none); with no time for a
@@ -38,9 +42,12 @@ def parse(argv):
     p.add_argument("-c", action="store_true")
     p.add_argument("--locals", action="store_true")
     p.add_argument("--durations", type=int, metavar="N")
+    p.add_argument("--timeout", type=float, metavar="S", default=180,
+                   help="a module's limit in seconds, killed past it (default 180; 0: none)")
     p.add_argument("modules", nargs="*", help="tests.<module> or tests/<file>.py: unittest itself, serially")
     a = p.parse_args(argv)
     if a.j < 1: p.error("-j must be at least 1")
+    if a.timeout < 0: p.error("--timeout must be 0 or more")
     return a
 
 
@@ -88,6 +95,21 @@ class Interrupted(Exception):
     pass
 
 
+def kill(procs):
+    """Each worker's process group, the ffmpeg and git it started included: SIGTERM, then SIGKILL 3 s later."""
+    # macOS refuses killpg (EPERM) to a group left with only its dead, unreaped leader
+    for p in procs:
+        try: os.killpg(p.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError): pass
+    deadline = time.time() + 3
+    for p in procs:
+        try: p.wait(max(0.0, deadline - time.time()))
+        except subprocess.TimeoutExpired: pass
+        try: os.killpg(p.pid, signal.SIGKILL)   # the group's stragglers too, its leader dead or not
+        except (ProcessLookupError, PermissionError): pass
+        p.wait()
+
+
 def parallel(a, folder):
     path = times_file(folder)
     times = load_times(path) if path else {}
@@ -118,7 +140,9 @@ def parallel(a, folder):
                 running[name] = (p, out, res, time.perf_counter())
             if a.f and blocks and not running: break
             for name, (p, out, res, t0) in list(running.items()):
-                if p.poll() is None: continue
+                late = p.poll() is None and a.timeout and time.perf_counter() - t0 > a.timeout
+                if late: kill([p])
+                elif p.poll() is None: continue
                 del running[name]
                 took[name] = time.perf_counter() - t0
                 with open(out, errors="replace") as f: text = f.read()
@@ -131,8 +155,9 @@ def parallel(a, folder):
                     blocks += r["blocks"]
                     durations += r["durations"]
                 # no result is a crash too, exit 0 or not: os._exit(0) in a test, sys.exit(0) at import
-                if p.returncode != 0 or not reported:
-                    how = ("was killed by %s" % signal.Signals(-p.returncode).name if p.returncode < 0
+                if late or p.returncode != 0 or not reported:
+                    how = ("passed the %g s limit (--timeout)" % a.timeout if late
+                           else "was killed by %s" % signal.Signals(-p.returncode).name if p.returncode < 0
                            else "exited with %d" % p.returncode + ("" if p.returncode else " before its result"))
                     tail = "".join(text.splitlines(keepends=True)[-30:])
                     blocks.append("%s\nERROR: %s (its worker %s)\n%s\n%s" % (SEP1, name, how, SEP2, tail))
@@ -140,17 +165,7 @@ def parallel(a, folder):
             time.sleep(0.02)
     except Interrupted:
         signum = stop[0]
-        # macOS refuses killpg (EPERM) to a group left with only its dead, unreaped leader
-        for p, *_ in running.values():
-            try: os.killpg(p.pid, signal.SIGTERM)
-            except (ProcessLookupError, PermissionError): pass
-        deadline = time.time() + 3
-        for p, *_ in running.values():
-            try: p.wait(max(0.0, deadline - time.time()))
-            except subprocess.TimeoutExpired: pass
-            try: os.killpg(p.pid, signal.SIGKILL)   # the group's stragglers too, its leader dead or not
-            except (ProcessLookupError, PermissionError): pass
-            p.wait()
+        kill([p for p, *_ in running.values()])
         print("\nbin/test: interrupted", file=sys.stderr)
         return 128 + signum
     finally:
@@ -159,10 +174,10 @@ def parallel(a, folder):
     if path and not (a.k or a.f) and took:
         try: save_times(path, took)
         except OSError: pass
-    return summary(counts, blocks, durations, elapsed, a)
+    return summary(counts, blocks, durations, took, elapsed, a)
 
 
-def summary(c, blocks, durations, elapsed, a):
+def summary(c, blocks, durations, took, elapsed, a):
     """unittest's end of run, for the whole suite."""
     err = sys.stderr
     if a.verbosity: err.write("\n")
@@ -174,6 +189,9 @@ def summary(c, blocks, durations, elapsed, a):
         shown = [(t, s) for t, s in ls if a.verbosity >= 2 or s >= 0.001]
         for t, s in shown: err.write("%-10s %s\n" % ("%.3fs" % s, t))
         err.write("\nSome durations are hidden.  Use -v to show them.\n" if len(shown) < len(ls) else "\n")
+    if took:
+        slowest = sorted(took.items(), key=lambda kv: -kv[1])[:3]
+        err.write("Slowest modules: %s\n" % ", ".join("%s %.1fs" % kv for kv in slowest))
     err.write("%s\nRan %d test%s in %.3fs\n\n" % (SEP2, c["run"], "" if c["run"] == 1 else "s", elapsed))
     infos = [("failures", c["failures"]), ("errors", c["errors"]), ("skipped", c["skipped"]),
              ("expected failures", c["expected"]), ("unexpected successes", c["unexpected"])]
