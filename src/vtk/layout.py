@@ -26,15 +26,30 @@ it (render.py refuses another). The vertical presets keep their own rate (30). T
 not on the face: the agent still looks at frames from the whole video and moves camera_crop where the face is (the
 face moves as the author leans in and back). An existing preset.json is never overwritten without --force.
 
+Reframing (reframe(), used by src/vtk/derive.py): the vertical preset of a derived Short, from the preset of the
+16:9 video it comes from. Same recording, so every crop lies inside the parent's own:
+  - a camera-only parent: camera only, the largest 9:16 crop of its camera_crop;
+  - a screen + camera parent: the stack (camera on top, screen under). The camera keeps the parent's crop. The screen
+    is the largest crop of the panel's shape in the parent's slide_crop that leaves the recording's camera window
+    out: the stack already shows the camera, and a second one under it reads as a mistake. With camera_only=True:
+    camera only, from the camera window.
+  - MIN_CLEAR: a clear crop with less than half the side of the largest crop of that shape is not used. It holds under
+    a quarter of its area, so lines of text and code are cut mid-word, and on a 1080p recording it is upscaled past
+    ~1.6x, where strokes one or two pixels wide blur: not readable. The largest crop is then taken where it shows the
+    least of the camera window, and the notes say that the window shows (a big window in the middle of the screen
+    leaves no clear crop: camera only usually suits it better).
+Each crop is centered in the room it has, the neutral place: only frames tell where the face or the content is.
+
 In code: center_crop(w, h, box) -> [w, h, x, y]; propose(w, h, duration) -> (format or None, reason);
-start(w, h, fmt, camera_only=False, fps=None) -> the preset dict, or NeedsChoice.
+start(w, h, fmt, camera_only=False, fps=None) -> the preset dict, or NeedsChoice; reframe(parent, camera_only=False) ->
+(the preset dict, notes).
 """
-import argparse, json, os, sys
+import argparse, json, math, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset, video as workspace
+from vtk import ff, preset, shots, video as workspace
 
 FORMATS = ("vertical", "horizontal")
 BASES = {  # (format, layout) -> base preset
@@ -45,6 +60,7 @@ BASES = {  # (format, layout) -> base preset
 }
 PUBLISH = "presets/publish.json"  # limits.youtube.short_max_duration_s: the longest a Short can be
 PRESET = "preset.json"
+MIN_CLEAR = 0.5  # reframe(): the least side of a readable clear crop, over the largest crop's (reason: docstring)
 
 
 class NeedsChoice(Exception):
@@ -113,6 +129,64 @@ def start(w, h, fmt, camera_only=False, fps=None):
     base = BASES[fmt, "camera"]
     box = preset.camera_box(preset.load(base))[2:]
     return {"base": base, **rate, "source": {"w": w, "h": h, "camera_crop": center_crop(w, h, box)}}
+
+
+def _crop_in(x0, y0, x1, y1, box):
+    """The largest crop of box's shape in the recording's x0-x1 by y0-y1, centered, all of it on even pixels; None
+    when nothing fits."""
+    x0, y0, x1, y1 = math.ceil(x0 / 2) * 2, math.ceil(y0 / 2) * 2, even(x1), even(y1)
+    if x1 - x0 < 2 or y1 - y0 < 2: return None
+    w, h, x, y = center_crop(x1 - x0, y1 - y0, box)
+    return [w, h, x0 + x, y0 + y] if w and h else None
+
+
+def _screen_crop(S, box):
+    """The parent's source block -> (slide_crop of box's shape, does it show the camera window?). See MIN_CLEAR."""
+    (sw, sh, x0, y0), (cw, ch, cx, cy) = S["slide_crop"], S["camera_crop"]
+    x1, y1 = x0 + sw, y0 + sh
+    full = _crop_in(x0, y0, x1, y1, box)
+    if not shots.camera_in_screen({"source": S}): return full, False
+    # the largest rectangle that avoids one window lies wholly beside, above or below it
+    sides = [(x0, y0, cx, y1), (cx + cw, y0, x1, y1), (x0, y0, x1, cy), (x0, cy + ch, x1, y1)]
+    clear = max(filter(None, (_crop_in(*r, box) for r in sides)), key=lambda c: c[0], default=None)
+    if clear and clear[0] >= MIN_CLEAR * full[0]: return clear, False
+    w, h, x, y = full
+    shown = lambda c: (max(0, min(c[0] + w, cx + cw) - max(c[0], cx)) * max(0, min(c[1] + h, cy + ch) - max(c[1], cy)))
+    lo = lambda t: math.ceil(t / 2) * 2
+    x, y = min([(x, y), (lo(x0), y), (even(x1 - w), y), (x, lo(y0)), (x, even(y1 - h))], key=shown)
+    return [w, h, x, y], True
+
+
+def reframe(parent, camera_only=False):
+    """The merged preset of a 16:9 video -> (the starting preset.json of a Short derived from it, notes for the author:
+    each crop and its scale, canvas px per recording px). Rules: module docstring. Pure."""
+    S = parent["source"]
+    layout = "screen" if preset.has_slide(parent) and not camera_only else "camera"
+    base = BASES["vertical", layout]
+    child = preset.load(os.path.join(ROOT, base))
+    box = preset.camera_box(child)[2:]
+    source, notes = {k: S[k] for k in ("w", "h") if k in S}, []
+
+    def note(what, crop, width):
+        k = width / crop[0]
+        notes.append(f"{what}: {crop[0]}x{crop[1]} at {crop[2]},{crop[3]} of the recording, {k:.2f}x on the canvas"
+                     + (" (upscaled: check its sharpness on a full-size frame)" if k > 1 else ""))
+
+    if layout == "camera":
+        cw, ch, x, y = S["camera_crop"]
+        source["camera_crop"] = _crop_in(x, y, x + cw, y + ch, box)
+        note("camera only", source["camera_crop"], box[0])
+        notes[-1] += "; centered: look at frames and move its x where the face is"
+        return {"base": base, "source": source}, notes
+    source["camera_crop"] = list(S["camera_crop"])
+    note("camera (top)", source["camera_crop"], box[0])
+    panel = child["layout"]["slide"]
+    source["slide_crop"], window = _screen_crop(S, (panel["w"], panel["h"]))
+    note("screen (under it)", source["slide_crop"], panel["w"])
+    notes[-1] += ("; WARNING: the recording's camera window shows in it (no clear crop of the screen is big enough to "
+                  "read): consider camera only" if window else
+                  "; the camera window is out of it: look at frames and move it where the content is")
+    return {"base": base, "source": source}, notes
 
 
 def main(argv=None):

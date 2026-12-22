@@ -1,0 +1,382 @@
+"""derive.py: a Short's folder from one stretch of an edited long video: the sentences listed, what a range must keep to,
+the four files written, what is carried, --force, and the parent's folder left as it was.
+
+    bin/test tests.test_derive
+"""
+import contextlib, hashlib, io, json, os, re, sys, tempfile, unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import chapters_fixture, media
+from chapters_fixture import say
+from vtk import cuts, derive, derived, preset, render, timeline, video
+
+# A long video at 60 fps, the shape cuts.py gives: words of 0.3 s, 0.1 s apart. Every bound below is worked out by hand
+# on these times.
+WORDS = say(
+    ("Hello and welcome back to the channel.", 6.0),     # ends 8.7
+    ("um", 9.65),                                         # removed: 0.05 of its 0.3 s is left in the next piece
+    ("Today we record the whole screen.", 10.0),          # ends 12.3
+    ("The camera sits in a corner.", 13.2),               # ends 15.5, in the same piece
+    ("The export takes", 16.5),                           # a removed retake
+    ("the export chat GPT wrote", 20.0),                  # ends 21.9, then a pause cut inside the sentence
+    ("takes two minutes.", 24.0),                         # ends 25.1
+    ("Nobody tells you this part.", 30.0),                # ends 31.9
+    ("So try it.", 32.2),                                 # ends 33.3
+)
+PLAN = [{"s": 2.0, "e": 9.0}, {"s": 9.9, "e": 15.8}, {"s": 19.9, "e": 22.1, "j": [0.3, "both"]},
+        {"s": 23.9, "e": 25.4}, {"s": 29.9, "e": 33.8}]  # the first from the author's "intro"
+CHAPTERS = [{"at": 0, "title": "Start", "approved": "aaaaaaaa"}, {"at": 19.0, "title": "Export", "approved": "bbbbbbbb"},
+            {"at": 28.0, "title": "Close"}]
+JOIN = [17.0, 0.3, "both", "topic"]     # the join 15.8 | 19.9
+EDGE = [9.95, 0.25]                     # inside the range below by its time, but at the join before it, 9.0 | 9.9
+MAIL = [14.0, 16.5, 100, 100, 300, 40, "e-mail"]
+EDIT = {"author": "ana", "lang": "en", "level": 2, "replace": {"chat GPT": "ChatGPT"}, "intro": 2.0,
+        "cut": [[16.4, 17.8, "retake"]], "style": "tight", "shots": [{"from": 6, "to": 9, "view": "camera"}],
+        "chapters": CHAPTERS, "jcut": [EDGE, JOIN], "max_duration": 600, "punch": False, "blur": [MAIL]}
+AUDIO = {"highpass_hz": 20, "compressor": {"ratio": 1}, "loudnorm": {"I": -16.2},
+         "_voice": {"wrote": {"highpass_hz": 20}, "why": "noise"}}
+PRESET = {"base": "presets/youtube-horizontal.json", "canvas": {"fps": 60}, "audio": AUDIO,
+          "camera_filter": {"mode": "warm"}, "views": {"border": 4}}
+RANGE = ("--from", "9.9", "--to", "25.4")  # sentences 2 to 4: 5.9 + 2.2 + 1.5 = 9.6 s in three pieces
+
+
+def files(d):
+    """{path: (hash, mtime)} of everything under d, the folders' mtimes too."""
+    out = {}
+    for base, _, names in os.walk(d):
+        out[base] = os.stat(base).st_mtime_ns
+        for n in names:
+            p = os.path.join(base, n)
+            with open(p, "rb") as f: out[p] = (hashlib.sha256(f.read()).hexdigest(), os.stat(p).st_mtime_ns)
+    return out
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.parent = os.path.join(self.tmp, "long-talk")
+        self.write(self.parent)
+
+    def write(self, d, words=WORDS, plan=PLAN, edit=EDIT, own=PRESET):
+        os.makedirs(d, exist_ok=True)
+        media.dump({"source": "x", "audio": "/recordings/my talk.mov", "duration": 40.0, "clock": "pts", "lang": "en",
+                    "words": words, "sentences": []}, os.path.join(d, "transcript.json"))
+        for name, obj in (("plan.json", plan), ("edit.json", edit), ("preset.json", own)):
+            if obj is not None: media.dump(obj, os.path.join(d, name))
+            elif os.path.exists(os.path.join(d, name)): os.remove(os.path.join(d, name))
+
+    def run_main(self, *argv, name=None):
+        """(stdout, the exit message or None). Whatever the command, the parent's folder stays as it was."""
+        out, code, before = io.StringIO(), None, files(self.parent)
+        with contextlib.redirect_stdout(out):
+            try: derive.main(["--name", name or self.parent, *argv])
+            except SystemExit as e: code = e.code
+        self.assertEqual(files(self.parent), before, argv)
+        return out.getvalue(), code
+
+    def refused(self, *argv):
+        """The refusals of a run that must write nothing: the exit message."""
+        before = sorted(os.listdir(self.tmp))
+        _, code = self.run_main(*argv)
+        self.assertIsInstance(code, str, argv)  # a message: exit code 1
+        self.assertEqual(sorted(os.listdir(self.tmp)), before)
+        return code
+
+    def read(self, n, name):
+        with open(os.path.join(f"{self.parent}-short-{n}", name), encoding="utf-8") as f:
+            return json.load(f) if name.endswith(".json") else f.read()
+
+    def create(self, *argv):
+        log, code = self.run_main(*(argv or RANGE), "--create")
+        self.assertIsNone(code)
+        return log
+
+
+class List(Case):
+    def test_each_kept_sentence_by_chapter_with_its_bounds_length_and_captions(self):
+        log, code = self.run_main()
+        self.assertIsNone(code)
+        rows = re.findall(r"^ +([\d.]+) - +([\d.]+) +([\d.]+) s  (.*)$", log, re.M)
+        self.assertEqual(rows, [
+            ("5.60", "9.00", "3.4", "Hello and welcome back to the channel."),    # 0.4 s of the 4 s intro
+            ("9.90", "12.90", "3.0", "Today we record the whole screen."),        # inside a piece: word end + 0.6
+            ("13.10", "15.80", "2.7", "The camera sits in a corner."),            # inside a piece: first word - 0.1
+            ("19.90", "25.40", "3.7", "The export ChatGPT wrote takes two minutes."),  # 2.2 + 1.5, without the pause
+            ("29.90", "32.10", "2.2", "Nobody tells you this part."),             # up to the next word's pre-roll
+            ("32.10", "33.80", "1.7", "So try it.")])
+        heads = re.findall(r"^Chapter .*$", log, re.M)
+        self.assertEqual([h.split(" (")[0] for h in heads], ["Chapter 1: Start", "Chapter 2: Export", "Chapter 3: Close"])
+        self.assertEqual(["not approved" in h for h in heads], [False, False, True])
+        self.assertLess(log.index("The camera sits"), log.index("Chapter 2"))
+        self.assertLess(log.index("Chapter 2"), log.index("The export"))
+        self.assertEqual(os.listdir(self.tmp), ["long-talk"])
+
+    def test_the_words_listed_are_the_ones_cuts_py_captioned(self):
+        """On the plan the real cuts.decide makes, removals of every kind in it: the same words, in the same order, and
+        every sentence listed is accepted as a range when typed as printed."""
+        F = chapters_fixture
+        edit = dict(F.EDIT, lang="pt", chapters=[dict(c, approved="x") for c in F.CHAPTERS])
+        plan, _, _ = cuts.decide(F.WORDS, F.EDIT, F.TOTAL, fps=60, lang="pt")
+        self.write(self.parent, F.WORDS, plan, edit)
+        log, _ = self.run_main()
+        rows = re.findall(r"^ +([\d.]+) - +([\d.]+) +([\d.]+) s  (.*)$", log, re.M)
+        self.assertGreater(len(rows), 8)
+        self.assertEqual(" ".join(r[3] for r in rows).lower(), " ".join(cuts.caption_texts(plan)).lower())
+        for a, b, d, text in rows:
+            with self.subTest(text):
+                out, code = self.run_main("--from", a, "--to", b)
+                self.assertIsNone(code)
+                for x in (f"range {a}-{b} s", f"first: {text}", f"last:  {text}"): self.assertIn(x, out)
+
+    def test_a_transcript_without_punctuation_says_where_to_add_it(self):
+        words = say((" ".join(["word"] * 200), 1.0))  # 80 s without a stop
+        self.write(self.parent, words, [{"s": 0.9, "e": 81.0}], {"lang": "en"})
+        log, _ = self.run_main()
+        self.assertIn("no . ? or ! from 0.90 to 81.00", log)
+        code = self.refused("--from", "20", "--to", "50")
+        self.assertEqual(code.count("no . ? or !"), 1)
+        self.assertIn(os.path.join(self.parent, "transcript.json"), code)
+        words[60]["w"] = words[100]["w"] = "word."  # what the message asks for: 25.0-25.3 and 41.0-41.3
+        self.write(self.parent, words, [{"s": 0.9, "e": 81.0}], {"lang": "en"})
+        out, code = self.run_main("--from", "25.35", "--to", "41.35")
+        self.assertIsNone(code)
+        self.assertIn("range 25.30-41.30 s", out)
+
+
+class Check(Case):
+    def test_a_good_candidate_shows_its_length_sentences_pieces_and_framing(self):
+        out, code = self.run_main(*RANGE)
+        self.assertIsNone(code)
+        self.assertIn("range 9.90-25.40 s", out)
+        self.assertIn("9.6 s final, 3 piece(s), 3 sentence(s)", out)
+        self.assertIn("first: Today we record the whole screen.", out)
+        self.assertIn("last:  The export ChatGPT wrote takes two minutes.", out)
+        self.assertIn("1120x1080 at 136,0", out)  # youtube-horizontal's screen, left of its window (test_layout)
+        self.assertNotIn("warning", out)
+        self.assertEqual(os.listdir(self.tmp), ["long-talk"])
+        self.assertIn("152x270", self.run_main(*RANGE, "--camera-only")[0])
+
+    def test_a_bound_typed_anywhere_in_the_pause_gives_the_same_range(self):
+        # 9.2: in the cut before the first word. 10.1: a third into it. 12.6 and 28: in the pauses after the last ones
+        for a, b, got in (("9.2", "28", "9.90-25.40"), ("10.1", "25.0", "9.90-25.40"), ("13", "15.51", "13.10-15.80"),
+                          ("3", "12.6", "5.60-12.90")):
+            with self.subTest(a=a, b=b):
+                out, code = self.run_main("--from", a, "--to", b)
+                self.assertIsNone(code)
+                self.assertIn(f"range {got} s", out)
+
+    def test_a_range_inside_a_sentence_is_refused_with_the_nearest_bounds(self):
+        code = self.refused("--from", "10.9", "--to", "20.9")  # from "record" to "chat"
+        self.assertIn("starts inside a sentence, on \"record\" (10.80 s): --from 9.90", code)
+        self.assertIn("or 13.10 (\"The camera", code)
+        self.assertIn("ends inside a sentence, on \"export\" (20.40 s): --to 15.80", code)
+        self.assertIn("or 25.40", code)
+
+    def test_a_chapter_not_approved_refuses_only_the_ranges_with_its_words(self):
+        code = self.refused("--from", "19.9", "--to", "32.1")
+        self.assertIn("chapter 3 (\"Close\") is not approved", code)
+        self.assertNotIn("chapter 2", code)
+        self.write(self.parent, edit=dict(EDIT, chapters=[CHAPTERS[0], {"at": 15.7, "title": "Export"}, CHAPTERS[2]]))
+        self.assertIsNone(self.run_main("--from", "13.1", "--to", "15.8")[1])  # it shares 0.1 s of silence, no word
+
+    def test_no_chapters_is_a_warning(self):
+        self.write(self.parent, edit={k: v for k, v in EDIT.items() if k != "chapters"})
+        out, code = self.run_main("--from", "19.9", "--to", "32.1")
+        self.assertIsNone(code)
+        self.assertIn("warning: the long video has no chapters", out)
+
+    def test_past_60_s_warns_and_past_a_shorts_limit_refuses(self):
+        # twenty sentences of 25 words, 10 s each, in one piece: sentence k ends at 10 k + 10.9, 0.1 s before the next
+        words = say(*((" ".join(["word"] * 24 + ["stop."]), 1.0 + 10 * k) for k in range(20)))
+        self.write(self.parent, words, [{"s": 0.9, "e": 201.0}], {"lang": "en"})
+        out, code = self.run_main("--from", "0.9", "--to", "50.9")
+        self.assertIsNone(code); self.assertNotIn("long: above", out)
+        out, code = self.run_main("--from", "0.9", "--to", "70.9")
+        self.assertIsNone(code); self.assertRegex(out, r"warning: 70 s long: above the 60 s")
+        self.assertIn("a Short is at most 180 s", self.refused("--from", "0.9", "--to", "190.9"))
+
+    def test_a_sliver_at_an_end_is_refused(self):
+        # "Yes." (5.3-5.6) follows "stop." (ends 5.2), and its piece ends on frame 335 of 60 fps, 5.583: 0.38 s of it
+        words = say(("We never stop.", 4.1), ("Yes.", 5.3), ("Then we go on.", 8.0))
+        self.write(self.parent, words, [{"s": 4.0, "e": round(335 / 60, 6)}, {"s": 7.9, "e": 9.8}], {"lang": "en"})
+        code = self.refused("--from", "5.2", "--to", "9.8")
+        self.assertIn("opens on a piece of 0.38 s", code)
+        self.assertIsNone(self.run_main("--from", "4", "--to", "9.8")[1])
+
+    def test_every_refusal_is_listed_at_once(self):
+        self.write(self.parent, own={"base": "presets/camera-vertical.json"})
+        code = self.refused("--from", "10.9", "--to", "32.1", "--create")
+        self.assertEqual(len(code.splitlines()), 4, code)  # the header, the kind, the start, the chapter
+        self.assertIn("is not a long video", code)
+
+    def test_a_parent_without_a_plan_or_a_range_without_words_is_refused(self):
+        self.assertIn("keeps no word between 26 and 29", self.refused("--from", "26", "--to", "29"))
+        self.assertIn("is not before", self.refused("--from", "20", "--to", "10"))
+        self.write(self.parent, plan=None)
+        for argv in ((), RANGE, (*RANGE, "--create")):
+            self.assertIn("no reviewed cuts", self.refused(*argv))
+
+    def test_options_that_need_each_other(self):
+        for argv in (("--from", "1"), ("--create",), ("--force", "--n", "1"), (*RANGE, "--n", "1"),
+                     (*RANGE, "--create", "--force"), (*RANGE, "--create", "--n", "0")):
+            with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(self.run_main(*argv)[1], 2)
+
+
+class Create(Case):
+    def test_the_four_files(self):
+        log = self.create()
+        self.assertEqual(sorted(os.listdir(self.parent + "-short-1")),
+                         ["edit.json", "preset.json", "transcript.json", "transcript.txt"])
+        edit = self.read(1, "edit.json")
+        self.assertEqual(edit, {
+            "derived": {"from": self.parent, "range": [9.9, 25.4], "pieces": [[9.9, 15.8], [19.9, 22.1], [23.9, 25.4]]},
+            "author": "ana", "lang": "en", "level": 2, "replace": {"chat GPT": "ChatGPT"}, "blur": [MAIL],
+            "jcut": [JOIN], "punch": False})
+        self.assertEqual(derived.parse(edit).pieces[1], (19.9, 22.1))
+        with open(os.path.join(self.parent, "transcript.json"), "rb") as f, \
+                open(self.parent + "-short-1/transcript.json", "rb") as g:
+            self.assertEqual(f.read(), g.read())
+        self.assertEqual(self.read(1, "transcript.txt").splitlines(),
+                         ["[00:10.0-00:12.3] Today we record the whole screen.",
+                          "[00:13.2-00:15.5] The camera sits in a corner.",
+                          "[00:20.0-00:25.1] the export chat GPT wrote takes two minutes."])
+        self.assertIn("cut, intro, style (settled in the approved pieces)", log)
+        self.assertIn("shots (framing judged on 16:9)", log)
+        self.assertIn("chapters, max_duration (the long video's own)", log)
+        self.assertIn("jcut: 1 of 2 (outside the range)", log)
+        self.assertIn("from preset.json: views", log)
+        self.assertIn(f"cuts.py --video '/recordings/my talk.mov' --name {self.parent}-short-1", log)
+
+    def test_the_preset_is_vertical_with_the_parents_voice_and_look(self):
+        for argv in ((), ("--camera-only",)): self.create(*RANGE, *argv)
+        for n, slide in ((1, True), (2, False)):
+            own = self.read(n, "preset.json")
+            self.assertEqual((own["audio"], own["camera_filter"]), (AUDIO, {"mode": "warm"}))
+            P = preset.load(f"{self.parent}-short-{n}/preset.json")
+            self.assertEqual((preset.kind(P), preset.has_slide(P), preset.fps(P)), ("short", slide, 30))
+            self.assertEqual((P["canvas"]["w"], P["canvas"]["h"]), (1080, 1920))
+            self.assertEqual(render.check_source(P["source"], (1920, 1080), [], **render.camera_shape(P)), [])
+        self.write(self.parent, own={k: v for k, v in PRESET.items() if k in ("base", "canvas")})
+        self.create()
+        self.assertEqual(sorted(self.read(3, "preset.json")), ["base", "source"])  # nothing inherited is copied
+
+    def test_blur_boxes_near_the_range_come_along_whole(self):
+        box = [10, 10, 50, 50]
+        near = [[7.0, 8.0], [14.0, 16.5], [22.5, 23.0], [25.0, 40.0], [27.0, 29.0]]  # the range is 9.9-25.4, 2 s around
+        far = [[1.0, 7.8], [27.5, 29.0]]
+        self.write(self.parent, edit=dict(EDIT, blur=[[*t, *box] for t in near + far]))
+        self.create()
+        self.assertEqual(self.read(1, "edit.json")["blur"], [[*t, *box] for t in near])
+
+    def test_a_join_at_the_edge_keeps_its_jl_cut_with_the_parent(self):
+        self.write(self.parent, edit=dict(EDIT, jcut=[EDGE], lcut=[[23.0], [26.0]]))  # 26: the join 25.4 | 29.9
+        self.create()
+        edit = self.read(1, "edit.json")
+        self.assertNotIn("jcut", edit); self.assertEqual(edit["lcut"], [[23.0]])
+
+    def test_punch_items_stay_and_only_false_is_carried(self):
+        self.write(self.parent, edit=dict(EDIT, punch=[{"at": 17.0, "punch": False}]))
+        self.assertIn("shots, punch (framing", self.create())
+        self.assertNotIn("punch", self.read(1, "edit.json"))
+
+    def test_every_key_left_behind_has_a_reason(self):
+        """A new edit.json key has to be placed: carried, or left behind and why."""
+        placed = {*derive.SETTLED, *derive.FRAMING, *derive.OWN, *derive.CARRIED, *derive.SPLIT, "blur", "derived"}
+        self.assertEqual(set(cuts.EDIT_KEYS) - placed, set())
+
+    def test_a_plain_name_stays_under_videos(self):
+        with mock.patch.object(video, "VIDEOS", self.tmp):
+            log, code = self.run_main(*RANGE, "--create", name="long-talk")
+        self.assertIsNone(code)
+        self.assertEqual(self.read(1, "edit.json")["derived"]["from"], "long-talk")
+        self.assertIn("--name long-talk-short-1\n", log)
+
+    def test_the_number_is_the_first_free_one_or_the_one_asked(self):
+        self.create(); self.create(*RANGE, "--n", "3"); self.create(); self.create()
+        self.assertEqual(sorted(os.listdir(self.tmp)), ["long-talk"] + [f"long-talk-short-{n}" for n in (1, 2, 3, 4)])
+
+    def test_the_pieces_are_the_same_stretch_of_the_parents_timeline(self):
+        self.create()
+        d = derived.parse(self.read(1, "edit.json"))
+        own = timeline.Timeline([{"s": s, "e": e} for s, e in d.pieces], 60)
+        self.assertEqual(own.frames, (354, 132, 90))  # 5.9, 2.2 and 1.5 s at 60 fps
+
+
+class Force(Case):
+    def edit_child(self, n=1, **keys):
+        """The author's review of the Short: keys set in its edit.json (None: removed)."""
+        edit = {**self.read(n, "edit.json"), **keys}
+        media.dump({k: v for k, v in edit.items() if v is not None}, f"{self.parent}-short-{n}/edit.json")
+
+    def test_an_existing_folder_needs_force(self):
+        self.create()
+        before = files(self.parent + "-short-1")
+        self.assertIn("already exists", self.refused(*RANGE, "--create", "--n", "1"))
+        self.assertEqual(files(self.parent + "-short-1"), before)
+
+    def test_it_keeps_the_shorts_decisions_and_refreshes_where_it_comes_from(self):
+        self.create()
+        hook, cut = {"text": "Nobody tells you this", "style": "boxed"}, [[13.1, 15.8, "slow"]]
+        self.edit_child(hook=hook, cut=cut, level=3, punch=None, replace={"chat GPT": "Chat"}, jcut=[[23.0]])
+        other = os.path.join(self.parent + "-short-1", "plan.json")
+        media.dump([], other)
+        log = self.create("--from", "13.1", "--to", "25.4", "--n", "1", "--force")
+        edit = self.read(1, "edit.json")
+        self.assertEqual(edit["derived"], {"from": self.parent, "range": [13.1, 25.4],
+                                           "pieces": [[13.1, 15.8], [19.9, 22.1], [23.9, 25.4]]})
+        self.assertEqual((edit["hook"], edit["cut"], edit["level"], edit["replace"]), (hook, cut, 3, {"chat GPT": "Chat"}))
+        self.assertNotIn("punch", edit)               # the author turned the punch-in back on
+        self.assertEqual(edit["jcut"], [[23.0]])      # and dropped the parent's J-cut for one of the Short's own
+        with open(other, encoding="utf-8") as f: self.assertEqual(json.load(f), [])  # only the four files
+        self.assertRegex(log, r"next: .* --force\n")  # a plan.json is there: cuts.py needs it
+        self.assertTrue(self.read(1, "transcript.txt").startswith("[00:13.2"))
+
+    def test_a_new_range_brings_its_own_items_and_drops_the_old_ones(self):
+        early, late = [7.0, 7.5, 1, 1, 9, 9], [24.0, 24.5, 2, 2, 9, 9]
+        self.write(self.parent, edit=dict(EDIT, blur=[early, late], jcut=[EDGE, JOIN]))
+        self.create("--from", "5.6", "--to", "15.8")  # the join 9.0 | 9.9 is in it, 15.8 | 19.9 is not
+        self.assertEqual([self.read(1, "edit.json")[k] for k in ("blur", "jcut")], [[early], [EDGE]])
+        mine = [14.0, 14.5, 3, 3, 9, 9]
+        self.edit_child(blur=[early, mine])
+        self.create("--from", "13.1", "--to", "25.4", "--n", "1", "--force")
+        self.assertEqual([self.read(1, "edit.json")[k] for k in ("blur", "jcut")], [[mine, late], [JOIN]])
+
+    def test_a_blur_box_dropped_from_the_short_comes_back(self):
+        self.create()
+        self.edit_child(blur=None)
+        self.create(*RANGE, "--n", "1", "--force")
+        self.assertEqual(self.read(1, "edit.json")["blur"], [MAIL])
+
+    def test_a_crop_moved_by_hand_is_printed_before_it_goes(self):
+        self.create()
+        own = self.read(1, "preset.json"); own["source"]["slide_crop"][2] = 40
+        media.dump(own, self.parent + "-short-1/preset.json")
+        self.assertIn("[1120, 1080, 40, 0]", self.create(*RANGE, "--n", "1", "--force"))
+        self.assertEqual(self.read(1, "preset.json")["source"]["slide_crop"], [1120, 1080, 136, 0])
+
+    def test_a_broken_derived_is_written_again(self):
+        self.create()
+        self.edit_child(derived={"from": self.parent, "range": [25, 9]}, cut=[[10, 11]])
+        self.create(*RANGE, "--n", "1", "--force")
+        edit = self.read(1, "edit.json")
+        self.assertEqual((derived.parse(edit).range, edit["cut"], edit["blur"], edit["jcut"]),
+                         ((9.9, 25.4), [[10, 11]], [MAIL], [JOIN]))
+
+    def test_another_videos_folder_is_never_overwritten(self):
+        self.write(self.parent + "-short-1", edit={"level": 2})
+        self.create(*RANGE, "--n", "2"); self.edit_child(2, derived=dict(self.read(2, "edit.json")["derived"],
+                                                                         **{"from": "another-talk"}))
+        os.mkdir(self.parent + "-short-3")
+        for n in ("1", "2", "3"):
+            before = files(f"{self.parent}-short-{n}")
+            self.assertIn("is not a Short derived from long-talk", self.refused(*RANGE, "--create", "--n", n, "--force"))
+            self.assertEqual(files(f"{self.parent}-short-{n}"), before)
+
+
+if __name__ == "__main__":
+    unittest.main()
