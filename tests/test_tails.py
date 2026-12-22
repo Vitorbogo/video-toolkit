@@ -3,11 +3,11 @@ mouth in the tail, the face that can't be trusted, and cuts.py ending the piece 
 
     bin/test tests.test_tails
 """
-import os, sys, unittest
+import os, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from vtk import cuts, tails
+from vtk import cuts, jcut, pauses, tails
 from test_cuts import words, phrase, invariants
 
 F = 1 / tails.FPS  # one meter frame
@@ -119,6 +119,27 @@ class Decide(unittest.TestCase):
             plan, _, _ = cuts.decide(self.WS, {}, 6.5, lang="pt", tail=tail, capped=capped)
             self.assertEqual([(c["s"], c["e"]) for c in plan], [(c["s"], c["e"]) for c in ref])
             self.assertEqual(capped, [])
+
+
+class Meters(unittest.TestCase):
+    """The three face meters themselves, on a recording that isn't there. The cuts.main tests stub them out; this is
+    the one test that runs them. Without MediaPipe or the face model each is None with its warning; with both, a
+    meter that measures nothing."""
+
+    def test_a_missing_recording_is_not_measured(self):
+        with tempfile.TemporaryDirectory() as d:
+            video = os.path.join(d, "v.mov")
+            for make, args, nothing in ((jcut.mouth_meter, (0, 1), None), (tails.tail_meter, (0, 1), []),
+                                        (pauses.jump_meter, (0.5, 1), None)):
+                with self.subTest(make.__name__):
+                    warnings = []
+                    meter = make(video, (100, 100, 0, 0), warnings)
+                    if meter is None:
+                        self.assertEqual(len(warnings), 1, warnings)
+                        self.assertIn("missing", warnings[0])
+                    else:
+                        self.assertEqual(warnings, [])
+                        self.assertEqual(meter(*args), nothing)
 
 
 if __name__ == "__main__":

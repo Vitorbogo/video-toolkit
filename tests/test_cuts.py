@@ -65,12 +65,13 @@ def room(voice, n=600):
 
 
 PROBE = lambda p: cuts.ff.Probe(100, 100, 5.0, 60.0)  # no recording: a 5 s one
-NO_METER = lambda video, crop, warnings=None: None  # the face meters as without MediaPipe
+NO_METER = lambda video, crop, warnings=None: None  # a face meter: not measured, no warning (tested in test_tails)
 
 
 def run_main(videos, *argv, probe=PROBE, out=None):
-    """cuts.main(argv) on videos/ with no recording: ffmpeg and MediaPipe stubbed out (no sound, scenes or face meter,
-    as on a machine without MediaPipe). Each meter would otherwise run ffmpeg against the missing video."""
+    """cuts.main(argv) on videos/ with no recording: ffmpeg and MediaPipe stubbed out (no sound or scenes, the face
+    meters not measured and with no warning). Each meter would otherwise run ffmpeg against the missing video; they
+    run for real in test_tails.Meters."""
     stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
     with mock.patch.object(cuts.workspace, "VIDEOS", videos), mock.patch.multiple(cuts.ev, **stubs), \
             mock.patch.object(cuts.jcut, "mouth_meter", NO_METER), mock.patch.object(cuts.tails, "tail_meter", NO_METER), \
