@@ -5,6 +5,7 @@ transcript and approved cuts, no new recording and no transcription.
   bin/py src/vtk/derive.py --name <long>                      # lists the kept sentences; writes nothing
   bin/py src/vtk/derive.py --name <long> --from A --to B      # checks one candidate; writes nothing
   bin/py src/vtk/derive.py --name <long> --from A --to B --create [--camera-only] [--n N] [--force]
+  --video RECORDING.mov: the recording, when it is not where the parent's transcript.json says ("audio")
 
 <long> is the parent: preset kind "long", its plan.json reviewed. Its folder is only read. Times are the original
 recording's (s), as everywhere before the render.
@@ -22,6 +23,10 @@ every refusal at once (exit code 1, nothing written). Craft rules, each one a re
   - the piece it opens or ends with keeps cuts.MIN_PIECE (a shorter one flickers, and cuts.py drops it, words and all);
   - it is no longer than a Short can be (presets/publish.json short_max_duration_s).
 Over cuts.DEFAULT_MAX_DURATION is only a warning, as in cuts.py: the author may tighten the Short with its own cuts.
+
+A camera-only Short (a camera-only parent, or --camera-only) is a narrow crop of the parent's camera_crop: the check
+measures where the face is in it (measure_face(): MediaPipe, on frames of the pieces only) and layout.reframe places
+the crop there. Without MediaPipe, its model, the recording or a face in it, the crop is centered and its line says why.
 
 The range used: a kept word is in it when its middle is between A and B, so a bound typed anywhere in the pause, or
 rounded, gives the same words. The range is then widened to what the parent keeps around them, and printed:
@@ -45,9 +50,11 @@ An existing folder is refused. --force with --n rewrites those four files of a S
 hand is printed before it goes), while edit.json keeps the Short's own decisions: its cut, trim, hook..., its value of
 a key the parent also has, and what it dropped of the parent's. Only the blur boxes always come back.
 
-In code: sentences(words, plan, fps, replace) -> [Sentence]; check(parent, A, B) -> Candidate.
+In code: sentences(words, plan, fps, replace) -> [Sentence]; check(parent, A, B) -> Candidate;
+measure_face(video, crop, pieces) -> layout.Faces.
 """
 import argparse, copy, json, os, shlex, shutil, sys
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -58,6 +65,9 @@ from vtk import video as workspace
 
 OPENING = 0.4    # s: most silence before the first word: cuts.FIRST_WORD_MAX less what the snaps to two frame rates add
 BLUR_PAD = 2.0   # s around the range whose blur boxes come along
+FACE_FRAMES = 30  # most frames measured for the face: one every 2 s of a 60 s Short, about 2 s of work on an Apple M4
+FACE_EVERY = 0.5  # s between two of them, at least
+FACE_JOBS = 4     # frames read at once: each opens the recording and the model again (~0.16 s one by one)
 CARRIED = ("author", "lang", "level", "replace")  # whole; "blur", "jcut", "lcut" and "punch": false, in part
 SPLIT = ("jcut", "lcut")
 # the parent's edit.json keys left behind -> why. A key in none of them is the long video's own too
@@ -234,6 +244,37 @@ def check(parent, A, B):
                      warnings)
 
 
+def face_times(pieces):
+    """The recording times to look for the face at: the middles of equal slices of the pieces laid end to end."""
+    total = sum(c["e"] - c["s"] for c in pieces)
+    n = max(1, min(FACE_FRAMES, int(total / FACE_EVERY)))
+    out, before = [], 0.0  # before: length of the pieces already passed
+    for c in pieces:
+        d = c["e"] - c["s"]
+        while len(out) < n and (at := (len(out) + 0.5) * total / n - before) < d: out.append(c["s"] + at)
+        before += d
+    return out
+
+
+def measure_face(video, crop, pieces):
+    """Where the face is in the crop [w, h, x, y] of the recording, over the pieces: a layout.Faces."""
+    if not video: return layout.Faces(why="transcript.json names no recording: pass --video")
+    if not os.path.isfile(video): return layout.Faces(why=f"no recording at {video}: --video takes its path")
+    missing = []
+    tools = jcut.face_tools(missing, "face", "its place is unknown")
+    if tools is None: return layout.Faces(why=missing[0])
+    read = jcut.face_reader(video, crop, tools)
+    with ThreadPoolExecutor(FACE_JOBS) as pool:
+        frames = [f[0] for f in pool.map(lambda t: list(read(t, t + 1 / jcut.MOUTH_FPS)), face_times(pieces)) if f]
+    if not frames: return layout.Faces(why=f"no frame of {video} could be read")
+    spans = []
+    for t, r in frames:
+        if r.face_landmarks:
+            xs = [crop[2] + crop[0] * p.x for p in r.face_landmarks[0]]
+            spans.append((t, min(xs), max(xs)))
+    return layout.Faces(len(frames), tuple(spans), "" if spans else f"no face found in {len(frames)} frames")
+
+
 def carry(edit, plan, cand):
     """What the Short takes from the parent's edit.json for the range of cand (a Candidate): a dict."""
     out = {k: edit[k] for k in CARRIED if k in edit}
@@ -305,8 +346,8 @@ def folder_refusal(parent, child, force):
                               "--force would overwrite another video")
 
 
-def create(parent, cand, child, camera_only):
-    """Writes the four files -> the lines to print."""
+def create(parent, cand, child, P):
+    """Writes the four files -> the lines to print. P: layout.reframe's preset."""
     v, lines = parent.v, []
     now = carry(parent.edit, parent.plan, cand)
     new = {"from": v.arg, "range": [cand.a, cand.b], "pieces": [[c["s"], c["e"]] for c in cand.pieces]}
@@ -319,8 +360,7 @@ def create(parent, cand, child, camera_only):
         edit = {**merged(child.edit(), was, now), "derived": new}
     derived.parse(edit)
     own = workspace.load(v.path(layout.PRESET))
-    P, _ = layout.reframe(parent.preset, camera_only)
-    P.update({k: copy.deepcopy(own[k]) for k in ("audio", "camera_filter") if k in own})
+    P = {**P, **{k: own[k] for k in ("audio", "camera_filter") if k in own}}
     crops = lambda p: {k: x for k, x in (p.get("source") or {}).items() if k.endswith("_crop")}
     if os.path.exists(child.path(layout.PRESET)):
         before = crops(workspace.load(child.path(layout.PRESET)))
@@ -362,6 +402,7 @@ def main(argv=None):
     ap.add_argument("--to", dest="b", type=float, metavar="B", help="its end")
     ap.add_argument("--create", action="store_true", help="write the Short's folder, videos/<name>-short-<n>/")
     ap.add_argument("--camera-only", action="store_true", help="no screen in the Short: the camera fills it")
+    ap.add_argument("--video", help="the recording (default: transcript.json's \"audio\")")
     ap.add_argument("--n", type=int, help="the Short's number (default: the first free one)")
     ap.add_argument("--force", action="store_true", help="with --n: derive an existing Short again")
     a = ap.parse_args(argv)
@@ -376,13 +417,17 @@ def main(argv=None):
     if a.a is None: return print_list(parent)
 
     cand, refusals = check(parent, a.a, a.b), []
+    rec = a.video or parent.v.transcript().get("audio")
     if cand.sentences:
         first, last = cand.sentences[0], cand.sentences[-1]
         print(f"range {cand.a:.2f}-{cand.b:.2f} s of the recording (asked {a.a:g}-{a.b:g}): {cand.duration:.1f} s final, "
               f"{len(cand.pieces)} piece(s), {len(cand.sentences)} sentence(s)")
         print(f"  first: {first.text}\n  last:  {last.text}")
         if preset.kind(parent.preset) == "long":
-            for line in layout.reframe(parent.preset, a.camera_only)[1]: print(f"  {line}")
+            faces = (measure_face(rec, parent.preset["source"]["camera_crop"], cand.pieces)
+                     if a.camera_only or not preset.has_slide(parent.preset) else None)
+            P, notes = layout.reframe(parent.preset, a.camera_only, faces)
+            for line in notes: print(f"  {line}")
         for w in cand.warnings: print(f"  warning: {w}")
     child = folder(parent, a.n)
     if a.create and (why := folder_refusal(parent, child, a.force)): refusals.append(why)
@@ -390,12 +435,11 @@ def main(argv=None):
     if not a.create:
         print("ok: add --create to write the Short. Nothing written.")
         return None
-    lines = create(parent, cand, child, a.camera_only)
+    lines = create(parent, cand, child, P)
     print(f"{child.dir}: edit.json, preset.json, transcript.json, transcript.txt")
     for line in lines: print(f"  {line}")
-    rec = parent.v.transcript().get("audio") or "RECORDING.mov"
     redo = " --force" if os.path.exists(child.path(workspace.PLAN)) else ""
-    print(f"next: bin/py src/vtk/cuts.py --video {shlex.quote(rec)} --name {shlex.quote(child.arg)}{redo}")
+    print(f"next: bin/py src/vtk/cuts.py --video {shlex.quote(rec or 'RECORDING.mov')} --name {shlex.quote(child.arg)}{redo}")
     return child
 
 

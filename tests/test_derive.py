@@ -1,9 +1,11 @@
 """derive.py: a Short's folder from one stretch of an edited long video: the sentences listed, what a range must keep to,
-the four files written, what is carried, --force, and the parent's folder left as it was.
+the four files written, what is carried, --force, the face a camera-only crop goes on, and the parent's folder left as it
+was.
 
     bin/test tests.test_derive
 """
 import contextlib, hashlib, io, json, os, re, sys, tempfile, unittest
+from types import SimpleNamespace as NS
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +57,8 @@ def files(d):
 
 
 class Case(unittest.TestCase):
+    rec = "/recordings/my talk.mov"
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.tmp = tmp.name
@@ -63,7 +67,7 @@ class Case(unittest.TestCase):
 
     def write(self, d, words=WORDS, plan=PLAN, edit=EDIT, own=PRESET):
         os.makedirs(d, exist_ok=True)
-        media.dump({"source": "x", "audio": "/recordings/my talk.mov", "duration": 40.0, "clock": "pts", "lang": "en",
+        media.dump({"source": "x", "audio": self.rec, "duration": 40.0, "clock": "pts", "lang": "en",
                     "words": words, "sentences": []}, os.path.join(d, "transcript.json"))
         for name, obj in (("plan.json", plan), ("edit.json", edit), ("preset.json", own)):
             if obj is not None: media.dump(obj, os.path.join(d, name))
@@ -305,6 +309,91 @@ class Create(Case):
         d = derived.parse(self.read(1, "edit.json"))
         own = timeline.Timeline([{"s": s, "e": e} for s, e in d.pieces], 60)
         self.assertEqual(own.frames, (354, 132, 90))  # 5.9, 2.2 and 1.5 s at 60 fps
+
+
+class Face(Case):
+    """A camera-only parent, the whole 1920x1080 recording. MediaPipe and the recording are stubbed: the face is from
+    600 to 804 px of it, so the 608 px wide crop (1080 * 9 / 16 = 607.5) goes to 702 - 304 = 398 (centered: 656)."""
+    CAMERA = [1920, 1080, 0, 0]
+    OWN = {"base": "presets/camera-horizontal.json", "canvas": {"fps": 60}}
+
+    def setUp(self):
+        super().setUp()
+        self.rec = os.path.join(self.tmp, "talk.mov")
+        with open(self.rec, "w"): pass
+        self.write(self.parent, own=self.OWN)
+        self.times, self.opened, self.face = [], [], lambda t: (600, 804)
+        for name, stub in (("face_tools", lambda warnings, who, consequence: "tools"), ("face_reader", self.reader)):
+            p = mock.patch.object(derive.jcut, name, stub); p.start(); self.addCleanup(p.stop)
+
+    def reader(self, video, crop, tools, pose=False):
+        """jcut.face_reader on a face at self.face(t), recording px (None: no face in that frame; "none": no frame)."""
+        self.opened.append((video, crop))
+
+        def read(t0, t1):
+            self.times.append(t0)
+            at = self.face(t0)
+            if at == "none": return
+            yield t0, NS(face_landmarks=[[NS(x=(x - crop[2]) / crop[0], y=0.5) for x in at]] if at else [])
+        return read
+
+    def test_the_check_and_the_short_have_the_crop_on_the_face(self):
+        out, code = self.run_main(*RANGE)
+        self.assertIsNone(code)
+        self.assertIn("608x1080 at 398,0", out)
+        self.assertIn("found in 19 of 19 frames", out)
+        self.assertEqual(self.opened, [(self.rec, self.CAMERA)])
+        self.create()
+        self.assertEqual(self.read(1, "preset.json")["source"]["camera_crop"], [608, 1080, 398, 0])
+        self.assertEqual(len(self.opened), 2)  # one measure per run
+
+    def test_it_looks_only_at_what_the_short_shows(self):
+        # 5.9 + 2.2 + 1.5 = 9.6 s: 19 frames, 0.505 s apart from 0.253: 12 before 5.9, 4 before 8.1, 3 after
+        self.run_main(*RANGE)
+        ts = sorted(self.times)
+        self.assertEqual([sum(s <= t < e for t in ts) for s, e in ((9.9, 15.8), (19.9, 22.1), (23.9, 25.4))], [12, 4, 3])
+        self.assertAlmostEqual(ts[0], 9.9 + 0.2526, 3)
+        self.assertAlmostEqual(ts[-1], 25.4 - 0.2526, 3)
+
+    def test_a_long_short_is_measured_on_thirty_frames(self):
+        self.write(self.parent, say((" ".join(["word"] * 149 + ["stop."]), 1.0)), [{"s": 0.9, "e": 61.0}], {"lang": "en"},
+                   self.OWN)
+        self.assertIn("in 30 of 30 frames", self.run_main("--from", "0.9", "--to", "61")[0])
+
+    def test_frames_without_a_face_and_faces_cut_are_counted_with_their_times(self):
+        self.face = lambda t: None if t < 11 else (1200, 1402) if t > 24.9 else (600, 804)
+        # no face at 10.15 and 10.66; the last at 25.15, the one before it at 24.64
+        self.assertIn("found in 17 of 19 frames; the crop's edge cuts it in 1 of them (recording s 25.1)",
+                      self.run_main(*RANGE)[0])
+
+    def test_what_can_not_be_measured_leaves_the_crop_centered_and_says_why(self):
+        def no_tools(warnings, who, consequence): warnings.append(f"{who}: MediaPipe missing, {consequence}")
+        gone = lambda: os.remove(self.rec)
+        nameless = lambda: setattr(self, "rec", None) or self.write(self.parent, own=self.OWN)
+        for why, change in (("no face found in 19 frames", lambda: setattr(self, "face", lambda t: None)),
+                            ("no frame of", lambda: setattr(self, "face", lambda t: "none")),
+                            ("face: MediaPipe missing", lambda: setattr(derive.jcut, "face_tools", no_tools)),
+                            (f"no recording at {self.rec}", gone), ("transcript.json names no recording", nameless)):
+            with self.subTest(why):
+                change()
+                out, code = self.run_main(*RANGE)
+                self.assertIsNone(code)
+                self.assertRegex(out, r"608x1080 at 656,0 .*; centered, the face was not measured \(" + re.escape(why))
+        self.assertIn("cuts.py --video RECORDING.mov", self.create())
+
+    def test_video_names_another_file(self):
+        moved = os.path.join(self.tmp, "moved.mov"); os.rename(self.rec, moved)
+        log = self.create(*RANGE, "--video", moved)
+        self.assertEqual(self.opened, [(moved, self.CAMERA)])
+        self.assertIn(f"cuts.py --video {moved} --name", log)
+
+    def test_only_a_camera_only_short_is_measured(self):
+        self.write(self.parent)  # screen + camera: the stack
+        self.assertNotIn("face", self.run_main(*RANGE)[0])
+        self.assertEqual(self.opened, [])
+        self.face = lambda t: (1500, 1600)  # in the window, 480x270 at 1392,762: a 152 wide crop at 1550 - 76
+        self.assertIn("152x270 at 1474,762", self.run_main(*RANGE, "--camera-only")[0])
+        self.assertEqual(self.opened, [(self.rec, [480, 270, 1392, 762])])
 
 
 class Force(Case):
