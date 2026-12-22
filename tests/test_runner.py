@@ -66,6 +66,13 @@ class H(unittest.TestCase):
 """
 
 
+def load_runner():
+    spec = importlib.util.spec_from_file_location("vtk_test_runner", os.path.join(ROOT, "tests", "runner.py"))
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    return runner
+
+
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -207,6 +214,21 @@ class Runner(unittest.TestCase):
         while any(alive(pid) for pid in started) and time.time() < deadline: time.sleep(0.05)
         self.assertEqual([pid for pid in started if alive(pid)], [])
 
+    def test_every_run_but_an_asked_for_serial_one_has_the_time_limit(self):
+        """On a 2-core machine half the cores is one worker: that default run keeps the limit, only -j 1 asked for
+        (or modules) is unittest itself, and refuses --timeout rather than ignore it."""
+        runner = load_runner()
+        with mock.patch.object(runner.os, "cpu_count", return_value=2):
+            a = runner.parse([])
+        self.assertEqual((a.j, a.serial, a.timeout), (1, False, 180))
+        self.assertEqual(runner.parse(["--timeout", "0"]).timeout, 0)
+        self.assertTrue(runner.parse(["-j", "1"]).serial)
+        self.assertTrue(runner.parse(["tests.test_x"]).serial)
+        for args in (["-j", "1", "--timeout", "30"], ["tests.test_x", "--timeout", "30"]):
+            with self.subTest(args=args), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as e:
+                runner.parse(args)
+            self.assertEqual(e.exception.code, 2)
+
     def test_unittest_options_reach_every_module(self):
         self.modules(test_one=PASS, test_two=FAIL)
         r = self.run_test("-j", "2", "-v", "-k", "test_a", "-k", "test_ok")
@@ -240,9 +262,7 @@ class Runner(unittest.TestCase):
                 with open(times) as f: self.assertEqual(list(json.load(f)), ["test_one"])
 
     def test_no_timings_file_without_git(self):
-        spec = importlib.util.spec_from_file_location("vtk_test_runner", os.path.join(ROOT, "tests", "runner.py"))
-        runner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runner)
+        runner = load_runner()
         empty = os.path.join(self.tmp, "no-git-here")
         os.mkdir(empty)
         with mock.patch.dict(os.environ, {"PATH": empty}):

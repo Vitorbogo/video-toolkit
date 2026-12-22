@@ -16,7 +16,6 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-24.04
-    # a run takes about 1.5 min; a hung module fails sooner, at the runner's own --timeout
     timeout-minutes: 5
     env:
       # the ffmpeg release the toolkit is tested with on macOS; Ubuntu's apt has 6.1, whose AAC timing differs. A
@@ -41,7 +40,7 @@ jobs:
         id: venv
         with:
           path: .venv
-          key: venv-${{ runner.os }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('requirements.txt') }}
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('requirements.txt') }}
       - name: .venv
         if: steps.venv.outputs.cache-hit != 'true'
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
@@ -49,12 +48,13 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .git/vtk-test-times.json
-          key: test-times-${{ github.run_id }}
+          key: test-times-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: test-times-
       - name: versions
         run: |
           ffmpeg -version | head -n 1
           bin/py -c "from PIL import Image, features as f; print('Pillow', Image.__version__, 'freetype', f.version('freetype2'), 'raqm', f.check('raqm'))"
-      # every core: half is for the author's machine, and this one runs nothing else
+      # every core: half is for the author's machine, and this one runs nothing else. A module's limit well inside the
+      # job's, so a hung one is named by the runner, not cut off with the job
       - name: suite
-        run: bin/test -j "$(nproc)"
+        run: bin/test -j "$(nproc)" --timeout 120

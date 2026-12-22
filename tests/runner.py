@@ -14,8 +14,8 @@ Options:
   -v -q -k -b --locals -c   unittest's own, given to every worker: their output combines.
   --durations N     combines too: one list of the N slowest tests across modules.
   -f                each worker stops at its first failure, and no new module starts after one.
-  --timeout S       a module's limit in seconds (default 180; 0: none). The serial runs below (-j 1, modules)
-                    have none.
+  --timeout S       a module's limit in seconds (default 180; 0: none). The serial runs (-j 1 asked for, modules)
+                    have none, and refuse it; the default -j runs workers, even one.
   modules           (tests.test_render, tests/test_render.py) skip all of this: unittest itself, serially.
 
 Each module's time goes to vtk-test-times.json in the git dir (a run with -k or -f keeps none); with no time for a
@@ -31,7 +31,7 @@ SEP1, SEP2 = "=" * 70, "-" * 70
 
 def parse(argv):
     p = argparse.ArgumentParser(prog="bin/test", description="The test suite, its modules in parallel.")
-    p.add_argument("-j", type=int, metavar="N", default=max(1, (os.cpu_count() or 2) // 2),
+    p.add_argument("-j", type=int, metavar="N",
                    help="worker processes (default: half the cores); -j 1 is one unittest process")
     p.add_argument("-s", metavar="DIR", default="tests", help="the folder of test modules (default: tests)")
     p.add_argument("-v", dest="verbosity", action="store_const", const=2, default=1)
@@ -42,12 +42,17 @@ def parse(argv):
     p.add_argument("-c", action="store_true")
     p.add_argument("--locals", action="store_true")
     p.add_argument("--durations", type=int, metavar="N")
-    p.add_argument("--timeout", type=float, metavar="S", default=180,
+    p.add_argument("--timeout", type=float, metavar="S",
                    help="a module's limit in seconds, killed past it (default 180; 0: none)")
     p.add_argument("modules", nargs="*", help="tests.<module> or tests/<file>.py: unittest itself, serially")
     a = p.parse_args(argv)
-    if a.j < 1: p.error("-j must be at least 1")
-    if a.timeout < 0: p.error("--timeout must be 0 or more")
+    if a.j is not None and a.j < 1: p.error("-j must be at least 1")
+    if a.timeout is not None and a.timeout < 0: p.error("--timeout must be 0 or more")
+    # only an asked-for -j 1 is unittest itself: half of a 2-core machine is one worker, still under the time limit
+    a.serial = bool(a.modules) or a.j == 1
+    if a.serial and a.timeout is not None: p.error("--timeout needs the parallel run: not with -j 1 or modules")
+    if a.j is None: a.j = max(1, (os.cpu_count() or 2) // 2)
+    if a.timeout is None: a.timeout = 180
     return a
 
 
@@ -227,7 +232,9 @@ def worker(res, folder, name, argv):
                        skipped=len(result.skipped), expected=len(result.expectedFailures),
                        unexpected=len(result.unexpectedSuccesses), blocks=blocks,
                        durations=getattr(result, "collectedDurations", []))
-            with open(res, "w") as f: json.dump(out, f)
+            # whole or not at all: the runner may kill this worker past --timeout, even after its tests
+            with open(res + ".tmp", "w") as f: json.dump(out, f)
+            os.replace(res + ".tmp", res)
             return result
 
     unittest.main(module=None, argv=["bin/test", name, *argv], testRunner=Runner, exit=False)
@@ -240,7 +247,7 @@ def main(argv):
     a = parse(argv)
     if a.modules:
         os.execv(sys.executable, [sys.executable, "-m", "unittest", *unittest_args(a), *a.modules])
-    if a.j == 1:
+    if a.serial:
         os.execv(sys.executable, [sys.executable, "-m", "unittest", "discover", "-s", a.s, *unittest_args(a)])
     return parallel(a, os.path.abspath(a.s))
 
