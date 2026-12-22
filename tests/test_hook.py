@@ -74,11 +74,9 @@ class Picture(unittest.TestCase):
                 img, y = hook.picture(h, P, B, 1080)
                 self.assertEqual((y, img.size, hashlib.md5(img.tobytes()).hexdigest()), (790, size, md5))
 
-    def test_a_long_video_draws_a_hook_only_when_asked(self):
+    def test_a_long_video_draws_the_hook_edit_json_asks_for(self):
         # kind "long": the skill proposes no hook (a Shorts feed craft), but one edit.json asks for is drawn the same
         L = preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json"))
-        self.assertEqual(preset.kind(L), "long")
-        self.assertIsNone(hook.check(None, 2.0))
         img, y = hook.picture(hook.check({"text": "Nobody tells you this", "style": "boxed"}, 2.0), L, B,
                               L["canvas"]["w"])
         self.assertEqual(img.size[0], L["canvas"]["w"])

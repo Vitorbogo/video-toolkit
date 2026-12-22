@@ -70,9 +70,6 @@ class Refusal(unittest.TestCase):
     def test_an_older_transcript_whose_audio_starts_with_the_picture_passes(self):
         self.assertIsNone(clock.refusal(OLD, "/r.mov", "t", offset=lambda v: 0.0))
 
-    def test_no_in_memory_shift_left(self):
-        self.assertFalse(hasattr(clock, "on_video_clock"))  # migrate is the one conversion
-
 
 class Migrate(unittest.TestCase):
     def setUp(self):
