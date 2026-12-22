@@ -55,7 +55,7 @@ class Chapters(unittest.TestCase):
         cls.rec = REC["path"]
         cls.P = long_preset()
         cls.chs = chapters.parse(CHAPTERS)
-        cls.prev = cls.whole = None  # renders made once, when a test first asks: seeded(), by_chapter()
+        Chapters.prev = Chapters.whole = None  # renders made once, when a test first asks: seeded(), by_chapter()
 
     @classmethod
     def tearDownClass(cls):
@@ -139,7 +139,7 @@ class Chapters(unittest.TestCase):
         opts = dict(chapters=self.chs, scale=0.5, crf="30", jobs=2)
         self.seeded("stale")
         for n in (1, 2, 3):
-            self.render("stale", chapter=n, **opts)
+            self.assertEqual(self.render("stale", chapter=n, **opts).rendered, [])  # the seed's clips: opts agree
         out = os.path.join(self.d, "stale")
         self.render("stale", **opts)  # nothing changed: every chapter file still holds the plan's cut
         self.assertTrue(all(os.path.exists(os.path.join(out, f"chapter0{n}.mov")) for n in (1, 2, 3)))
@@ -157,8 +157,8 @@ class Chapters(unittest.TestCase):
         # a chapter's key hashes its slice of sound.wav: not worth it for a chapter file that is not there
         opts = dict(chapters=self.chs, scale=0.5, crf="30", jobs=2)
         with mock.patch.object(render, "chapter_key", wraps=render.chapter_key) as spy:
-            self.render(self.seeded("lazy"), **opts)
-        self.assertEqual(spy.call_count, 0)
+            r = self.render(self.seeded("lazy"), **opts)
+        self.assertEqual((spy.call_count, r.rendered), (0, []))
         self.render("lazy", chapter=2, **opts)
         with mock.patch.object(render, "chapter_key", wraps=render.chapter_key) as spy:
             self.render("lazy", **opts)
@@ -168,7 +168,8 @@ class Chapters(unittest.TestCase):
     def test_a_chapter_file_from_before_its_key_is_removed_by_a_whole_render(self):
         out = os.path.join(self.d, self.seeded("old-chapter"))
         with open(os.path.join(out, "chapter01.mov"), "w") as f: f.write("old")
-        self.render("old-chapter", chapters=self.chs, scale=0.5, crf="30", jobs=2)
+        r = self.render("old-chapter", chapters=self.chs, scale=0.5, crf="30", jobs=2)
+        self.assertEqual(r.rendered, [])  # the seed's clips: the options agree
         self.assertFalse(os.path.exists(os.path.join(out, "chapter01.mov")))
 
     def test_a_chapter_the_video_does_not_have_is_refused(self):

@@ -449,6 +449,8 @@ class Rendered(unittest.TestCase):
                 SEEDS[cls.SEED] = cls.render(cls.PLAN, out=os.path.join(REC["d"], cls.SEED, "out"), **cls.OPTS).out
             shutil.copytree(os.path.join(SEEDS[cls.SEED], render.CLIPS), os.path.join(cls.out, render.CLIPS))
         cls.result = cls.render(cls.PLAN, **cls.OPTS)
+        if cls.SEED and cls.result.rendered:  # PLAN or OPTS drifted from the seed's: every clip re-encoded
+            raise AssertionError(f"{cls.__name__} re-encoded {cls.result.rendered} from seed {cls.SEED!r}")
 
     @classmethod
     def tearDownClass(cls):
