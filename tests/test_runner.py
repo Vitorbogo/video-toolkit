@@ -66,6 +66,13 @@ class H(unittest.TestCase):
 """
 
 
+def load_runner():
+    spec = importlib.util.spec_from_file_location("vtk_test_runner", os.path.join(ROOT, "tests", "runner.py"))
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    return runner
+
+
 def alive(pid):
     try:
         os.kill(pid, 0)
@@ -147,9 +154,8 @@ class Runner(unittest.TestCase):
         self.assertIn("ERROR: test_crash_zero (its worker exited with 0 before its result)", r.stderr)
         self.assertIn("ERROR: test_exit_at_import (its worker exited with 0 before its result)", r.stderr)
 
-    def test_bin_ci_names_every_failing_test_of_a_parallel_run(self):
-        """bin/ci's stage() reads the runner's output: its summary line counts the run, and names each test."""
-        self.modules(test_pass=PASS, test_fail=FAIL, test_error=ERROR, test_crash=CRASH)
+    def run_ci(self):
+        """bin/ci in a repo of its own whose bin/test runs the runner on self.dir."""
         repo = os.path.join(self.tmp, "repo")
         os.makedirs(os.path.join(repo, "bin"))
         shutil.copy2(os.path.join(ROOT, "bin", "ci"), os.path.join(repo, "bin", "ci"))
@@ -158,7 +164,12 @@ class Runner(unittest.TestCase):
         os.chmod(os.path.join(repo, "bin", "test"), 0o755)
         env = dict(self.env, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         subprocess.run(["git", "init", "-q", repo], env=env, check=True)
-        r = subprocess.run(["bin/ci"], cwd=repo, env=env, capture_output=True, text=True, timeout=60)
+        return subprocess.run(["bin/ci"], cwd=repo, env=env, capture_output=True, text=True, timeout=60)
+
+    def test_bin_ci_names_every_failing_test_of_a_parallel_run(self):
+        """bin/ci's stage() reads the runner's output: its summary line counts the run, and names each test."""
+        self.modules(test_pass=PASS, test_fail=FAIL, test_error=ERROR, test_crash=CRASH)
+        r = self.run_ci()
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
         lines = r.stdout.splitlines()
         self.assertEqual(lines[0], "suite: 7 FAILED (failures=1, errors=2, skipped=1)")
@@ -166,6 +177,57 @@ class Runner(unittest.TestCase):
                                               "  ERROR: test_raises (test_error.E.test_raises)",
                                               "  FAIL: test_wrong (test_fail.F.test_wrong)"])
         self.assertTrue(lines[4].startswith("  log: "), r.stdout)
+
+    def test_the_three_slowest_modules_end_the_run_and_bin_ci_shows_them(self):
+        """A test that slows the suite shows up in the push that adds it: bin/ci's green line names the slowest."""
+        nap = lambda s: MARK + "import time\ntime.sleep(%s)\n" % s + PASS
+        self.modules(test_one=nap(1.2), test_two=nap(0.8), test_three=nap(0.4), test_four=PASS)
+        r = self.run_test("-j", "4")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stderr.splitlines()
+        slowest = [l for l in lines if l.startswith("Slowest modules: ")]
+        self.assertEqual(len(slowest), 1, r.stderr)
+        self.assertEqual([x.split()[0] for x in slowest[0][len("Slowest modules: "):].split(", ")],
+                         ["test_one", "test_two", "test_three"])
+        self.assertLess(lines.index(slowest[0]), [i for i, l in enumerate(lines) if l.startswith("Ran ")][-1])
+        ci = self.run_ci()
+        self.assertEqual(ci.returncode, 0, ci.stdout + ci.stderr)
+        self.assertRegex(ci.stdout, r"^suite: 12 OK \(skipped=4\) \(slowest: test_one [0-9.]+s, test_two [0-9.]+s, "
+                                    r"test_three [0-9.]+s\)\n$")
+
+    def test_a_module_past_its_time_limit_is_killed_and_fails_the_run(self):
+        """A hung test (an ffmpeg waiting on input) must not hold the run, nor git push, forever: --timeout kills its
+        worker and the ffmpeg it started, and the run goes on, failing with the module named."""
+        pids = os.path.join(self.tmp, "pids")
+        os.mkdir(pids)
+        self.modules(test_hang=HANG, test_pass=PASS)
+        t0 = time.time()
+        r = subprocess.run([BIN_TEST, "-s", self.dir, "-j", "2", "--timeout", "2"], env=dict(self.env, PIDS=pids),
+                           capture_output=True, text=True, timeout=30)
+        self.assertLess(time.time() - t0, 15, "the hung module held the run")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertEqual(self.summary(r), ("Ran 4 tests", "FAILED (errors=1, skipped=1)"))
+        self.assertIn("ERROR: test_hang (its worker passed the 2 s limit (--timeout))", r.stderr)
+        started = [int(x) for name in os.listdir(pids) for x in name.split("-")]
+        self.assertEqual(len(started), 2, "the hanging test never started")
+        deadline = time.time() + 5
+        while any(alive(pid) for pid in started) and time.time() < deadline: time.sleep(0.05)
+        self.assertEqual([pid for pid in started if alive(pid)], [])
+
+    def test_every_run_but_an_asked_for_serial_one_has_the_time_limit(self):
+        """On a 2-core machine half the cores is one worker: that default run keeps the limit, only -j 1 asked for
+        (or modules) is unittest itself, and refuses --timeout rather than ignore it."""
+        runner = load_runner()
+        with mock.patch.object(runner.os, "cpu_count", return_value=2):
+            a = runner.parse([])
+        self.assertEqual((a.j, a.serial, a.timeout), (1, False, 180))
+        self.assertEqual(runner.parse(["--timeout", "0"]).timeout, 0)
+        self.assertTrue(runner.parse(["-j", "1"]).serial)
+        self.assertTrue(runner.parse(["tests.test_x"]).serial)
+        for args in (["-j", "1", "--timeout", "30"], ["tests.test_x", "--timeout", "30"]):
+            with self.subTest(args=args), mock.patch("sys.stderr"), self.assertRaises(SystemExit) as e:
+                runner.parse(args)
+            self.assertEqual(e.exception.code, 2)
 
     def test_unittest_options_reach_every_module(self):
         self.modules(test_one=PASS, test_two=FAIL)
@@ -200,9 +262,7 @@ class Runner(unittest.TestCase):
                 with open(times) as f: self.assertEqual(list(json.load(f)), ["test_one"])
 
     def test_no_timings_file_without_git(self):
-        spec = importlib.util.spec_from_file_location("vtk_test_runner", os.path.join(ROOT, "tests", "runner.py"))
-        runner = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(runner)
+        runner = load_runner()
         empty = os.path.join(self.tmp, "no-git-here")
         os.mkdir(empty)
         with mock.patch.dict(os.environ, {"PATH": empty}):
@@ -228,7 +288,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((r.returncode, self.summary(r)), (0, ("Ran 1 test", "OK")), r.stderr)
 
     def test_a_wrong_option_is_refused(self):
-        for args in (["-j", "0"], ["-j", "x"], ["-p", "x*.py"]):
+        for args in (["-j", "0"], ["-j", "x"], ["-p", "x*.py"], ["--timeout", "-1"]):
             r = self.run_test(*args)
             self.assertEqual(r.returncode, 2, args)
             self.assertIn("usage: bin/test", r.stderr)

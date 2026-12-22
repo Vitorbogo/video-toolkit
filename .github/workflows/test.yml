@@ -1,19 +1,22 @@
 # The remote mirror of bin/ci for PRs: the suite on GitHub's merge of the PR into main (refs/pull/N/merge), so a PR
 # that only breaks once merged fails here even when its pusher skipped the pre-push hook. Synthetic media only (the
 # tests make it with lavfi), no models: the tests that need them skip, as on a clone without models/.
+# It runs on main too, after each merge: a PR's caches are its own, and PRs restore those of main.
 name: test
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
-  group: test-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 5
     env:
       # the ffmpeg release the toolkit is tested with on macOS; Ubuntu's apt has 6.1, whose AAC timing differs. A
       # dated BtbN build, not the rolling "latest", checked against the sha256 of the copy downloaded on 2026-12-21
@@ -22,10 +25,9 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        id: python
         with:
           python-version: "3.13"
-          cache: pip
-          cache-dependency-path: requirements.txt
       - name: ffmpeg
         run: |
           mkdir -p "$RUNNER_TEMP/ffmpeg"
@@ -33,11 +35,26 @@ jobs:
           echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/ffmpeg"
           echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
+      # the whole .venv, not pip's downloads: its python links to the exact interpreter, hence the version in the key
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        id: venv
+        with:
+          path: .venv
+          key: venv-${{ runner.os }}-${{ runner.arch }}-${{ steps.python.outputs.python-version }}-${{ hashFiles('requirements.txt') }}
       - name: .venv
+        if: steps.venv.outputs.cache-hit != 'true'
         run: python -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+      # the runner's timings (tests/runner.py), so it hands out the slowest module first; saved anew by each run
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .git/vtk-test-times.json
+          key: test-times-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: test-times-
       - name: versions
         run: |
           ffmpeg -version | head -n 1
           bin/py -c "from PIL import Image, features as f; print('Pillow', Image.__version__, 'freetype', f.version('freetype2'), 'raqm', f.check('raqm'))"
+      # every core: half is for the author's machine, and this one runs nothing else. A module's limit well inside the
+      # job's, so a hung one is named by the runner, not cut off with the job
       - name: suite
-        run: bin/test
+        run: bin/test -j "$(nproc)" --timeout 120
