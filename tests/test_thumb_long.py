@@ -69,13 +69,19 @@ class FaceFrom16x9(unittest.TestCase):
 
 @unittest.skipUnless(FF, "ffmpeg not installed")
 class LongCover(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.media = tempfile.mkdtemp()
+        cls.video = clip(os.path.join(cls.media, "clean.mp4"), "1920x1080")
+        cls.region = facestrip.strip(P, LONG, captions=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.media)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.d = self.tmp.name
-        self.video = clip(os.path.join(self.d, "clean.mp4"), "1920x1080")
-        self.region = facestrip.strip(P, LONG, captions=False)
-
-    def tearDown(self):
-        self.tmp.cleanup()
+        self.addCleanup(self.tmp.cleanup)
 
     def run_thumb(self, S, out="c", **kw):
         with quiet():
@@ -116,7 +122,7 @@ class LongCover(unittest.TestCase):
     def test_name_reads_the_kind_from_the_videos_preset(self):
         with mock.patch.object(video, "VIDEOS", self.d):
             os.mkdir(os.path.join(self.d, "long"))
-            shutil.move(self.video, os.path.join(self.d, "long", "clean.mp4"))
+            shutil.copy(self.video, os.path.join(self.d, "long", "clean.mp4"))
             with open(os.path.join(self.d, "long", "preset.json"), "w") as f:
                 json.dump({"base": "presets/camera-horizontal.json"}, f)
             with open(os.path.join(self.d, "long", "thumb.json"), "w") as f: json.dump(THREE, f)
@@ -128,13 +134,19 @@ class LongCover(unittest.TestCase):
 @unittest.skipUnless(FF, "ffmpeg not installed")
 class PictureInPicture(unittest.TestCase):
     """youtube-horizontal: the face strip is the 480x270 picture-in-picture box."""
+    @classmethod
+    def setUpClass(cls):
+        cls.media = tempfile.mkdtemp()
+        cls.video = clip(os.path.join(cls.media, "clean.mp4"), "1920x1080")
+        cls.region = facestrip.strip(P, PIP, captions=False)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.media)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.d = self.tmp.name
-        self.video = clip(os.path.join(self.d, "clean.mp4"), "1920x1080")
-        self.region = facestrip.strip(P, PIP, captions=False)
-
-    def tearDown(self):
-        self.tmp.cleanup()
+        self.addCleanup(self.tmp.cleanup)
 
     def run_thumb(self, S):
         with quiet():
@@ -203,7 +215,7 @@ class PictureInPicture(unittest.TestCase):
     def test_name_sheet_reads_the_videos_views(self):
         with mock.patch.object(video, "VIDEOS", self.d):
             vdir = os.path.join(self.d, "pip"); os.makedirs(os.path.join(vdir, video.RENDER))
-            shutil.move(self.video, os.path.join(vdir, "clean.mp4"))
+            shutil.copy(self.video, os.path.join(vdir, "clean.mp4"))
             with open(os.path.join(vdir, "preset.json"), "w") as f:
                 json.dump({"base": "presets/youtube-horizontal.json"}, f)
             with open(os.path.join(vdir, "thumb.json"), "w") as f: json.dump({"time_s": 1, "title": "t"}, f)
@@ -226,9 +238,18 @@ class DefaultZoom(unittest.TestCase):
 
 @unittest.skipUnless(FF, "ffmpeg not installed")
 class ShortUnchanged(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.media = tempfile.mkdtemp()
+        cls.video = clip(os.path.join(cls.media, "v.mp4"), "1080x1920")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.media)
+
     def test_a_short_makes_both_formats_written_as_drawn(self):
         with tempfile.TemporaryDirectory() as d:
-            v = clip(os.path.join(d, "v.mp4"), "1080x1920")
+            v = self.video
             S = {"time_s": 1, "face_x": 0.5, "title": "O chat acha que você é homem?", "variants": [{"name": "A"}]}
             region = facestrip.strip(P, SHORT)
             with quiet(): made = thumb.run(v, S, P, os.path.join(d, "c"), region=region, layout=SHORT)
@@ -245,7 +266,7 @@ class ShortUnchanged(unittest.TestCase):
     def test_only_youtube_over_an_old_covers_json_leaves_publish_refusing_the_missing_9x16(self):
         # covers.json written before thumb.py named the files: --only youtube cannot keep its 9:16 entry
         with tempfile.TemporaryDirectory() as d:
-            v = clip(os.path.join(d, "v.mp4"), "1080x1920")
+            v = self.video
             S = {"time_s": 1, "face_x": 0.5, "title": "Título", "variants": [{"name": "A"}]}
             out = os.path.join(d, "c"); os.mkdir(out)
             with open(os.path.join(out, "covers.json"), "w") as f:

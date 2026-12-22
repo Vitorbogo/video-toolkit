@@ -5,6 +5,7 @@
 import os, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vtk import cuts
 from vtk.render import EYE_LINE, zoom_crop
 from test_cuts import invariants

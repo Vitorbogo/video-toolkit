@@ -27,7 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media  # noqa: E402
-from vtk import (authors, chapters, cuts, ff, illustration, layout, postaudio, publish, render, thumb,  # noqa: E402
+from vtk import (authors, cuts, ff, illustration, layout, postaudio, publish, render, thumb,  # noqa: E402
                  timeline, transcribe_words, voice)
 
 FPS, AR = 30, 48000
@@ -266,9 +266,10 @@ class LongVideo(unittest.TestCase):
 
     def test_publish_md_carries_the_chapters_where_they_start(self):
         self.assertEqual((self.rc2, self.rc3), (0, 0), self.log["publish3"])
-        tl = timeline.Timeline(self.plan(), FPS)
-        want = chapters.stamps(chapters.parse(self.read("edit.json")["chapters"]), tl)
-        self.assertEqual(len(want), len(TOPICS))
+        # publish.md's own lines, not chapters.stamps() (the function publish.py calls): their times are read back
+        # against the .srt and the views in the next test
+        want = re.findall(r"^\d+:\d\d .+$", self.publish3, re.M)
+        self.assertEqual([line.split(" ", 1)[1] for line in want], [t for t, _ in TOPICS])
         self.assertTrue(want[0].startswith("0:00 "))
         for md in (self.publish2, self.publish3):
             self.assertIn("\n".join(want), md)

@@ -11,8 +11,8 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from test_cuts import PROBE, phrase, words
-from vtk import cuts, face, ff, illustration, levels, postaudio, render, sfx, thumb, video, voice
+from test_cuts import phrase, run_main, words
+from vtk import face, ff, illustration, levels, postaudio, render, sfx, thumb, video, voice
 
 SKILL = os.path.join(ROOT, ".claude", "skills", "edit-video", "SKILL.md")
 
@@ -114,17 +114,8 @@ class Scripts(Folder):
         inp, o, audio, cues, tl, punched = calls[0]
         return postaudio.mode(audio), list(cues), out
 
-    def test_postaudio_level_1_has_no_voice_chain_and_no_effects(self):
-        mode, cues, out = self.postaudio(1)
-        self.assertEqual((mode, cues), ("off", []))
-        self.assertIn("voice chain and loudness: skipped: level 1 (cuts); from level 2 (basic)", out)
-        self.assertIn("sound effects: skipped: level 1", out)
-
-    def test_postaudio_level_2_has_the_chain_and_no_effects(self):
+    def test_postaudio_level_2_has_the_chain_and_no_effects(self):  # levels 1 and 3: RenderAtEachLevel, for real
         self.assertEqual(self.postaudio(2)[:2], ("on", []))
-
-    def test_postaudio_level_3_mixes_the_effects(self):
-        self.assertEqual(self.postaudio(3)[:2], ("on", [{"t": 1.0, "sound": "click"}]))
 
     def test_voice_skips_at_level_1(self):
         self.level(1)
@@ -182,16 +173,10 @@ class Scripts(Folder):
 
 class Cuts(unittest.TestCase):
     """cuts.py refuses an invalid level before the slow part, and writes the same plan.json at every level."""
-    STUBS = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-
     def run_cuts(self, d, level):
         v = os.path.join(d, "videos", "x")
         dump({"level": level}, os.path.join(v, "edit.json"))
-        argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes", "--force"]
-        with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                mock.patch.multiple(cuts.ev, **self.STUBS), mock.patch.object(cuts.ff, "probe", PROBE), \
-                mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
-            cuts.main()
+        run_main(os.path.join(d, "videos"), "--video", "v.mov", "--name", "x", "--no-scenes", "--force")
         with open(os.path.join(v, "plan.json"), encoding="utf-8") as f: return f.read()
 
     def test_the_plan_is_the_same_at_every_level_and_an_invalid_one_is_refused(self):
@@ -213,17 +198,25 @@ class RenderAtEachLevel(Folder):
             {"s": 1.6, "e": 2.4, "z": 1.1, "ev": [[0, 0.6, "três"]]}]
     HOOK = {"text": "Oi", "style": "boxed", "until": 0.3}
 
+    @classmethod
+    def setUpClass(cls):
+        cls.media = tempfile.mkdtemp()
+        cls.rec = media.recording(os.path.join(cls.media, "rec.mp4"))
+        cls.panel = os.path.join(cls.media, "panel.mp4")
+        ff.run(["-y", "-f", "lavfi", "-i", "color=c=red:s=160x150:r=30:d=2", "-pix_fmt", "yuv420p", cls.panel])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.media)
+
     def setUp(self):
         super().setUp()
-        self.rec = media.recording(os.path.join(self.tmp.name, "rec.mp4"))
         pp = media.tiny_preset(os.path.join(self.dir, "preset.json"))
         with open(pp, encoding="utf-8") as f: P = json.load(f)
         dump({**P, "subtitles": {"size": 18, "outline": 2, "margin_v": 30, "max_chars_per_line": 14},
               "hook": {"top": 40, "margin_x": 10, "size": 16, "size_min": 10, "pad_x": 4, "pad_y": 2, "gap": 2,
                        "rule": 1}}, pp)  # sized for the 180x320 canvas
         dump(self.PLAN, os.path.join(self.dir, "plan.json"))
-        self.panel = os.path.join(self.tmp.name, "panel.mp4")
-        ff.run(["-y", "-f", "lavfi", "-i", "color=c=red:s=160x150:r=30:d=2", "-pix_fmt", "yuv420p", self.panel])
 
     def render(self, n):
         self.level(n, hook=self.HOOK)

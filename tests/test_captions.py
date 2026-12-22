@@ -8,7 +8,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import captions, cuts, lang
 
-SUB = json.load(open(os.path.join(ROOT, "presets/tiktok-vertical.json"), encoding="utf-8"))["subtitles"]
+with open(os.path.join(ROOT, "presets/tiktok-vertical.json"), encoding="utf-8") as f: SUB = json.load(f)["subtitles"]
 
 
 class Words(unittest.TestCase):
@@ -112,7 +112,7 @@ class Overlay(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             lst, height = captions.overlay({"ev": [[0.5, 1.5, "Teste da legenda."]], "wt": [[0.5, 0.9, 1.1]]},
                                           d, "c00-cap", SUB, 540, 0.5)
-            txt = open(lst, encoding="utf-8").read()
+            with open(lst, encoding="utf-8") as f: txt = f.read()
             self.assertTrue(txt.startswith("ffconcat version 1.0"))
             self.assertEqual(txt.count(".png'"), 6)  # leading empty + 3 words + trailing empty + required repeat
             self.assertEqual(height % 2, 0)

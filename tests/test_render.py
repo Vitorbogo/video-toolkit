@@ -418,6 +418,7 @@ FADE = 0.03  # the base preset's audio_fade_in_s / audio_fade_out_s
 
 
 REC = {}  # the module's one recording and preset: setUpModule
+SEEDS = {}  # Rendered.SEED -> the out folder of that render, made once: Rendered.setUpClass
 
 
 def setUpModule():
@@ -432,25 +433,33 @@ def tearDownModule():
 
 
 class Rendered(unittest.TestCase):
-    """One render_plan of PLAN (of the module's recording) into a temp dir, shared by the class."""
+    """One render_plan of PLAN (of the module's recording) into a temp dir, shared by the class. Classes with the
+    same SEED render the same PLAN and OPTS: each starts from a copy of one render's clips, so its own is a resume."""
     PLAN = None
     OPTS = {}
+    SEED = None
 
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         cls.video, cls.preset = REC["video"], REC["preset"]
         cls.out = os.path.join(cls.d, "out")
+        if cls.SEED:
+            if cls.SEED not in SEEDS:
+                SEEDS[cls.SEED] = cls.render(cls.PLAN, out=os.path.join(REC["d"], cls.SEED, "out"), **cls.OPTS).out
+            shutil.copytree(os.path.join(SEEDS[cls.SEED], render.CLIPS), os.path.join(cls.out, render.CLIPS))
         cls.result = cls.render(cls.PLAN, **cls.OPTS)
+        if cls.SEED and cls.result.rendered:  # PLAN or OPTS drifted from the seed's: every clip re-encoded
+            raise AssertionError(f"{cls.__name__} re-encoded {cls.result.rendered} from seed {cls.SEED!r}")
 
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.d)
 
     @classmethod
-    def render(cls, plan, **opts):
+    def render(cls, plan, out=None, **opts):
         with contextlib.redirect_stdout(io.StringIO()):
-            return render.render_plan(plan, preset.load(cls.preset), cls.video, cls.out, **opts)
+            return render.render_plan(plan, preset.load(cls.preset), cls.video, out or cls.out, **opts)
 
     def path(self, f):
         return os.path.join(self.out, f)
@@ -463,11 +472,11 @@ class RealRender(Rendered):
             {"s": 1.2, "e": 1.61, "ev": [[0, 0.4, "três"]], "blur": [[0.1, 0.3, 160, 0, 160, 120]]},
             {"s": 2.05, "e": 2.62, "z": 1.1, "ev": [[0, 0.5, "quatro"]]}]
     N = [12, 12, 17]
+    SEED = "plain"
 
     def test_frames_on_the_grid(self):
         self.assertEqual(list(render.check_plan(self.PLAN, 30)[0].frames), self.N)
-        self.assertEqual((self.result.clips, self.result.rendered, self.result.final),
-                         (3, [0, 1, 2], self.path("final.mov")))
+        self.assertEqual((self.result.clips, self.result.ready, self.result.final), (3, 3, self.path("final.mov")))
         fr = ff.frames(self.path("final.mov"))
         self.assertEqual(len(fr), sum(self.N))
         self.assertEqual(len({b.pts - a.pts for a, b in zip(fr, fr[1:])}), 1)  # constant frame rate
@@ -529,10 +538,9 @@ class RecordingTimeBlur(SlideFromAnotherMoment):
 
 @media.skip_without_ffmpeg
 class ResumeAndPreview(Rendered):
-    PLAN = RealRender.PLAN
+    PLAN, SEED = RealRender.PLAN, RealRender.SEED
 
     def test_only_what_changed_is_redone(self):
-        self.assertEqual(self.result.rendered, [0, 1, 2])
         self.assertEqual(self.render(self.PLAN).rendered, [])
         r = self.render([self.PLAN[0], dict(self.PLAN[1], ev=[[0, 0.4, "other"]])])
         self.assertEqual((r.clips, r.rendered), (2, [1]))
@@ -625,11 +633,15 @@ class CleanRendered(Rendered):
 
     SMALL = {"size": 18, "outline": 2, "margin_v": 30, "max_chars_per_line": 14}  # captions low on the slide
 
+    SEED = "clean"
+
     @classmethod
-    def render(cls, plan, **opts):
+    def render(cls, plan, out=None, **opts):
         P = preset.merge(preset.load(cls.preset), {"subtitles": cls.SMALL})
+        out = out or cls.out
         with contextlib.redirect_stdout(io.StringIO()):
-            return render.render_plan(plan, P, cls.video, cls.out, clean_video=os.path.join(cls.d, "clean.mp4"), **opts)
+            return render.render_plan(plan, P, cls.video, out, clean_video=os.path.join(os.path.dirname(out), "clean.mp4"),
+                                      **opts)
 
 
 @media.skip_without_ffmpeg
@@ -663,9 +675,12 @@ class CleanResume(CleanRendered):
         self.assertTrue(os.path.exists(r.clean))
 
     def test_an_unfinished_run_leaves_no_stale_clean_video(self):
-        r = self.render(self.PLAN[:1] + [dict(self.PLAN[1], z=1.1)], budget=0)
+        d = os.path.join(self.d, "unfinished")  # its own copy: piece 1 at z=1.1 deletes the clean clip the other test reads
+        shutil.copytree(self.out, os.path.join(d, "out")); shutil.copy(self.result.clean, d)
+        self.assertTrue(os.path.exists(os.path.join(d, "clean.mp4")))
+        r = self.render(self.PLAN[:1] + [dict(self.PLAN[1], z=1.1)], out=os.path.join(d, "out"), budget=0)
         self.assertEqual((r.final, r.clean), (None, None))
-        self.assertFalse(os.path.exists(os.path.join(self.d, "clean.mp4")))
+        self.assertFalse(os.path.exists(os.path.join(d, "clean.mp4")))
 
 
 HOOK = {"text": "Hook", "style": "boxed", "until": 0.6}
@@ -692,7 +707,9 @@ class HookTiming(unittest.TestCase):
         self.assertEqual(self.ends(JPLAN, None), [None, None])
 
 
-class HookHash(Resume):
+class HookHash(unittest.TestCase):
+    setUp, tearDown, h = Resume.setUp, Resume.tearDown, Resume.h  # Resume's fixture, not its tests
+
     def test_the_hook_changes_only_the_captioned_clip(self):
         hk = lambda **kw: dict({"spec": HOOK, "end": 0.6}, **kw)
         base = self.h()
@@ -705,13 +722,14 @@ class HookHash(Resume):
 
 
 class HookRendered(CleanRendered):
-    PLAN = JPLAN
+    PLAN, SEED = JPLAN, "hook"
 
     @classmethod
-    def render(cls, plan, **opts):
+    def render(cls, plan, out=None, **opts):
         P = preset.merge(preset.load(cls.preset), {"subtitles": cls.SMALL, "hook": SMALL_HOOK})
+        out = out or cls.out
         with contextlib.redirect_stdout(io.StringIO()):
-            return render.render_plan(plan, P, cls.video, cls.out, clean_video=os.path.join(cls.d, "clean.mp4"),
+            return render.render_plan(plan, P, cls.video, out, clean_video=os.path.join(os.path.dirname(out), "clean.mp4"),
                                       **dict({"hook": HOOK}, **opts))
 
     def white(self, path, t, k=1):
@@ -733,7 +751,6 @@ class Hook(HookRendered):
             self.assertLess(self.white(final, t), 0.05, t)
 
     def test_clean_mp4_has_no_hook(self):
-        self.assertEqual(self.result.rendered, [0, 1])
         for t in (0.1, 0.5):
             self.assertLess(self.white(self.result.clean, t), 0.05, t)
 

@@ -110,9 +110,10 @@ class ThumbAuto(unittest.TestCase):
             p = os.path.join(d, "face.json")
             with open(p, "w") as f: json.dump({"video": "final.mp4", "strip": on_final, "candidates": []}, f)
             self.assertEqual(thumb.read_face(p, "final.mp4", dict(on_final))["strip"], on_final)
-            with self.assertRaises(SystemExit) as e:
+            with self.assertRaises(SystemExit) as e, quiet() as out:
                 thumb.read_face(p, "clean.mp4", dict(on_final, h=864))
             self.assertIn("face.py", str(e.exception)); self.assertIn("face_region or layout", str(e.exception))
+            self.assertIn("made from final.mp4, not clean.mp4", out.getvalue())
 
 
 class Edge(unittest.TestCase):
