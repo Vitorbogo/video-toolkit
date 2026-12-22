@@ -207,7 +207,10 @@ class Ci(unittest.TestCase):
         deadline = time.time() + 30
         while not os.path.exists(hang) and time.time() < deadline and p.poll() is None: time.sleep(0.05)
         self.assertTrue(os.path.exists(hang), "the merged suite never started")
-        os.killpg(p.pid, signal.SIGKILL); p.wait(timeout=30)
+        # bin/ci first: killpg reaches the group one process at a time, and a bin/ci that outlives its killed suite
+        # by a moment, under load, cleans up as after a failure
+        os.kill(p.pid, signal.SIGKILL); p.wait(timeout=30)
+        os.killpg(p.pid, signal.SIGKILL)   # its suite, still sleeping
         [stale] = os.listdir(self.scratch)
         alive = os.path.join(self.scratch, "vtk-ci.alive1")   # its bin/ci (this test's process) still runs
         elsewhere = os.path.join(self.tmp, "vtk-ci.other1")   # not in bin/ci's temp dir

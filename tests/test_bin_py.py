@@ -69,7 +69,7 @@ class BinPy(unittest.TestCase):
         os.makedirs(os.path.join(decoy, "bin"))
         self.env["CDPATH"] = decoy
         self.assertEqual(self.run_in(tree, "bin/py", "-V").stdout, "main -V\n")
-        self.assertEqual(self.run_in(tree, "bin/test").stdout, "main -m unittest discover tests\n")
+        self.assertEqual(self.run_in(tree, "bin/test").stdout, "main tests/runner.py\n")
 
     def test_outside_git_its_own_venv(self):
         write(os.path.join(self.main, ".venv", "bin", "python"), STUB.format(tag="own"))
@@ -83,14 +83,14 @@ class BinPy(unittest.TestCase):
         self.assertIn("python3 -m venv .venv && .venv/bin/pip install -r requirements.txt", r.stderr)
         self.assertFalse(os.path.exists(self.mark), "the system python ran")
 
-    def test_bin_test_discovers_or_runs_the_modules_given(self):
+    def test_bin_test_runs_the_runner_from_the_checkout_root(self):
+        """What the runner does with its arguments: tests/test_runner.py."""
         write(os.path.join(self.main, ".venv", "bin", "python"), STUB.format(tag="py"))
         tree = self.repo_with_worktree()
         os.makedirs(os.path.join(tree, "src"))
         run = lambda *a: self.run_in(os.path.join(tree, "src"), "../bin/test", *a).stdout
-        self.assertEqual(run(), "py -m unittest discover tests\n")
-        self.assertEqual(run("-v", "-k", "caption"), "py -m unittest discover tests -v -k caption\n")
-        self.assertEqual(run("tests.test_render", "-v"), "py -m unittest tests.test_render -v\n")
+        self.assertEqual(run(), "py tests/runner.py\n")
+        self.assertEqual(run("-j", "1", "-k", "a b"), "py tests/runner.py -j 1 -k a b\n")
 
 
 if __name__ == "__main__":
