@@ -34,8 +34,6 @@ SR, FR, TOK = 16000, 0.02, 0.08      # model rate; silence detection frame; mode
 PUNCT = set(".,;:?!…")
 
 
-# ---------- audio and silences ----------
-
 def decode(path):
     """Any audio/video -> float32 mono 16 kHz. A 16-bit mono 16 kHz WAV is read directly; the rest goes through ffmpeg."""
     if path.lower().endswith(".wav"):
@@ -96,8 +94,6 @@ def windows(runs, db, win=25.0, lo=15.0, fr=FR):
         else: out.append([s, e])
     return out
 
-
-# ---------- tokens -> words ----------
 
 def words_of(tokens, timestamps, durations=None, offset=0.0):
     """Parakeet tokens -> [{w, start, end}]. A token with a leading space starts a word; punctuation sticks to the
@@ -199,8 +195,6 @@ def old_clock(out_dir):
     return (f"{tp} is from before the picture's clock and {ep} was written against it. First bring both onto the clock "
             "(bin/py src/vtk/clock.py --name <name> --video RECORDING.mov), then transcribe again.")
 
-
-# ---------- model ----------
 
 def check_model(d):
     miss = [f for f in MODEL_FILES if not os.path.isfile(os.path.join(d, f))]

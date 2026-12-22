@@ -56,8 +56,8 @@ A step is over when its **done when** holds, not when its agent replies.
   `git fetch origin {BRANCH} && git checkout -B fix-{N} FETCH_HEAD`, then push it as a fast-forward with
   `git push origin HEAD:{BRANCH}`.
 - **The pre-push hook** refuses to push anything but the checkout's HEAD: `HEAD:{BRANCH}` passes, another local
-  branch does not. The hook runs `bin/ci --merged` (about 2.5 to 3.5 min), so give `git push` a command timeout of at
-  least 5 min, and don't run `bin/ci --merged` again by hand before pushing.
+  branch does not. The hook runs `bin/ci --merged` (about 40 s on an Apple M4, more under load), so give `git push`
+  a command timeout of at least 5 min, and don't run `bin/ci --merged` again by hand before pushing.
 - **Git config is shared** by every worktree of the clone, and so is the stash. An agent leaves `git config` alone:
   to try a hook, use a temp repo, or `git -c core.hooksPath=<dir> push` for one command. To set work aside, make a
   WIP commit, not a stash.
@@ -105,10 +105,10 @@ Rules that bind you:
 Git: branch `{BRANCH}` from the current origin/main. If the branch is checked out in another worktree, work on a
 local branch and push with `git push origin HEAD:{BRANCH}`. Small commits; each message ends with the line
 {TRAILER}
-The pre-push hook runs `bin/ci --merged` (2.5-3.5 min): give `git push` a timeout of at least 5 min, and don't run
-bin/ci by hand before it. Open the PR with `gh pr create --base main`, titled "{T}: <short title> (#{N})". Body:
-what changed and why, Deviations (if any), how you tested (commands and result counts), "Closes #{N}.", and the
-last line exactly:
+The pre-push hook runs `bin/ci --merged` (about 40 s, more under load): give `git push` a timeout of at least
+5 min, and don't run bin/ci by hand before it. Open the PR with `gh pr create --base main`, titled
+"{T}: <short title> (#{N})". Body: what changed and why, Deviations (if any), how you tested (commands and result
+counts), "Closes #{N}.", and the last line exactly:
 {FOOTER}
 Never push to main, never merge, never force-push, never write git config, never watch the PR.
 
@@ -125,7 +125,7 @@ are independent: find real problems.
 Read `gh pr view {P}`, `gh pr diff {P}`, `gh issue view {N}`, `gh issue view {E}` (its "Decisions" are settled),
 CODING_STANDARDS.md, CLAUDE.md and GLOSSARY.md. Check out the head in your worktree (`gh pr checkout` fails when
 the branch is checked out elsewhere): `git fetch origin pull/{P}/head && git checkout --detach FETCH_HEAD`, and
-note its SHA. Run `bin/ci --merged`: the suite at the head, then merged with origin/main (a PR can be green on its
+note its SHA. Run `bin/ci --merged`: the suite on the head merged with origin/main (a PR can be green on its
 head and red once merged). Also read `gh pr checks {P}`. Run the new code paths yourself where cheap, with lavfi
 media in a temp dir, never under videos/. Python only through `bin/py`.
 
@@ -162,9 +162,9 @@ Findings to fix:
 Prove each fix with a mutation: undo the fix (or break the guarded code), see its test fail, restore it. A finding
 you think is wrong: leave the code, and say why in the PR body. Commit with each message ending in the line
 {TRAILER}
-then push: the pre-push hook runs `bin/ci --merged` (2.5-3.5 min), so give `git push` a timeout of at least 5 min,
-and don't run bin/ci by hand before it. Update the PR body for what changed. Never push to main, never merge, never
-write git config, never watch the PR.
+then push: the pre-push hook runs `bin/ci --merged` (about 40 s, more under load), so give `git push` a timeout
+of at least 5 min, and don't run bin/ci by hand before it. Update the PR body for what changed. Never push to main,
+never merge, never write git config, never watch the PR.
 
 Reply with what you changed for each finding, the mutation table (finding, mutation, caught/missed), the test
 counts, then as the very last line: PR <full URL>, head <SHA>, checks and reviews <state>.

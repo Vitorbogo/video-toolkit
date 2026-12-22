@@ -1,13 +1,15 @@
 #!/bin/sh
 # The local CI: the checks to pass before a push or a PR, run by the pre-push hook (.githooks/pre-push).
 # Stages in order, stopping at the first that fails; one line per stage, and for a failed one its failing tests and
-# its log (in this checkout's git dir, overwritten each run).
+# its log (in this checkout's git dir, overwritten each run). The suites run under nice, so foreground work keeps
+# priority; a fetch or merge does not.
 #   bin/ci              the suite (bin/test) in this checkout, as it is (uncommitted changes included)
-#   bin/ci --merged     then HEAD merged with origin/main (fetched first) in a temporary detached worktree, and the
-#                       suite there: a branch green on its own can be red once merged. Skipped when HEAD already
-#                       contains origin/main and nothing is uncommitted (the suite above ran on that very tree).
-#                       Leaves no worktree, branch or stash behind, Ctrl-C included.
-#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow)
+#   bin/ci --merged     instead, the suite once on the tree that will land: HEAD merged with origin/main (fetched
+#                       first) in a temporary detached worktree, since a branch green on its own can be red once
+#                       merged. Uncommitted changes are not part of it (a push does not send them), and its line
+#                       says so. In the checkout itself when HEAD already contains origin/main and nothing is
+#                       uncommitted. Leaves no worktree, branch or stash behind, Ctrl-C included.
+#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow), in this checkout as it is (with --merged too)
 # git runs a hook with GIT_DIR (from a linked worktree, <repo>/.git/worktrees/<name>): inherited, it would point every
 # git command here, the merge in the temporary worktree included, at the pushing checkout
 unset $(git rev-parse --local-env-vars)
@@ -23,13 +25,19 @@ done
 logs=$(git rev-parse --path-format=absolute --git-dir)/ci || exit 1
 mkdir -p "$logs" || exit 1
 
-tmp=
+tmp= signal=
+# the EXIT trap. A Ctrl-C or TERM landing mid-cleanup (#160: one reaching bin/ci a moment after its killed suite)
+# would run the INT trap's exit inside this one and leave $tmp: here it only sets the exit status, given once $tmp
+# is gone
 cleanup() {
-  [ -n "$tmp" ] || return 0
-  git worktree remove --force "$tmp/tree" >/dev/null 2>&1
-  rm -rf "$tmp"
-  git worktree prune
-  tmp=
+  trap 'signal=130' INT; trap 'signal=143' TERM
+  if [ -n "$tmp" ]; then
+    git worktree remove --force "$tmp/tree" >/dev/null 2>&1
+    rm -rf "$tmp"
+    git worktree prune
+    tmp=
+  fi
+  [ -z "$signal" ] || exit "$signal"
 }
 trap cleanup EXIT
 trap 'echo "bin/ci: interrupted" >&2; exit 130' INT
@@ -50,7 +58,7 @@ done
 # stage <name> <log> <dir> <command...>: runs the command in dir, prints the stage's line; fails when it does
 stage() {
   name=$1 log=$logs/$2 dir=$3; shift 3
-  (cd "$dir" && env "$@") >"$log" 2>&1
+  (cd "$dir" && nice -n 10 env "$@") >"$log" 2>&1
   status=$?
   ran=$(sed -n 's/^Ran \([0-9]*\) tests* in .*/\1/p' "$log" | tail -n 1)
   result=$(grep -E '^(OK|FAILED)( \(.*\))?$' "$log" | tail -n 1)
@@ -66,17 +74,19 @@ stage() {
   return 1
 }
 
-stage suite suite.log . bin/test || exit 1
-
-if [ -n "$merged" ]; then
+if [ -z "$merged" ]; then
+  stage suite suite.log . bin/test || exit 1
+else
   name="merged with origin/main"
   git fetch -q origin main 2>"$logs/fetch.log" \
     || echo "$name: fetch failed, using the local origin/main ($logs/fetch.log)"
   main=$(git rev-parse -q --verify 'origin/main^{commit}') || { echo "$name: FAILED (no origin/main)"; exit 1; }
   head=$(git rev-parse HEAD) || exit 1
-  if git merge-base --is-ancestor "$main" "$head" && [ -z "$(git status --porcelain)" ]; then
-    echo "$name: OK (HEAD contains origin/main $(git rev-parse --short "$main"), nothing uncommitted: the suite above)"
+  uncommitted=$(git status --porcelain) || exit 1
+  if [ -z "$uncommitted" ] && git merge-base --is-ancestor "$main" "$head"; then
+    stage "suite (HEAD contains origin/main $(git rev-parse --short "$main"))" suite.log . bin/test || exit 1
   else
+    [ -z "$uncommitted" ] || name="$name (uncommitted changes not tested)"
     tmp=$(mktemp -d "$tmpbase/vtk-ci.XXXXXX") || exit 1
     echo $$ >"$tmp/pid"   # whose it is, for the sweep above
     git worktree add -q --detach "$tmp/tree" "$main" >"$logs/merge.log" 2>&1 \
