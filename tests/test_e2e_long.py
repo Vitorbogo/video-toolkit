@@ -44,6 +44,7 @@ TOPICS = [
                     "Thanks for watching, and see you in the next one."]),
 ]
 GAP, PAUSE, TOPIC_GAP, START = 0.7, 1.8, 1.0, 0.6  # silences between sentences (s); a long one after the first "um"
+BITS = 12  # of a frame counter (recording): 4096 frames, 136 s
 SAY = shutil.which("say")
 MODEL = os.path.isdir(transcribe_words.MODEL)
 SPEECH = bool(SAY and MODEL) and not os.environ.get("VTK_E2E_NO_SPEECH")  # 1: the fixture path on a Mac
@@ -107,12 +108,17 @@ def speech(folder):
     return path, spans, total, words
 
 
-def recording(folder, wav, total):
-    """rec.mp4: a 1920x1080 screen (testsrc2) with a 480x270 camera window (testsrc, another picture) at 1392,762."""
-    rec = os.path.join(folder, "rec.mp4")
+def recording(folder, wav, total, counters=()):
+    """rec.mp4: a 1920x1080 screen (testsrc2) with a 480x270 camera window (testsrc, another picture) at 1392,762.
+    counters: boxes (x, y, w, h) that show the frame's number in BITS black or white cells, the lowest bit first."""
+    rec, graph, last = os.path.join(folder, "rec.mp4"), "[0:v][1:v]overlay=1392:762[v]", "v"
+    for n, (x, y, w, h) in enumerate(counters):
+        graph += (f";nullsrc=s={BITS}x1:r={FPS}:d={total:.3f},format=gray,geq=lum='255*mod(floor(N/pow(2,X)),2)',"
+                  f"scale={w}:{h}:flags=neighbor,format=yuv420p[n{n}];[{last}][n{n}]overlay={x}:{y}[v{n}]")
+        last = f"v{n}"
     ff.run(["-y", "-f", "lavfi", "-i", f"testsrc2=s=1920x1080:r={FPS}:d={total:.3f}",
             "-f", "lavfi", "-i", f"testsrc=s=480x270:r={FPS}:d={total:.3f}", "-i", wav,
-            "-filter_complex", "[0:v][1:v]overlay=1392:762[v]", "-map", "[v]", "-map", "2:a",
+            "-filter_complex", graph, "-map", f"[{last}]", "-map", "2:a",
             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", rec])
     return rec
 

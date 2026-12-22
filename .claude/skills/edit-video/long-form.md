@@ -115,3 +115,5 @@ has no screen: `screen_banner` there is refused (its screen box would show the c
 `publish.py` puts the chapters into the YouTube description as `0:00 Title` lines (final time) and lists the `.srt`;
 `publish.md` has no TikTok section (`meta.json` needs no TikTok caption or hashtags). Skill `publish-video` has a long
 video's title, description, cover and numbers.
+
+Once it is delivered, offer Shorts made from it, once: `shorts-from-long.md`, in this folder.
