@@ -16,8 +16,9 @@ SKILL = [os.path.join(ROOT, ".claude", "skills", "edit-video", f) for f in ("SKI
 # language preset, and zoom_plan gets its own {"style", "punch_in"} (from --zoom)
 NOT_EDIT = {"short_words", "punch_in"}
 PAUSES_KEYS = ("max",)  # the keys inside "pauses" (engine.plan_spans reads only "max")
-# EDIT_KEYS keys step 4 doesn't list because another step writes them: "author" (with "level", step 1's answers)
-NOT_IN_STEP4 = {"author"}
+# EDIT_KEYS keys step 4 doesn't list because the agent doesn't write them there: "author" (with "level", step 1's
+# answers), "derived" (src/vtk/derive.py writes it)
+NOT_IN_STEP4 = {"author", "derived"}
 
 
 def source(name):

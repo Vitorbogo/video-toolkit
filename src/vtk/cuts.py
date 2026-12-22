@@ -135,6 +135,16 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale), and
                             by render.py with an illustration (--panel, drawn at 1920x1080: no upscaling). The
                             preview stays light; the covers stay 1280x720. Left out: the preset's canvas
+  "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [[312.4, 330.02], [331.5, 358.1]]}  a Short made
+                            from a stretch of an edited long video, with no new recording. src/vtk/derive.py writes it,
+                            never by hand (form: src/vtk/derived.py). The cuts start from "pieces", the ones approved in
+                            the long video, and no automatic cut runs (craft rule: on another crop and fps the engine
+                            decides other cuts than the approved ones). The Short's own "cut" and "trim" take more
+                            away (to get it under "max_duration"), a cut sentence with its silences; the other keys work
+                            as on any short, except the ones that do nothing here (DERIVED_REFUSES), refused before the
+                            slow part, as is a preset of kind "long". An edge moves by less than a frame, onto the
+                            Short's grid: never into a kept word; off a removed one unless that would clip the kept.
+                            edit-plan.md measures the range and lists only what the Short itself removes
 A short hesitation inside a sentence is not cut when the cut would leave a piece under 1.5 s or a visible face jump
 (craft rule, src/vtk/pauses.py): the pause stays whole, listed under "Pauses kept" in edit-plan.md; not when a sound
 at speech level is in it (a stutter the transcript missed: the warning says so). A "trim" over it wins. Such a
@@ -177,6 +187,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import caption_text
 from vtk import chapters
 from vtk import clock
+from vtk import derived
 from vtk import engine as ev
 from vtk import ff
 from vtk import hook
@@ -218,6 +229,14 @@ EDIT_KEYS += ("chapters",)  # a long video's (src/vtk/chapters.py): the review b
 EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
 EDIT_KEYS += ("punch",)  # listed here (edit-plan.md "Punch-in"), drawn by render.py (src/vtk/punch.py)
 EDIT_KEYS += ("resolution",)  # checked here against the recording, used by render.py's final render (preset.output_scale)
+EDIT_KEYS += ("derived",)  # a Short made from a long video (src/vtk/derived.py), written by src/vtk/derive.py
+# a derived Short: the keys that only steer the automatic cuts, which don't run on it, and a long video's own
+DERIVED_REFUSES = ("keep", "pause", "style", "pauses", "stutters", "retakes", "voiced_gaps", *PRESET_LISTS, "chapters",
+                   "shots")
+NO_AUTO = {**{k: [] for k in PRESET_LISTS}, "stutters": False, "retakes": False, "voiced_gaps": False,
+           "pauses": {"max": math.inf}}  # the engine's spec with every automatic cut off
+CARRIED = "cut in the long video"  # a derived Short's reason for a word the long video's cuts removed
+GRID_SLACK = 0.02  # frames: an edge this close to the grid is on it (plan.json rounds its times)
 
 
 def inside(w, a, b):
@@ -307,12 +326,12 @@ class Removal(NamedTuple):
     guessed: bool = False  # it removes a retake the engine guessed (engine.GUESSED_RETAKE): no cue confirmed it
 
 
-def removals(words, reason, spans, total, trims=(), fps=30.0):
+def removals(words, reason, spans, total, trims=(), fps=30.0, start=0.0):
     """Removals from the final pieces (opening, gaps, end): [Removal].
     Reasons = those of the removed words inside, "trim" if an edit.json trim covers the gap, and "silence" when most
     of it has no word. A gap under MIN_ROW (or one frame) is no row: it shows as "0.0 s" and there is nothing to
-    review (an opening of one frame; a gap between pieces is at least MIN_GAP)."""
-    b = [0.0] + [t for s, e in spans for t in (s, e)] + [total]
+    review (an opening of one frame; a gap between pieces is at least MIN_GAP). start/total: the stretch it covers."""
+    b = [start] + [t for s, e in spans for t in (s, e)] + [total]
     out = []
     for x, y in zip(b[::2], b[1::2]):
         if y - x < max(MIN_ROW, 1 / fps) - 1e-6: continue
@@ -363,6 +382,69 @@ def automatic(words, reason, spec, total, fps, db, floor, blacks, scenes, ends, 
     return spans
 
 
+def in_pieces(w, pieces):
+    """Is word w in one of the pieces: its middle is (as removals() places a word)."""
+    return any(s <= (w["start"] + w["end"]) / 2 < e for s, e in pieces)
+
+
+def on_grid(pieces, words, reason, ends, fps):
+    """A derived Short's pieces on its frame grid (a long video at 60 fps, a Short at 30): each edge moves by less than
+    a frame. In order of weight: no kept voice of the piece is lost (ends: engine.voice_ends), it isn't made shorter
+    than MIN_PIECE, no other word gets in, then nothing else the long video removed does (a trimmed click has no
+    word)."""
+    def sides(t):
+        near = round(t * fps)
+        return [near / fps] if abs(t * fps - near) <= GRID_SLACK else [snap(t, fps, math.floor), snap(t, fps, math.ceil)]
+
+    def cost(s, e, x, y):
+        lost = sum(max(0.0, max(0.0, min(v, e) - max(u, s)) - max(0.0, min(v, y) - max(u, x)))
+                   for u, v in ((w["start"], v) for w, v, r in zip(words, ends, reason) if r is None))
+        others = sum(max(0.0, overlap(x, s, w)) + max(0.0, overlap(e, y, w))
+                     for w in words if not in_pieces(w, [(s, e)]))
+        return round(lost, 3), y - x < MIN_PIECE - 1e-6, round(others, 3), max(0.0, s - x) + max(0.0, y - e)
+
+    return [min(((x, y) for x in sides(s) for y in sides(e)), key=lambda p: cost(s, e, *p)) for s, e in pieces]
+
+
+def carried(D, words, reason, spec, total, fps, db, floor, blacks, scenes, ends, speech, warnings):
+    """A derived Short's pieces: the long video's (D.pieces) on this fps, less what the Short's own "cut" and "trim"
+    take (reason: theirs, CARRIED for the words the long video removed; updated in place). The engine places only the
+    cuts of the Short's own words, with its beat; a join of the long video stays where it was approved,
+    also under MIN_GAP (a short trim); two pieces the grid makes touch become one (finish())."""
+    spans = on_grid(D.pieces, words, reason, ends, fps)
+    mine = [i for i, r in enumerate(reason) if r != CARRIED]  # the engine never sees the words the long video removed
+    ws, rs = [words[i] for i in mine], [reason[i] for i in mine]
+    if None not in rs: return []
+    if any(rs):
+        keep, _ = ev.plan_spans(ws, rs, spec, total, fps, list(db), floor, list(blacks), list(scenes),
+                                ends=[ends[i] for i in mine], speech=speech)
+        # an opening or an ending the Short didn't cut is the approved one, not the engine's
+        if rs[0] is None: keep[0] = (0.0, keep[0][1])
+        if rs[-1] is None: keep[-1] = (keep[-1][0], total)
+        spans = [(max(s, a), min(e, b)) for s, e in spans for a, b in keep if min(e, b) - max(s, a) > 1e-6]
+        spans = exclude(ws, rs, spans, fps)
+        for i, r in zip(mine, rs): reason[i] = r  # exclude may bring a word back
+    spans = trim(words, reason, spans, spec.get("trim", []), fps, warnings)
+    return finish(words, reason, spans, fps, total, warnings)
+
+
+def approved_joins(spans, D, fps):
+    """The joins n (spans[n] | spans[n + 1]) that are the long video's own: both sides less than a frame from one of its
+    cuts. The others are the Short's. Empty without D (derived.parse)."""
+    near = lambda x, y: abs(x - y) < 1 / fps - 1e-6
+    holes = [(p[1], q[0]) for p, q in zip(D.pieces, D.pieces[1:])] if D else []
+    return {n for n, (p, q) in enumerate(zip(spans, spans[1:]))
+            if any(near(p[1], a) and near(q[0], b) for a, b in holes)}
+
+
+def own_removals(words, reason, spans, D, trims, fps):
+    """removals() of a derived Short: only what it takes out of the long video's pieces."""
+    approved = {spans[n][1] for n in approved_joins(spans, D, fps)}
+    ours = [(w, r) for w, r in zip(words, reason) if r != CARRIED]
+    rows = removals([w for w, _ in ours], [r for _, r in ours], spans, D.pieces[-1][1], trims, fps, D.pieces[0][0])
+    return [r for r in rows if r.start not in approved]
+
+
 def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(), max_chars=60, zoom=0,
            warnings=None, *, lang, mouth=None, jcuts=None, line_chars=None, jump=None, held=None,
            sounds=None, tail=None, capped=None, slide=True):
@@ -380,26 +462,34 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     (list) gets [(recording time, seconds heard, why)] for each pause kept whole or held (edit-plan.md); 'sounds'
     (list) gets pauses.stray(): the sounds at speech level heard in the kept pauses, for review (edit-plan.md).
     tail = tails.tail_meter(...) (None: not measured, no tail capped): each hard cut's piece ends before the mouth
-    opens in its kept tail (src/vtk/tails.py); 'capped' (list) gets [(old end = the cut, new end, why)] (edit-plan.md)."""
+    opens in its kept tail (src/vtk/tails.py); 'capped' (list) gets [(old end = the cut, new end, why)] (edit-plan.md).
+    With edit.json's "derived" the pieces come from it (carried()), 'removed' is what the Short itself removes, and
+    'jump', 'held' and 'sounds' are not used: the pauses were reviewed in the long video."""
     warnings = [] if warnings is None else warnings
     lang_preset = lng.load(lang)
     spec = {**edit, **{k: lang_preset[k] + [x for x in edit.get(k, []) if x not in lang_preset[k]]
                        for k in PRESET_LISTS},
             "short_words": lang_preset["short_words"]}
-    for it in spec.get("cut", []):
-        if not any(inside(w, float(it[0]), float(it[1])) for w in words):
-            warnings.append(f"cut {it[0]}-{it[1]} catches no whole word (range without words: use \"trim\")")
+    D = derived.parse(edit)
+    if D: spec.update(NO_AUTO)
     reason, maybe = ev.mark(words, spec)
     for it in spec.get("trim", []):
         for i, w in enumerate(words):
             if inside(w, float(it[0]), float(it[1])): reason[i] = reason[i] or "trim: " + (it[2] if len(it) > 2 else "by hand")
+    if D: reason = [r if in_pieces(w, D.pieces) else CARRIED for w, r in zip(words, reason)]
+    for it in spec.get("cut", []):
+        if not any(r != CARRIED and inside(w, float(it[0]), float(it[1])) for w, r in zip(words, reason)):
+            warnings.append(f"cut {it[0]}-{it[1]} catches no whole word (range without words: use \"trim\")")
     # one speech level and one set of voice ends for the whole decision, on the words marked to stay: plan_spans
     # (every pass), the J/L-cut context and stray() read the same ones
     speech = ev.speech_level(db, words, reason) if db else None
     vends = ev.voice_ends(words, reason, list(db), floor, total, speech)
     asked = pauses.requested(words, reason, spec.get("pause", []), fps, spec.get("trim", []), warnings)
-    spans = automatic(words, reason, spec, total, fps, db, floor, blacks, scenes, vends, speech, asked, jump,
-                      [] if held is None else held, warnings)
+    if D:
+        spans = carried(D, words, reason, spec, total, fps, db, floor, blacks, scenes, vends, speech, warnings)
+    else:
+        spans = automatic(words, reason, spec, total, fps, db, floor, blacks, scenes, vends, speech, asked, jump,
+                          [] if held is None else held, warnings)
     if not spans: sys.exit("cuts: no piece left; check 'cut' and 'trim' in edit.json")
     if "intro" in spec:
         t = max(0.0, snap(float(spec["intro"]), fps))
@@ -410,13 +500,14 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if t > spans[-1][1]: spans[-1] = (spans[-1][0], round(t, 6))
         else: warnings.append(f"outro {t:.2f} s is not after the last piece ({spans[-1][1]:.2f} s): ignored")
     if tail is not None:  # craft rule (tails.py): the kept tail ends before the mouth opens
-        # joins the author decided keep their tail: a pause held in edit.json, a J/L-cut asked there
+        # joins the author decided keep their tail: a pause held in edit.json, a J/L-cut asked there, the long video's
         rough = [{"s": s, "e": e} for s, e in spans]
         leave = {n for n in range(len(spans) - 1) if any(spans[n][0] <= words[p]["end"] < spans[n][1] for p in asked)}
         leave |= {jcut.nearest_join(rough, jcut.parse(it)[0]) for it in spec.get("jcut", []) + spec.get("lcut", [])}
+        leave |= approved_joins(spans, D, fps)
         spans = tails.cap(spans, words, reason, vends, removals(words, reason, spans, total, spec.get("trim", []), fps),
                           tail, fps, [] if capped is None else capped, MIN_PIECE, leave)
-    if sounds is not None: sounds += pauses.stray(words, reason, spans, list(db), floor, total, vends, speech)
+    if sounds is not None and not D: sounds += pauses.stray(words, reason, spans, list(db), floor, total, vends, speech)
     removed = removals(words, reason, spans, total, spec.get("trim", []), fps)
     first = {w["start"]: i for i, w in reversed(list(enumerate(words)))}
     maybe = [m for m in maybe if not all(reason[first[m[0]]:first[m[0]] + len(m[1].split())])]
@@ -478,7 +569,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         if min(gap) > 0:
             warnings.append(f"blur {t0}-{t1}: outside the footage of the kept pieces (kept for a later J/L-cut)")
         plan[gap.index(min(gap))].setdefault("blur_rec", []).append([t0, t1] + box)
-    return plan, removed, maybe
+    return plan, own_removals(words, reason, spans, D, spec.get("trim", []), fps) if D else removed, maybe
 
 
 def resolve_lang(edit, transcript):
@@ -492,6 +583,23 @@ def check_max_duration(v):
     if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
         raise ValueError(f"\"max_duration\" in edit.json must be a number of seconds above 0, not {v!r}")
     return v
+
+
+def check_derived(edit, kind):
+    """edit.json's "derived" -> derived.Derived, or None without it. DerivedError: a bad form (derived.parse), a preset
+    of kind "long", or a key that does nothing on a derived Short."""
+    D = derived.parse(edit)
+    if D is None: return None
+    if kind == "long":
+        raise derived.DerivedError("\"derived\" in edit.json makes a Short of a long video: preset.json must be a "
+                                   "vertical one (kind \"short\"), not kind \"long\"")
+    bad = [f"\"{k}\"" for k in DERIVED_REFUSES if k in edit]
+    if bad:
+        raise derived.DerivedError(f"{', '.join(bad)} in edit.json: does nothing on a derived Short, whose cuts were "
+                                   f"approved in the long video ({D.source}). Take it out. To take more away: \"cut\" or "
+                                   "\"trim\"; to bring something back: change the long video, then run derive.py again "
+                                   "with --force")
+    return D
 
 
 def write_text(p, txt):
@@ -533,7 +641,7 @@ def srt_problems(plan, P, lang, level):
 
 
 def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held=(), sounds=(), capped=(), *, fps,
-           max_duration=None, kind="short", chs=None, shots=(), subtitles=(), punch_lines=()):
+           max_duration=None, kind="short", chs=None, shots=(), subtitles=(), punch_lines=(), D=None):
     """edit-plan.md. lang = (code, why) shown at the top, so the reviewer sees which filler list was used.
     jcuts = decide()'s {"applied", "candidates"}; held = decide()'s pauses kept whole or held; sounds = decide()'s
     sounds at speech level in the kept pauses; capped = decide()'s hard-cut tails ended before the mouth opens. fps: the duration is the render's (timeline.py).
@@ -542,13 +650,23 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     chs = a long video's chapters (chapters.parse, that keep chapters.refusal's rules; None: one group): its removals are
     grouped by chapter (by_chapter) in place of the one table. A short ignores them.
     shots = shots.switches()' lines for edit.json "shots" (where each lands, or why it is not in the video).
-    subtitles = srt_problems(): the cues the .srt would be refused for. punch_lines = punch_report()'s."""
+    subtitles = srt_problems(): the cues the .srt would be refused for. punch_lines = punch_report()'s.
+    D = check_derived()'s: a derived Short is measured against its range of the recording, and the "% removed" warning
+    against the long video's approved pieces."""
     dur = timeline.Timeline(plan, fps).duration
+    before = total
+    if D: total, before = D.range[1] - D.range[0], sum(e - s for s, e in D.pieces)
     wpm = sum(len(t.split()) for t in caption_texts(plan)) / max(1.0, dur) * 60
-    o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({(total - dur) / total * 100:.0f}% shorter), "
+    o = [f"# Cut plan\n\n{ev.stamp(total)} -> {ev.stamp(dur)} ({max(0.0, total - dur) / total * 100:.0f}% shorter), "
          f"{len(plan) - 1} cuts, {wpm:.0f} words per minute.\n"]
+    if D:
+        n = len(approved_joins([(c["s"], c["e"]) for c in plan], D, fps))
+        o.append(f"Derived Short of {os.path.basename(os.path.normpath(D.source))}: {mmss(D.range[0])}-{mmss(D.range[1])} "
+                 f"of its recording, which the lengths above measure. Cuts already approved in the long video: {n}, not "
+                 "listed again; \"Removals\" has only what this Short takes out on top.\n")
     if lang:
-        o.append(f"Language: {lang[0]} ({lang[1]}); fillers from presets/fillers-{lang[0]}.json. "
+        fillers = "" if D else f"; fillers from presets/fillers-{lang[0]}.json"
+        o.append(f"Language: {lang[0]} ({lang[1]}){fillers}. "
                  "Wrong? Set \"lang\" in edit.json and run again with --force.\n")
     op = opening(plan, fps)
     if op:
@@ -565,7 +683,8 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
         av.append(f"{dur:.0f} s long: above the {target:g} s target ({source}); propose ranges to cut, with the reason, "
                   "for the author to decide")
     if wpm > 190: av.append(f"pace of {wpm:.0f} words per minute: above 190 feels rushed")
-    if (total - dur) / total > 0.45: av.append(f"{(total - dur) / total * 100:.0f}% removed: above 45% is usually a wrong cut")
+    if (before - dur) / before > 0.45:
+        av.append(f"{(before - dur) / before * 100:.0f}% removed: above 45% is usually a wrong cut")
     if av: o += ["## Warnings\n"] + [f"- {a}" for a in av] + [""]
     if subtitles:
         o.append("## Subtitles refused (the final render writes no captions.<lang>.srt while these stand: fix them in "
@@ -620,7 +739,8 @@ def report(plan, removed, maybe, total, warnings=(), lang=None, jcuts=None, held
     if maybe and short:  # a long video's go in their chapter
         o.append("## Possible retakes (not cut: decide and put them in \"cut\" in edit.json)\n")
         o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in maybe] + [""]
-    if short: o += ["## Removals\n"] + table(removed)
+    if D and not removed: o += ["## Removals\n", "None: the long video's approved cut of this stretch, as it is."]
+    elif short: o += ["## Removals\n"] + table(removed)
     else: o += by_chapter(plan, removed, maybe, chs or [], total, fps)
     return "\n".join(o) + "\n"
 
@@ -734,6 +854,8 @@ def main():
     except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
     try: punch.check(edit.get("punch"))  # its form before the slow part; render.py places it on the joins
     except punch.PunchError as e: sys.exit(f"ERROR: {e}")
+    try: D = check_derived(edit, preset.kind(P))
+    except derived.DerivedError as e: sys.exit(f"ERROR: {e}")
     print(f"language: {lang} ({why})", flush=True)
     ev.check_tools()
     try: rec = ff.probe(a.video); total = rec.duration
@@ -742,6 +864,9 @@ def main():
     except shots_mod.ShotsError as e: sys.exit(f"ERROR: {e}")
     try: preset.output_scale(P, edit.get("resolution"), (rec.w, rec.h))  # before the slow part; render.py uses it
     except ValueError as e: sys.exit(f"ERROR: {e}")
+    if D and D.pieces[-1][1] > total + 1 / fps:
+        sys.exit(f"ERROR: \"derived\" in edit.json ends at {D.pieces[-1][1]:.2f} s, past the recording's {total:.2f} s: "
+                 "--video must be the long video's recording")
     zoom_refused = []
     if a.zoom and punch_applies(P, {views["default"], *(x for _, _, x in shots)} if views else None, level,
                                 edit.get("punch")):  # one change of framing per join: the punch-in's
@@ -757,7 +882,7 @@ def main():
     warnings, jcuts, held, sounds, capped = [], {}, [], [], []
     mouth = jcut.mouth_meter(a.video, P["source"]["camera_crop"], warnings)
     tail = tails.tail_meter(a.video, P["source"]["camera_crop"], warnings)
-    jump = pauses.jump_meter(a.video, P["source"]["camera_crop"], warnings)
+    jump = None if D else pauses.jump_meter(a.video, P["source"]["camera_crop"], warnings)
     try:
         plan, removed, maybe = decide(words, edit, total, fps, db, floor, blacks, scenes,
                                       P["subtitles"]["max_chars_per_event"], zoom=a.zoom, warnings=warnings, lang=lang,
@@ -785,7 +910,7 @@ def main():
     subtitles = srt_problems(plan, P, lang, level)
     md = report(plan, removed, maybe, total, warnings, (lang, why), jcuts, held, sounds, capped, fps=fps,
                 max_duration=max_duration, kind=preset.kind(P), chs=chs, shots=shot_lines, subtitles=subtitles,
-                punch_lines=punch_lines)
+                punch_lines=punch_lines, D=D)
     write_text(v.path("edit-plan.md"), md)
     print(md.splitlines()[2])
     print(f"ok: {os.path.relpath(pp, ROOT)} and edit-plan.md" + (" (the previous one is in plan.json.bak)" if bak else "")

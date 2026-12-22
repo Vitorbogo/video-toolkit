@@ -67,6 +67,8 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
      `rejected`: at Review 1 propose one from the author's own first sentence (a few of its words, in the spoken
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
+   - **A Short derived from a long video** (`"derived"` in `edit.json`: written by the tool, never by hand): its cuts were
+     approved in the long video and no automatic cut runs; `cut` and `trim` take more away.
    - **A long video:** chapters (before the first run), Review 1 one chapter at a time with a preview per chapter,
      views (`"shots"`), the pip's frame, the `.srt` and burned-in captions: `long-form.md`, step 4.
    - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes, a long video's "Subtitles refused") and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.
