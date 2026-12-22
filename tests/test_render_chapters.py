@@ -253,9 +253,12 @@ class Pool(unittest.TestCase):
     def test_the_first_failure_stops_the_clips_not_yet_started(self):
         for exc in (ff.FFmpegError("boom"), KeyboardInterrupt()):
             with self.subTest(type(exc).__name__):
+                beside = threading.Event()
                 def run(args, real, first):
-                    if first: raise exc
-                    time.sleep(0.3); return real()
+                    # fail only once the clip beside it has started: under load (a parallel suite) the second
+                    # worker may not have reached ff.run yet
+                    if first: beside.wait(10); raise exc
+                    beside.set(); time.sleep(0.3); return real()
                 res, started = self.render(f"fail-{type(exc).__name__}", run=run, jobs=2)
                 self.assertIsInstance(res, render.RenderError if isinstance(exc, ff.FFmpegError) else KeyboardInterrupt)
                 self.assertEqual(len(started), 2)  # the failed clip and the one running beside it; 4 never started
