@@ -187,7 +187,7 @@ def speech(noise_rms, d=8.0, seed=1):
 @media.skip_without_ffmpeg
 class Cli(unittest.TestCase):
     def run_cli(self, noise_rms, preset=None, force=False, words=None, clock="pts", d=None, model=None):
-        d = d or tempfile.mkdtemp()
+        d = d or self.folder()
         rec = os.path.join(d, "rec.wav"); x, w_ = speech(noise_rms); write_wav(rec, x)
         if model:  # a phone's recording: the same audio in a .mov with the model tag
             mov = os.path.join(d, "rec.mov")
@@ -209,8 +209,11 @@ class Cli(unittest.TestCase):
         with open(p, encoding="utf-8") as f:
             return out.getvalue(), json.load(f)
 
+    def folder(self):
+        return self.enterContext(tempfile.TemporaryDirectory())
+
     def test_rerun_after_the_noise_is_gone_goes_back_to_the_default(self):
-        d = tempfile.mkdtemp()
+        d = self.folder()
         layout = {"base": "presets/camera-vertical.json"}
         self.run_cli(10 ** (-45 / 20), preset=layout, d=d)
         said, P = self.run_cli(0, d=d)  # same folder, the recording replaced by a clean one
