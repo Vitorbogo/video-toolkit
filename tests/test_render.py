@@ -675,9 +675,12 @@ class CleanResume(CleanRendered):
         self.assertTrue(os.path.exists(r.clean))
 
     def test_an_unfinished_run_leaves_no_stale_clean_video(self):
-        r = self.render(self.PLAN[:1] + [dict(self.PLAN[1], z=1.1)], budget=0)
+        d = os.path.join(self.d, "unfinished")  # its own copy: piece 1 at z=1.1 deletes the clean clip the other test reads
+        shutil.copytree(self.out, os.path.join(d, "out")); shutil.copy(self.result.clean, d)
+        self.assertTrue(os.path.exists(os.path.join(d, "clean.mp4")))
+        r = self.render(self.PLAN[:1] + [dict(self.PLAN[1], z=1.1)], out=os.path.join(d, "out"), budget=0)
         self.assertEqual((r.final, r.clean), (None, None))
-        self.assertFalse(os.path.exists(os.path.join(self.d, "clean.mp4")))
+        self.assertFalse(os.path.exists(os.path.join(d, "clean.mp4")))
 
 
 HOOK = {"text": "Hook", "style": "boxed", "until": 0.6}
