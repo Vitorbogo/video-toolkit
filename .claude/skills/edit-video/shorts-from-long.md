@@ -97,8 +97,8 @@ finish and deliver its `publish.md` before the Shorts'.
   those in `edit.json`, and its `preset.json` as it is, so look at frames of the new range in its crops. Then `cuts.py`
   with `--force`, `sfx.py check --name <short>` when it has an `sfx.json` (its times are the final video's), and
   Review 1 for what changed.
-- **From the stack to the camera alone, or back:** move the Short's `preset.json` away and run the same command, with
-  or without `--camera-only`.
+- **From the stack to the camera alone, or back:** move the Short's `preset.json` away and run that `derive.py`
+  command again, with or without `--camera-only`.
 - **Something the long video cut:** it comes back there, not in the Short (`keep` is refused on it). Change the long
   video's `edit.json`, run its `cuts.py --force`, have that chapter approved again, then derive again as above. Tell the
   author first: the long video changes too, so its final render is made again, and one already published no longer
