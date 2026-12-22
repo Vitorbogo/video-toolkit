@@ -26,8 +26,9 @@ logs=$(git rev-parse --path-format=absolute --git-dir)/ci || exit 1
 mkdir -p "$logs" || exit 1
 
 tmp= signal=
-# the EXIT trap. A Ctrl-C or TERM landing mid-cleanup (one reaching bin/ci a moment after its killed suite) would run
-# the INT trap's exit inside this one and leave $tmp: here it only sets the exit status, given once $tmp is gone
+# the EXIT trap. A Ctrl-C or TERM landing mid-cleanup (#160: one reaching bin/ci a moment after its killed suite)
+# would run the INT trap's exit inside this one and leave $tmp: here it only sets the exit status, given once $tmp
+# is gone
 cleanup() {
   trap 'signal=130' INT; trap 'signal=143' TERM
   if [ -n "$tmp" ]; then

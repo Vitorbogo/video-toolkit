@@ -325,8 +325,8 @@ a missing `face_y` alone is centred, with `WARNING: face detection unavailable` 
 
 `bin/ci` is the check a branch passes before its push. With the pre-push hook on (below), `git push` runs
 `bin/ci --merged` itself: don't run it again by hand before pushing, and give the push time (an agent's command
-timeout of at least 5 min; the default 2 min kills it mid-suite). By hand, run it when not pushing, or with the hook
-off. It runs its stages in order, stops at the first that fails and prints one line per stage
+timeout of at least 5 min: its time grows with the machine's load). By hand, run it when not pushing, or with the
+hook off. It runs its stages in order, stops at the first that fails and prints one line per stage
 (`suite: N OK (skipped=K)`); for a failed stage, its failing tests and the path of its log. The suites run under
 `nice`, so the machine stays usable meanwhile.
 
@@ -340,7 +340,7 @@ bin/ci --e2e      # then the long flow (VTK_E2E=1 tests.test_e2e_long, slow) in 
 with main. It tests what the push sends, the committed HEAD: uncommitted changes are left out, and its line says so.
 When HEAD already contains `origin/main` and nothing is uncommitted, it runs in the checkout itself. It leaves no
 worktree, branch or stash behind, even when interrupted; a run killed outright leaves its worktree, and the next run
-removes it. It takes about 2 min on an Apple M4.
+removes it. It takes about 40 s on an Apple M4 (10 cores) at a load average of 12 to 18, more on a busier machine.
 
 **Pre-push hook** (`.githooks/pre-push`): refuses a push to main, and runs `bin/ci --merged` before a push to any
 other branch, refusing the push when it fails. It also refuses to push a branch other than the checkout's HEAD (that
