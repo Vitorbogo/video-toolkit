@@ -17,6 +17,13 @@ if [ -f red ] || { [ -f a ] && [ -f b ]; }; then
 fi
 printf 'Ran 3 tests in 0.001s\n\nOK (skipped=1)\n' >&2
 """
+# git, wrapped for wrap_git(): logs each call and its niceness, and can signal its parent (bin/ci) from the cleanup's
+# `git worktree remove`, as a Ctrl-C reaching bin/ci a moment late would
+GIT = r"""#!/bin/sh
+echo "$*|$(ps -o nice= -p $$ | tr -d ' ')" >> "$CI_GIT_CALLS"
+if [ "$1 $2" = "worktree remove" ] && [ -n "$CI_GIT_SIGNAL" ]; then kill -"$CI_GIT_SIGNAL" $PPID; fi
+exec %s "$@"
+"""
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
@@ -74,6 +81,14 @@ class Ci(unittest.TestCase):
         return subprocess.run(["bin/ci", *args], cwd=self.repo, env=self.env, capture_output=True, text=True,
                               timeout=60)
 
+    def wrap_git(self):
+        """bin/ci's git goes through GIT; returns the file its calls go to."""
+        wrapped = os.path.join(self.tmp, "wrapped")
+        os.mkdir(wrapped)
+        self.write("git", GIT % shutil.which("git"), mode=0o755, repo=wrapped)
+        self.env.update(PATH=wrapped + os.pathsep + self.env["PATH"], CI_GIT_CALLS=os.path.join(self.tmp, "git"))
+        return self.env["CI_GIT_CALLS"]
+
     def runs(self):
         """Each bin/test run: (the checkout it ran in, VTK_E2E, its arguments, its top-level files, its niceness)."""
         if not os.path.exists(self.calls): return []
@@ -110,11 +125,16 @@ class Ci(unittest.TestCase):
         if own >= 19: self.skipTest("already at the lowest priority")
         self.write("a"); self.commit("feature: a", "a")
         self.advance_main("c")
+        calls = self.wrap_git()
         for args in ((), ("--merged",), ("--e2e",)):
             self.ci(*args)
         self.assertEqual(len(self.runs()), 4)
         for run in self.runs():
             self.assertGreater(int(run[4]), own, run)
+        with open(calls) as f: gits = [line.rstrip("\n").rsplit("|", 1) for line in f]
+        self.assertTrue({"fetch", "merge"} <= {word for args, _ in gits for word in args.split()}, gits)
+        for args, nice in gits:   # only the suites: the fetch and merge hold the push up
+            self.assertEqual(int(nice), own, args)
 
     def test_merged_runs_the_suite_once_on_head_merged_with_the_fetched_main(self):
         self.write("a"); self.commit("feature: a", "a")
@@ -194,6 +214,18 @@ class Ci(unittest.TestCase):
         out, err = p.communicate(timeout=30)
         self.assertEqual(p.returncode, 130, out + err)
         self.assertNothingLeft()
+
+    def test_a_signal_during_the_cleanup_waits_for_it(self):
+        """Ctrl-C or TERM reaching bin/ci while it removes its worktree (after its suite, killed first, has failed the
+        stage): the cleanup still ends, and the exit status says bin/ci was interrupted."""
+        self.write("a"); self.commit("feature: a", "a")
+        self.advance_main("c")
+        self.wrap_git()
+        for signame, status in (("INT", 130), ("TERM", 143)):
+            self.env["CI_GIT_SIGNAL"] = signame
+            r = self.ci("--merged")
+            self.assertEqual(r.returncode, status, signame + ": " + r.stdout + r.stderr)
+            self.assertNothingLeft()
 
     def test_a_worktree_left_by_a_killed_run_is_swept_by_the_next(self):
         """SIGKILL skips the EXIT trap. The next bin/ci removes that vtk-ci.* worktree, and only that one: not one

@@ -333,7 +333,7 @@ off. It runs its stages in order, stops at the first that fails and prints one l
 ```bash
 bin/ci            # the suite (bin/test) in this checkout, uncommitted changes included
 bin/ci --merged   # instead, the suite once on HEAD merged with origin/main (fetched first), in a temporary worktree
-bin/ci --e2e      # then the long flow end to end (VTK_E2E=1 tests.test_e2e_long, slow)
+bin/ci --e2e      # then the long flow (VTK_E2E=1 tests.test_e2e_long, slow) in this checkout as it is, even --merged
 ```
 
 `bin/ci --merged` tests the tree that will land, so it catches a branch that is green on its own and red once merged

@@ -9,7 +9,7 @@
 #                       merged. Uncommitted changes are not part of it (a push does not send them), and its line
 #                       says so. In the checkout itself when HEAD already contains origin/main and nothing is
 #                       uncommitted. Leaves no worktree, branch or stash behind, Ctrl-C included.
-#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow)
+#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow), in this checkout as it is (with --merged too)
 # git runs a hook with GIT_DIR (from a linked worktree, <repo>/.git/worktrees/<name>): inherited, it would point every
 # git command here, the merge in the temporary worktree included, at the pushing checkout
 unset $(git rev-parse --local-env-vars)
@@ -25,13 +25,18 @@ done
 logs=$(git rev-parse --path-format=absolute --git-dir)/ci || exit 1
 mkdir -p "$logs" || exit 1
 
-tmp=
+tmp= signal=
+# the EXIT trap. A Ctrl-C or TERM landing mid-cleanup (one reaching bin/ci a moment after its killed suite) would run
+# the INT trap's exit inside this one and leave $tmp: here it only sets the exit status, given once $tmp is gone
 cleanup() {
-  [ -n "$tmp" ] || return 0
-  git worktree remove --force "$tmp/tree" >/dev/null 2>&1
-  rm -rf "$tmp"
-  git worktree prune
-  tmp=
+  trap 'signal=130' INT; trap 'signal=143' TERM
+  if [ -n "$tmp" ]; then
+    git worktree remove --force "$tmp/tree" >/dev/null 2>&1
+    rm -rf "$tmp"
+    git worktree prune
+    tmp=
+  fi
+  [ -z "$signal" ] || exit "$signal"
 }
 trap cleanup EXIT
 trap 'echo "bin/ci: interrupted" >&2; exit 130' INT
