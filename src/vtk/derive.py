@@ -45,10 +45,10 @@ Create: videos/<long>-short-<n>/, beside the parent's folder; n = the first free
   - preset.json: layout.reframe's (--camera-only: no screen, the camera fills the Short), plus the "audio" and
     "camera_filter" the parent's own preset.json sets: same recording, same voice, so voice.py is not run again;
   - transcript.json: the parent's, whole; transcript.txt: the range's sentences.
-An existing folder is refused. --force with --n rewrites those four files of a Short already derived from this parent
-(a new range, or the parent's cuts changed): "derived" is replaced and preset.json is written again (a crop moved by
-hand is printed before it goes), while edit.json keeps the Short's own decisions: its cut, trim, hook..., its value of
-a key the parent also has, and what it dropped of the parent's. Only the blur boxes always come back.
+An existing folder is refused. --force with --n updates a Short already derived from this parent (a new range, or the
+parent's cuts changed): "derived" is replaced, while edit.json keeps the Short's own decisions: its cut, trim, hook...,
+its value of a key the parent also has, and what it dropped of the parent's. Only the blur boxes always come back. Its
+preset.json is kept as it is: move it away first to have the Short framed again.
 
 In code: sentences(words, plan, fps, replace) -> [Sentence]; check(parent, A, B) -> Candidate;
 measure_face(video, crop, pieces) -> layout.Faces.
@@ -133,8 +133,8 @@ def bounds(ks, plan, fps, i, j):
 
 
 def text_of(ks, replace):
-    t = caption_text.fix(" ".join(k.word["w"] for k in ks), replace)
-    return t[:1].upper() + t[1:]  # as cuts.py does where a sentence opens
+    t = " ".join(k.word["w"] for k in ks)
+    return caption_text.fix(t[:1].upper() + t[1:], replace)  # cuts.py's order: a "replace" can open it in lowercase
 
 
 def sentences(words, plan, fps, replace=None):
@@ -360,14 +360,13 @@ def create(parent, cand, child, P):
         edit = {**merged(child.edit(), was, now), "derived": new}
     derived.parse(edit)
     own = workspace.load(v.path(layout.PRESET))
-    P = {**P, **{k: own[k] for k in ("audio", "camera_filter") if k in own}}
-    crops = lambda p: {k: x for k, x in (p.get("source") or {}).items() if k.endswith("_crop")}
-    if os.path.exists(child.path(layout.PRESET)):
-        before = crops(workspace.load(child.path(layout.PRESET)))
-        if before != crops(P): lines.append(f"preset.json written again; its crops were {json.dumps(before)}")
     child.ensure()
     write(child.path(workspace.EDIT), edit)
-    write(child.path(layout.PRESET), P)
+    if os.path.exists(child.path(layout.PRESET)):
+        lines.append("preset.json kept, with the Short's own crops and look (the framing above is not applied): to frame "
+                     "it again, move preset.json away and run this again")
+    else:
+        write(child.path(layout.PRESET), {**P, **{k: own[k] for k in ("audio", "camera_filter") if k in own}})
     shutil.copyfile(v.path(workspace.TRANSCRIPT), child.path(workspace.TRANSCRIPT))
     with open(child.path("transcript.txt"), "w", encoding="utf-8") as f:
         for s in cand.sentences:

@@ -265,7 +265,7 @@ class Ci(unittest.TestCase):
         r = self.ci("--e2e")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(r.stdout, "suite: 3 OK (skipped=1)\ne2e: 3 OK (skipped=1)\n")
-        self.assertEqual([run[1:3] for run in self.runs()], [("", ""), ("1", "tests.test_e2e_long")])
+        self.assertEqual([run[1:3] for run in self.runs()], [("", ""), ("1", "tests.test_e2e_long tests.test_e2e_derive")])
 
     def test_an_unknown_option_is_refused(self):
         r = self.ci("--merge")

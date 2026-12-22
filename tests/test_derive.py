@@ -211,6 +211,10 @@ class Check(Case):
         self.assertIn("opens on a piece of 0.38 s", code)
         self.assertIsNone(self.run_main("--from", "4", "--to", "9.8")[1])
 
+    def test_a_replace_that_opens_a_sentence_in_lowercase_is_listed_as_the_caption_will_read(self):
+        self.write(self.parent, edit=dict(EDIT, replace={"Nobody tells": "nobody tells"}))
+        self.assertIn("  nobody tells you this part.", self.run_main()[0])
+
     def test_every_refusal_is_listed_at_once(self):
         self.write(self.parent, own={"base": "presets/camera-vertical.json"})
         code = self.refused("--from", "10.9", "--to", "32.1", "--create")
@@ -441,11 +445,17 @@ class Force(Case):
         self.create(*RANGE, "--n", "1", "--force")
         self.assertEqual(self.read(1, "edit.json")["blur"], [MAIL])
 
-    def test_a_crop_moved_by_hand_is_printed_before_it_goes(self):
+    def test_force_keeps_the_shorts_own_preset(self):
         self.create()
-        own = self.read(1, "preset.json"); own["source"]["slide_crop"][2] = 40
+        own = self.read(1, "preset.json"); own["source"]["slide_crop"][2] = 40; own["audio"] = {"lufs": -13}
         media.dump(own, self.parent + "-short-1/preset.json")
-        self.assertIn("[1120, 1080, 40, 0]", self.create(*RANGE, "--n", "1", "--force"))
+        self.assertIn("preset.json kept", self.create(*RANGE, "--n", "1", "--force"))
+        self.assertEqual(self.read(1, "preset.json"), own)
+
+    def test_force_frames_the_short_again_once_its_preset_is_moved_away(self):
+        self.create()
+        os.remove(self.parent + "-short-1/preset.json")
+        self.assertNotIn("preset.json kept", self.create(*RANGE, "--n", "1", "--force"))
         self.assertEqual(self.read(1, "preset.json")["source"]["slide_crop"], [1120, 1080, 136, 0])
 
     def test_a_broken_derived_is_written_again(self):

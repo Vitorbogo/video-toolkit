@@ -55,7 +55,10 @@ recording inside that range, never of another part: the camera and the screen ma
   prints them with and without `--camera-only`), and judge the softness on a frame cropped and scaled to the canvas,
   never on the preview, which is itself reduced. Too soft: the stack.
 - **The crops are a starting place.** In `videos/<short>/preset.json` move `x`/`y` (same size): `slide_crop` onto what
-  the words talk about, a camera-only `camera_crop` so the face stays inside it for the whole range.
+  the words talk about. A camera-only `camera_crop` is already placed on the face measured across the range; the note
+  gives the times where its edge still cuts the face: look at those first. "A taller crop is possible": looser and
+  sharper than the long video's own crop allows, but it shows what that crop left out: propose it when the face is
+  tight, and ask the author.
 - **"WARNING: the recording's camera window shows in it":** no clear part of the screen is big enough, so the face would
   be there twice. Take `--camera-only`; if that is too soft and the words need the screen, tell the author and
   propose another candidate.
@@ -90,11 +93,12 @@ finish and deliver its `publish.md` before the Shorts'.
 
 ## Changing the range, or bringing something back
 
-- **Another range:** `derive.py --name <long> --from A --to B --create --n N --force`, with `--camera-only` again if the
-  Short has no screen (left out, it becomes the stack; so this is also how to switch). The Short's own decisions in
-  `edit.json` stay; `preset.json` is written again. It prints the crops you had moved, to put back if the frames still
-  ask for them, but nothing else you had set there (a camera look): note that first. Then `cuts.py` with `--force`, `sfx.py check --name <short>` when it has an `sfx.json` (its
-  times are the final video's), and Review 1 for what changed.
+- **Another range:** `derive.py --name <long> --from A --to B --create --n N --force`. The Short's own decisions stay:
+  those in `edit.json`, and its `preset.json` as it is, so look at frames of the new range in its crops. Then `cuts.py`
+  with `--force`, `sfx.py check --name <short>` when it has an `sfx.json` (its times are the final video's), and
+  Review 1 for what changed.
+- **From the stack to the camera alone, or back:** move the Short's `preset.json` away and run the same command, with
+  or without `--camera-only`.
 - **Something the long video cut:** it comes back there, not in the Short (`keep` is refused on it). Change the long
   video's `edit.json`, run its `cuts.py --force`, have that chapter approved again, then derive again as above. Tell the
   author first: the long video changes too, so its final render is made again, and one already published no longer
