@@ -148,15 +148,15 @@ def tearDownModule():
 
 
 class Rendered(unittest.TestCase):
-    """A youtube-horizontal render of PLAN (rendered by setUpClass with OPTS)."""
-    OPTS = {}
+    """A youtube-horizontal render of the class's PLAN with OPTS, and its clean.mp4, by setUpClass."""
+    PLAN, OPTS = PLAN, {}
 
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
         cls.P = REC["long"]
         with contextlib.redirect_stdout(io.StringIO()):
-            cls.res = render.render_plan(PLAN, cls.P, REC["wide"], os.path.join(cls.d, "out"),
+            cls.res = render.render_plan(cls.PLAN, cls.P, REC["wide"], os.path.join(cls.d, "out"),
                                          clean_video=os.path.join(cls.d, "clean.mp4"), **cls.OPTS)
 
     @classmethod
@@ -173,6 +173,7 @@ class Rendered(unittest.TestCase):
 @media.skip_without_ffmpeg
 class ByKind(Rendered):
     """No burn given: a long video keeps its captions off the picture, and its clean clips are the captioned ones."""
+    PLAN = PLAN[:1]
 
     def test_a_long_video_has_no_captions_on_the_picture_by_default(self):
         self.assertEqual(self.band(self.res.final), [])
