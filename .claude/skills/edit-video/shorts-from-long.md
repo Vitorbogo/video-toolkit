@@ -10,11 +10,9 @@ and what differs from there on. What `src/vtk/derive.py` carries, writes and ref
 ## When
 
 - The author asks, or the long video is finished (step 8): then offer it **once**, in one line. Never make one unasked.
-- **Every chapter the stretch touches is approved as it is now.** `derive.py` refuses a chapter with no stamp but can't
-  see an outdated one: the Chapters table of `videos/<long>/edit-plan.md` must say `yes`. `changed`: review that chapter
-  again first (`long-form.md`, step 4). `no` with a stamp in `edit.json` that is the one `edit-plan.md` gives: approved,
-  the table is only older than the stamp. A long video without chapters gets a warning, not a refusal: derive only if
-  the author approved its whole plan at Review 1.
+- **Every chapter the stretch touches is approved as it is now** (`derive.py` refuses the others): review it first
+  (`long-form.md`, step 4). A long video without chapters gets a warning, not a refusal: derive only if the author
+  approved its whole plan at Review 1.
 
 ## 1. Candidates
 
@@ -37,8 +35,8 @@ join two far-apart moments. Over the length target, propose it only with the sen
 so and why instead of filling the list. For each: its first line quoted, its final length, its chapter, the idea in one
 sentence, why it works, and its weak point (a soft ending, a screen hard to read, a term nobody explains). Ask only
 which ones: the author, the language and the edit level come from the long video. One exception: when that level
-leaves the captions out (`levels.py --name <long>`), propose a higher one for the Shorts, which are watched muted
-(`"level"` in each Short's `edit.json`).
+leaves out something a Short needs (`levels.py --name <long>`: captions, for a feed watched muted; the hook, the sound
+effects, the cover), propose a higher one for the Shorts (`"level"` in each Short's `edit.json`).
 **Done when** the author has picked, or wants none.
 
 ## 2. Create and frame
@@ -56,9 +54,9 @@ recording inside that range, never of another part: the camera and the screen ma
   never on the preview, which is itself reduced. Too soft: the stack.
 - **The crops are a starting place.** In `videos/<short>/preset.json` move `x`/`y` (same size): `slide_crop` onto what
   the words talk about. A camera-only `camera_crop` is already placed on the face measured across the range; the note
-  gives the times where its edge still cuts the face: look at those first. "A taller crop is possible": looser and
-  sharper than the long video's own crop allows, but it shows what that crop left out: propose it when the face is
-  tight, and ask the author.
+  gives the times where its edge still cuts the face: look at those, the range's first frame above all (the feed's
+  opening image). "A taller crop is possible", with its place: looser and sharper than the long video's own crop allows,
+  but it shows what that crop left out: propose it when the face is tight, and ask the author.
 - **"WARNING: the recording's camera window shows in it":** no clear part of the screen is big enough, so the face would
   be there twice. Take `--camera-only`; if that is too soft and the words need the screen, tell the author and
   propose another candidate.
@@ -93,14 +91,17 @@ finish and deliver its `publish.md` before the Shorts'.
 
 ## Changing the range, or bringing something back
 
-- **Another range:** `derive.py --name <long> --from A --to B --create --n N --force`. The Short's own decisions stay:
-  those in `edit.json`, and its `preset.json` as it is, so look at frames of the new range in its crops. Then `cuts.py`
-  with `--force`, `sfx.py check --name <short>` when it has an `sfx.json` (its times are the final video's), and
-  Review 1 for what changed.
+- **Another range:** `derive.py --name <long> --from A --to B --create --n N --force`. What
+  changed in the long video follows; the Short's own decisions stay, and are printed: read each against the new range (a
+  hook that quotes a sentence no longer there). Its `preset.json` stays as it is, so look at frames of the new range in
+  its crops. Then `cuts.py` with `--force`, Review 1 for what changed, and everything made from the old cut again: the
+  effects' times (from `sfx.py marks --name <short>`: `check` can't tell a time that moved), `meta.json`, and steps 5
+  to 8.
 - **From the stack to the camera alone, or back:** move the Short's `preset.json` away and run that `derive.py`
-  command again, with or without `--camera-only`.
+  command again, with or without `--camera-only`. A look the Short set there itself (`camera_filter`) goes with it: put
+  it back.
 - **Something the long video cut:** it comes back there, not in the Short (`keep` is refused on it). Change the long
   video's `edit.json`, run its `cuts.py --force`, have that chapter approved again, then derive again as above. Tell the
   author first: the long video changes too, so its final render is made again, and one already published no longer
   matches its folder.
-- **A cut changed in the long video later** does not reach the Short until it is derived again.
+- **A change made in the long video later** (a cut, a `replace`, a blur) does not reach the Short until it is derived again.

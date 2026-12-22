@@ -135,10 +135,10 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale), and
                             by render.py with an illustration (--panel, drawn at 1920x1080: no upscaling). The
                             preview stays light; the covers stay 1280x720. Left out: the preset's canvas
-  "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [[312.4, 330.02], [331.5, 358.1]]}  a Short made
-                            from a stretch of an edited long video, with no new recording. src/vtk/derive.py writes it,
-                            never by hand (form: src/vtk/derived.py). The cuts start from "pieces", the ones approved in
-                            the long video, and no automatic cut runs (craft rule: on another crop and fps the engine
+  "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [...], "words": [...], "carried": {...}}  a Short
+                            made from a stretch of an edited long video, with no new recording. src/vtk/derive.py writes
+                            it, never by hand (form: src/vtk/derived.py). The cuts start from "pieces" and "words", the
+                            ones approved in the long video, and no automatic cut runs (craft rule: on another crop and fps the engine
                             decides other cuts than the approved ones). The Short's own "cut" and "trim" take more
                             away (to get it under "max_duration"), a cut sentence with its silences; the other keys work
                             as on any short, except the ones that do nothing here (DERIVED_REFUSES), refused before the
@@ -179,7 +179,7 @@ h]], "j"?: [lead, area]}]; s/e on the frame, ev relative to s; blur_rec in recor
 it (src/vtk/timeline.py; an old plan's piece-relative "blur" is still read). "j" = J-cut (lead > 0) or L-cut
 (lead < 0) into this piece (render.py).
 """
-import argparse, json, math, os, shutil, sys
+import argparse, json, math, os, re, shutil, sys
 from typing import NamedTuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -476,7 +476,13 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     for it in spec.get("trim", []):
         for i, w in enumerate(words):
             if inside(w, float(it[0]), float(it[1])): reason[i] = reason[i] or "trim: " + (it[2] if len(it) > 2 else "by hand")
-    if D: reason = [r if in_pieces(w, D.pieces) else CARRIED for w, r in zip(words, reason)]
+    if D:
+        reason = [r if D.says(w) else CARRIED for w, r in zip(words, reason)]
+        for k in ("cut", "trim"):
+            off = [it for it in spec.get(k, []) if float(it[1]) <= D.range[0] or float(it[0]) >= D.range[1]]
+            warnings += [f"{k} {it[0]}-{it[1]} is outside the Short's range ({D.range[0]:.2f}-{D.range[1]:.2f}): it does "
+                         "nothing" for it in off]
+            spec[k] = [it for it in spec.get(k, []) if it not in off]
     for it in spec.get("cut", []):
         if not any(r != CARRIED and inside(w, float(it[0]), float(it[1])) for w, r in zip(words, reason)):
             warnings.append(f"cut {it[0]}-{it[1]} catches no whole word (range without words: use \"trim\")")
@@ -587,7 +593,7 @@ def check_max_duration(v):
 
 def check_derived(edit, kind):
     """edit.json's "derived" -> derived.Derived, or None without it. DerivedError: a bad form (derived.parse), a preset
-    of kind "long", or a key that does nothing on a derived Short."""
+    of kind "long", a key that does nothing on a derived Short, an "intro" or "outro" past derived.BLUR_PAD."""
     D = derived.parse(edit)
     if D is None: return None
     if kind == "long":
@@ -599,6 +605,11 @@ def check_derived(edit, kind):
                                    f"approved in the long video ({D.source}). Take it out. To take more away: \"cut\" or "
                                    "\"trim\"; to bring something back: change the long video, then run derive.py again "
                                    "with --force")
+    for k, past in (("intro", lambda t: D.range[0] - t), ("outro", lambda t: t - D.range[1])):
+        if k in edit and past(float(edit[k])) > derived.BLUR_PAD:
+            raise derived.DerivedError(f"\"{k}\" in edit.json goes more than {derived.BLUR_PAD:g} s past the Short's range "
+                                       f"({D.range[0]:.2f}-{D.range[1]:.2f}): the long video's blur boxes there did not "
+                                       "come along, so what it hides would show. Derive a wider range instead")
     return D
 
 
@@ -794,6 +805,13 @@ def by_chapter(plan, removed, maybe, chs, total, fps):
             o += [f"- {ev.stamp(t)}: \"{a[:90]}\" then \"{b[:90]}\"" for t, a, b in rt]
         o.append("")
     return o
+
+
+def review_stamps(md):
+    """edit-plan.md (by_chapter's) -> {chapter number: the stamp its review needs, None when it says "Approved."}."""
+    parts = re.split(r"^## Chapter (\d+): .*$", md, flags=re.M)
+    stamp = lambda text: re.search(r'"approved": "(\w+)"', text.split("\n## ")[0])
+    return {int(n): (m := stamp(text)) and m[1] for n, text in zip(parts[1::2], parts[2::2])}
 
 
 def punch_applies(P, used, level, spec):

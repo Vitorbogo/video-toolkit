@@ -4,7 +4,7 @@ was.
 
     bin/test tests.test_derive
 """
-import contextlib, hashlib, io, json, os, re, sys, tempfile, unittest
+import contextlib, hashlib, io, json, os, random, re, sys, tempfile, unittest
 from types import SimpleNamespace as NS
 from unittest import mock
 
@@ -160,7 +160,7 @@ class Check(Case):
         self.assertIn("first: Today we record the whole screen.", out)
         self.assertIn("last:  The export ChatGPT wrote takes two minutes.", out)
         self.assertIn("1120x1080 at 136,0", out)  # youtube-horizontal's screen, left of its window (test_layout)
-        self.assertNotIn("warning", out)
+        self.assertEqual(out.count("warning"), 1)  # the parent has no edit-plan.md
         self.assertEqual(os.listdir(self.tmp), ["long-talk"])
         self.assertIn("152x270", self.run_main(*RANGE, "--camera-only")[0])
 
@@ -211,6 +211,30 @@ class Check(Case):
         self.assertIn("opens on a piece of 0.38 s", code)
         self.assertIsNone(self.run_main("--from", "4", "--to", "9.8")[1])
 
+    def test_a_chapter_changed_after_its_approval_is_refused(self):
+        path = os.path.join(self.parent, "edit-plan.md")
+        def review(first, second):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"# Cut plan\n\n## Chapter 1: Start\n\n{first}\n\n## Chapter 2: Export\n\n{second}\n")
+        needs = "Approved, but its cuts changed since: review it again (then \"approved\": \"{}\")."
+        self.assertIn("whether a chapter changed after its approval is unknown", self.run_main(*RANGE)[0])
+        review("Approved.", needs.format("bbbbbbbb"))  # the stamp was written after this review file: approved
+        log, code = self.run_main(*RANGE)
+        self.assertIsNone(code); self.assertNotIn("unknown", log)
+        review("Approved.", needs.format("cccccccc"))
+        self.assertIn("chapter 2 (\"Export\") changed after its approval", self.refused(*RANGE))
+        self.assertIsNone(self.run_main("--from", "9.9", "--to", "15.8")[1])  # chapter 1 alone
+        with open(path, "w", encoding="utf-8") as f: f.write("# Cut plan\n\n## Whole video\n")  # chapters refused there
+        self.assertIn("chapter 1 (\"Start\") changed", self.refused(*RANGE))
+
+    def test_a_parent_without_a_crop_is_refused(self):
+        source = lambda **kw: dict(PRESET, source=kw)  # over youtube-horizontal's, which has both
+        self.write(self.parent, own=source(slide_crop=None))
+        self.assertIn("has no slide_crop", self.refused(*RANGE))
+        self.assertIsNone(self.run_main(*RANGE, "--camera-only")[1])
+        self.write(self.parent, own=source(camera_crop=None))
+        self.assertIn("has no camera_crop", self.refused(*RANGE, "--camera-only"))
+
     def test_a_replace_that_opens_a_sentence_in_lowercase_is_listed_as_the_caption_will_read(self):
         self.write(self.parent, edit=dict(EDIT, replace={"Nobody tells": "nobody tells"}))
         self.assertIn("  nobody tells you this part.", self.run_main()[0])
@@ -241,8 +265,12 @@ class Create(Case):
         self.assertEqual(sorted(os.listdir(self.parent + "-short-1")),
                          ["edit.json", "preset.json", "transcript.json", "transcript.txt"])
         edit = self.read(1, "edit.json")
+        carried = {"author": "ana", "lang": "en", "level": 2, "replace": {"chat GPT": "ChatGPT"}, "blur": [MAIL],
+                   "jcut": [JOIN], "punch": False}
         self.assertEqual(edit, {
-            "derived": {"from": self.parent, "range": [9.9, 25.4], "pieces": [[9.9, 15.8], [19.9, 22.1], [23.9, 25.4]]},
+            "derived": {"from": self.parent, "range": [9.9, 25.4], "pieces": [[9.9, 15.8], [19.9, 22.1], [23.9, 25.4]],
+                        # "Today" to "corner.", then "the export" after the retake to "minutes."
+                        "words": [[10.0, 15.2], [20.0, 24.8]], "carried": carried},
             "author": "ana", "lang": "en", "level": 2, "replace": {"chat GPT": "ChatGPT"}, "blur": [MAIL],
             "jcut": [JOIN], "punch": False})
         self.assertEqual(derived.parse(edit).pieces[1], (19.9, 22.1))
@@ -315,6 +343,57 @@ class Create(Case):
         self.assertEqual(own.frames, (354, 132, 90))  # 5.9, 2.2 and 1.5 s at 60 fps
 
 
+class Words(Case):
+    """The Short says what the long video says, on plans the real cuts.decide makes."""
+
+    def both(self, ws, edit, fps=60):
+        """The captions of the parent and of its Short over everything the parent keeps, and the Short's derived."""
+        total = ws[-1]["end"] + 1.0
+        plan = cuts.decide(ws, edit, total, fps=fps, lang="en")[0]
+        self.write(self.parent, ws, plan, dict(edit, lang="en"))
+        P = derive.Parent(video.Video(self.parent))
+        cand = derive.check(P, P.sentences[0].a, P.sentences[-1].b)
+        d = {"from": "x", "range": [cand.a, cand.b], "pieces": [[c["s"], c["e"]] for c in cand.pieces],
+             "words": cand.words, "carried": {}}
+        own = cuts.decide(ws, {"derived": d}, total, fps=30, lang="en")[0]
+        text = lambda p: " ".join(cuts.caption_texts(p))
+        return text(plan), text(own), d
+
+    def test_a_removed_word_glued_to_the_next_stays_out(self):
+        # the piece starts 0.1 s before "click", so it holds the middle of "Um," (4.08)
+        glued = [{"w": "Um,", "start": 4.0, "end": 4.16}, {"w": "click", "start": 4.16, "end": 4.5}]
+        ws = say(("We begin here.", 1.0)) + glued + say(("the big button now.", 4.6))
+        for edit in ({}, {"cut": [[3.99, 4.17, "twice"]], "extra_fillers": []}):
+            with self.subTest(edit):
+                parent, own, d = self.both(ws, edit)
+                self.assertEqual((parent, own), ("We begin here. Click the big button now.",) * 2)
+                self.assertLess(next(s for s, _ in d["pieces"] if s > 3), 4.08)
+                self.assertNotIn("Um", self.run_main()[0])
+
+    def test_a_word_that_starts_at_a_cut_counts_once(self):
+        # the caption crosses the cut at 2 s: both pieces list its two starts
+        ws = [{"w": "Press", "start": 0.5, "end": 0.9}, {"w": "here.", "start": 1.999, "end": 2.4}]
+        plan = [{"s": 0.0, "e": 2.0, "wt": [[0.5, 2.0]]}, {"s": 2.0, "e": 3.0, "wt": [[-1.5, 0.0]]}]
+        self.assertEqual([(k.word["w"], k.piece) for k in derive.kept(ws, plan)], [("Press", 0), ("here.", 1)])
+
+    def test_on_many_parents_with_short_glued_words(self):
+        rnd, fillers = random.Random(115), 0
+        for n in range(150):
+            ws, t = [], 1.0
+            for i in range(40):
+                w = rnd.choice(["um", "uh", "a", "a", "we", "press", "the", "button", "now"])
+                if i % 8 == 7: w += "."
+                d = rnd.choice([0.08, 0.16, 0.16, 0.24, 0.4])
+                ws.append({"w": w, "start": round(t, 2), "end": round(t + d, 2)})
+                t += d + rnd.choice([0, 0, 0, 0.08, 0.5, 1.5])
+            a = ws[rnd.randrange(30)]
+            edit = {"cut": [[a["start"], a["end"]]], "trim": [[ws[33]["start"] + 0.05, ws[33]["end"]]]}
+            parent, own, _ = self.both(ws, edit, rnd.choice([24, 30, 60]))
+            fillers += sum(w["w"] in ("um", "uh") for w in ws)
+            with self.subTest(n): self.assertEqual(own.lower().split(), parent.lower().split())
+        self.assertGreater(fillers, 500)
+
+
 class Face(Case):
     """A camera-only parent, the whole 1920x1080 recording. MediaPipe and the recording are stubbed: the face is from
     600 to 804 px of it, so the 608 px wide crop (1080 * 9 / 16 = 607.5) goes to 702 - 304 = 398 (centered: 656)."""
@@ -345,18 +424,19 @@ class Face(Case):
         out, code = self.run_main(*RANGE)
         self.assertIsNone(code)
         self.assertIn("608x1080 at 398,0", out)
-        self.assertIn("found in 19 of 19 frames", out)
+        self.assertIn("found in 20 of 20 frames", out)
         self.assertEqual(self.opened, [(self.rec, self.CAMERA)])
         self.create()
         self.assertEqual(self.read(1, "preset.json")["source"]["camera_crop"], [608, 1080, 398, 0])
         self.assertEqual(len(self.opened), 2)  # one measure per run
 
     def test_it_looks_only_at_what_the_short_shows(self):
-        # 5.9 + 2.2 + 1.5 = 9.6 s: 19 frames, 0.505 s apart from 0.253: 12 before 5.9, 4 before 8.1, 3 after
+        # the first frame, then 5.9 + 2.2 + 1.5 = 9.6 s: 19 frames, 0.505 s apart from 0.253: 12 before 5.9, 4 before
+        # 8.1, 3 after
         self.run_main(*RANGE)
         ts = sorted(self.times)
-        self.assertEqual([sum(s <= t < e for t in ts) for s, e in ((9.9, 15.8), (19.9, 22.1), (23.9, 25.4))], [12, 4, 3])
-        self.assertAlmostEqual(ts[0], 9.9 + 0.2526, 3)
+        self.assertEqual([sum(s <= t < e for t in ts) for s, e in ((9.9, 15.8), (19.9, 22.1), (23.9, 25.4))], [13, 4, 3])
+        self.assertEqual(ts[0], 9.9); self.assertAlmostEqual(ts[1], 9.9 + 0.2526, 3)
         self.assertAlmostEqual(ts[-1], 25.4 - 0.2526, 3)
 
     def test_a_long_short_is_measured_on_thirty_frames(self):
@@ -366,15 +446,15 @@ class Face(Case):
 
     def test_frames_without_a_face_and_faces_cut_are_counted_with_their_times(self):
         self.face = lambda t: None if t < 11 else (1200, 1402) if t > 24.9 else (600, 804)
-        # no face at 10.15 and 10.66; the last at 25.15, the one before it at 24.64
-        self.assertIn("found in 17 of 19 frames; the crop's edge cuts it in 1 of them (recording s 25.1)",
+        # no face at 9.9, 10.15 and 10.66; the last at 25.15, the one before it at 24.64
+        self.assertIn("found in 17 of 20 frames; the crop's edge cuts it in 1 of them (recording s 25.1)",
                       self.run_main(*RANGE)[0])
 
     def test_what_can_not_be_measured_leaves_the_crop_centered_and_says_why(self):
         def no_tools(warnings, who, consequence): warnings.append(f"{who}: MediaPipe missing, {consequence}")
         gone = lambda: os.remove(self.rec)
         nameless = lambda: setattr(self, "rec", None) or self.write(self.parent, own=self.OWN)
-        for why, change in (("no face found in 19 frames", lambda: setattr(self, "face", lambda t: None)),
+        for why, change in (("no face found in 20 frames", lambda: setattr(self, "face", lambda t: None)),
                             ("no frame of", lambda: setattr(self, "face", lambda t: "none")),
                             ("face: MediaPipe missing", lambda: setattr(derive.jcut, "face_tools", no_tools)),
                             (f"no recording at {self.rec}", gone), ("transcript.json names no recording", nameless)):
@@ -384,6 +464,15 @@ class Face(Case):
                 self.assertIsNone(code)
                 self.assertRegex(out, r"608x1080 at 656,0 .*; centered, the face was not measured \(" + re.escape(why))
         self.assertIn("cuts.py --video RECORDING.mov", self.create())
+
+    def test_the_face_models_logs_are_not_shown(self):
+        read, write = os.pipe(); saved = os.dup(2)
+        try:
+            os.dup2(write, 2)
+            with derive.quiet(): os.write(2, b"W0000 log\n")
+            os.write(2, b"error\n")
+        finally: os.dup2(saved, 2); os.close(saved); os.close(write)
+        with os.fdopen(read, "rb") as f: self.assertEqual(f.read(), b"error\n")
 
     def test_video_names_another_file(self):
         moved = os.path.join(self.tmp, "moved.mov"); os.rename(self.rec, moved)
@@ -420,8 +509,9 @@ class Force(Case):
         media.dump([], other)
         log = self.create("--from", "13.1", "--to", "25.4", "--n", "1", "--force")
         edit = self.read(1, "edit.json")
-        self.assertEqual(edit["derived"], {"from": self.parent, "range": [13.1, 25.4],
-                                           "pieces": [[13.1, 15.8], [19.9, 22.1], [23.9, 25.4]]})
+        d = derived.parse(edit)
+        self.assertEqual((d.source, d.range, d.pieces), (self.parent, (13.1, 25.4),
+                                                         [(13.1, 15.8), (19.9, 22.1), (23.9, 25.4)]))
         self.assertEqual((edit["hook"], edit["cut"], edit["level"], edit["replace"]), (hook, cut, 3, {"chat GPT": "Chat"}))
         self.assertNotIn("punch", edit)               # the author turned the punch-in back on
         self.assertEqual(edit["jcut"], [[23.0]])      # and dropped the parent's J-cut for one of the Short's own
@@ -438,6 +528,37 @@ class Force(Case):
         self.edit_child(blur=[early, mine])
         self.create("--from", "13.1", "--to", "25.4", "--n", "1", "--force")
         self.assertEqual([self.read(1, "edit.json")[k] for k in ("blur", "jcut")], [[mine, late], [JOIN]])
+
+    def test_what_changed_in_the_parent_follows_unless_the_short_decided_otherwise(self):
+        """Each kind of key: new in the parent, changed, removed, against one the Short changed or dropped itself."""
+        join2, moved = [23.0, 0.2, "both"], [14.0, 16.5, 700, 100, 300, 40, "e-mail"]
+        self.write(self.parent, edit=dict(EDIT, replace={"a": "1", "b": "2", "c": "3", "d": "4"}))
+        self.create()
+        self.edit_child(replace={"a": "1", "b": "mine", "d": "4"}, hook={"text": "Try it"})   # b changed, c dropped
+        parent = {k: v for k, v in EDIT.items() if k != "punch"}  # taken out of the parent since
+        self.write(self.parent, edit=dict(parent, replace={"a": "9", "b": "8", "c": "3", "e": "5"}, level=4, blur=[moved],
+                                          jcut=[EDGE], lcut=[join2]))
+        for f in ("sfx.json", "final.mp4"): media.dump([], f"{self.parent}-short-1/{f}")
+        log = self.create(*RANGE, "--n", "1", "--force")
+        edit = self.read(1, "edit.json")
+        self.assertEqual(edit["replace"], {"a": "9", "b": "mine", "e": "5"})
+        self.assertEqual((edit["level"], edit["blur"], edit["lcut"]), (4, [moved], [join2]))
+        self.assertEqual({"punch", "jcut"} & set(edit), set())
+        self.assertIn("kept as the Short has it: hook, replace\n", log)
+        self.assertIn("made for the old cut, check or make again: the hook, sfx.json, final.mp4\n", log)
+        self.edit_child(level=None)
+        self.assertIn("kept as the Short has it: hook, replace, level (dropped)\n",
+                      self.create(*RANGE, "--n", "1", "--force"))
+        self.assertNotIn("level", self.read(1, "edit.json"))
+
+    def test_a_write_that_fails_leaves_no_half_folder_and_no_half_edit(self):
+        full = mock.patch.object(derive.shutil, "copyfile", side_effect=OSError("disk full"))
+        with full, self.assertRaises(OSError): self.create()
+        self.assertEqual(os.listdir(self.tmp), ["long-talk"])
+        self.create(); self.edit_child(hook={"text": "Mine"})
+        before = files(self.parent + "-short-1")
+        with full, self.assertRaises(OSError): self.create("--from", "13.1", "--to", "25.4", "--n", "1", "--force")
+        self.assertEqual(files(self.parent + "-short-1"), before)
 
     def test_a_blur_box_dropped_from_the_short_comes_back(self):
         self.create()

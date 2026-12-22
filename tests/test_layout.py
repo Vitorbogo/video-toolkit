@@ -286,7 +286,9 @@ class FacePlaced(unittest.TestCase):
     def test_a_taller_crop_outside_the_parents_is_only_mentioned(self):
         P, notes = layout.reframe(self.PARENT)
         self.assertEqual(P["source"]["camera_crop"][:2], [426, 756])
-        self.assertIn("608x1080, 1.78x", notes[1])  # 1080 * 9 / 16 = 607.5; 1080 / 608
+        self.assertIn("608x1080 at 656,0, 1.78x", notes[1])  # 1080 * 9 / 16 = 607.5; 1080 / 608; centered
+        faces = layout.Faces(1, ((5.0, 1500, 1600),))        # on the face when there is one: 1550 - 304
+        self.assertIn("608x1080 at 1246,0", layout.reframe(self.PARENT, faces=faces)[1][1])
         window = hd([480, 270, 1392, 762], [1920, 1080, 0, 0])  # around the window is the screen, not more camera
         for parent, kw in ((hd([1920, 1080, 0, 0], None), {}), (window, {"camera_only": True})):
             self.assertEqual(len(layout.reframe(parent, **kw)[1]), 1)

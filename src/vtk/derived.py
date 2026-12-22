@@ -1,21 +1,28 @@
 """edit.json "derived": where a derived Short comes from (issue #115). A derived Short is a short video made from one
 stretch of an edited long video, with no new recording: videos/<long>-short-<n>/, written by src/vtk/derive.py.
 
-    "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [[312.4, 330.02], [331.5, 358.1]]}
+    "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [[312.4, 330.02], [331.5, 358.1]],
+                "words": [[312.5, 329.6], [331.62, 357.4]], "carried": {"lang": "en"}}
 
 - from: the long video's folder, as its --name takes it (a plain name under videos/, or an absolute folder).
 - range: the stretch, recording time (s).
 - pieces: the long video's approved pieces inside the range (its plan.json, clipped), in order, recording time. They
   are the cuts the author approved: cuts.py starts from them and runs no automatic cut, because the engine on the
   Short's own crop and frame rate would decide other cuts than the approved ones.
+- words: the words the long video says there, as runs of the transcript: [start of the first, start of the last]. The
+  pieces alone don't tell: the end of a removed word glued to the next one stays in a piece, and captioned it would
+  bring back a filler or a stutter the author cut.
+- carried: what derive.py copied from the long video's edit.json. derive.py --force compares with it to tell the Short's
+  own decisions from the long video's.
 Written by derive.py, never by hand. Read by cuts.py (the pieces) and publish.py (the long video to point back to).
 Pure: no files.
 """
 import math
 from typing import NamedTuple
 
-KEYS = ("from", "range", "pieces")
+KEYS = ("from", "range", "pieces", "words", "carried")
 EPS = 1e-6
+BLUR_PAD = 2.0  # s around the range whose blur boxes come along: past it cuts.py lets no "intro" or "outro" go
 
 
 class DerivedError(ValueError):
@@ -26,16 +33,26 @@ class Derived(NamedTuple):
     source: str   # the long video's --name ("from")
     range: tuple  # (a, b) recording time
     pieces: list  # [(s, e)] recording time, in order
+    words: list   # [(first start, last start)] of each run of kept words
+    carried: dict
+
+    def says(self, w):
+        """Is the transcript's word w one the long video keeps?"""
+        return any(a - EPS <= w["start"] <= b + EPS for a, b in self.words)
+
+
+def _times(x):
+    return (isinstance(x, (list, tuple)) and len(x) == 2
+            and all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) for t in x)
+            and 0 <= x[0] <= x[1])
 
 
 def _span(x):
-    return (isinstance(x, (list, tuple)) and len(x) == 2
-            and all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) for t in x)
-            and 0 <= x[0] < x[1])
+    return _times(x) and x[0] < x[1]
 
 
 def parse(edit):
-    """edit.json (a dict) -> Derived, or None without the key. DerivedError: not {"from", "range", "pieces"}, a range or
+    """edit.json (a dict) -> Derived, or None without the key. DerivedError: other keys than KEYS, a range or
     a piece that is not [start, end] seconds, pieces out of order, overlapping or outside the range."""
     if "derived" not in edit: return None
     d, where = edit["derived"], "\"derived\" in edit.json"
@@ -48,10 +65,15 @@ def parse(edit):
         raise DerivedError(f"{where}: \"range\" must be [start, end] in recording seconds, not {d['range']!r} ({fix})")
     if not isinstance(d["pieces"], list) or not d["pieces"] or not all(_span(p) for p in d["pieces"]):
         raise DerivedError(f"{where}: \"pieces\" must be a list of [start, end] in recording seconds ({fix})")
+    if not isinstance(d["words"], list) or not d["words"] or not all(_times(r) for r in d["words"]):
+        raise DerivedError(f"{where}: \"words\" must be a list of [first word's start, last word's start] ({fix})")
+    if not isinstance(d["carried"], dict):
+        raise DerivedError(f"{where}: \"carried\" must be an object, not {d['carried']!r} ({fix})")
     (a, b), at = d["range"], d["range"][0]
     for s, e in d["pieces"]:
         if s < at - EPS or e > b + EPS:
             raise DerivedError(f"{where}: piece {s:g}-{e:g} overlaps the one before it or leaves the range "
                                f"{a:g}-{b:g} ({fix})")
         at = e
-    return Derived(d["from"], (float(a), float(b)), [(float(s), float(e)) for s, e in d["pieces"]])
+    return Derived(d["from"], (float(a), float(b)), [(float(s), float(e)) for s, e in d["pieces"]],
+                   [(float(s), float(e)) for s, e in d["words"]], d["carried"])

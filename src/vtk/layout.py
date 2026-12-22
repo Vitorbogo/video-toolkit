@@ -45,7 +45,7 @@ camera-only crop goes on the face instead when the caller measured it (faces, a 
   - of the places within SPARE of that, it takes the nearest to the middle of the faces it holds: one frame of the
     author leaning far out does not push the face to the edge of the crop in all the others;
   - the note counts the frames measured and those where the face is cut, a WARNING past face.EDGE_SHARE of them.
-On a camera-only parent whose camera_crop leaves out room for a taller 9:16 crop, a note gives its size. It is not
+On a camera-only parent whose camera_crop leaves out room for a taller 9:16 crop, a note gives it, placed the same way. It is not
 taken: the parent's crop may hide something on purpose.
 
 In code: center_crop(w, h, box) -> [w, h, x, y]; propose(w, h, duration) -> (format or None, reason);
@@ -230,7 +230,9 @@ def reframe(parent, camera_only=False, faces=None):
         notes[-1] += "; " + _face_note(faces, crop)
         full = None if preset.has_slide(parent) else _crop_in(0, 0, S["w"], S["h"], box)
         if full and full[0] > crop[0]:
-            notes.append(f"a taller crop is possible outside the long video's camera_crop: {full[0]}x{full[1]}, "
+            if faces and faces.spans: full[2] = face_x([s[1:] for s in faces.spans], full[0], 0, S["w"])
+            notes.append(f"a taller crop is possible outside the long video's camera_crop: {full[0]}x{full[1]} at "
+                         f"{full[2]},{full[3]}, "
                          f"{box[0] / full[0]:.2f}x on the canvas (looser and sharper). Not taken: the long video may "
                          "leave that part out on purpose, ask the author")
         return {"base": base, "source": source}, notes

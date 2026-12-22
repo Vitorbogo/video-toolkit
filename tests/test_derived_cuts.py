@@ -29,13 +29,23 @@ WS = words(phrase("Abertura do vídeo.", 2.0)
 SAID = "Primeiro abra o painel. Depois escolha a conta certa. Confira, né, o nome. Agora salve tudo."
 # frames of the long video's 60 fps grid, rounded as plan.json has them: 2385, 2508, 2563 and 2973 / 60
 PIECES = [[39.75, 41.8], [42.716667, 49.55]]
-D = {"from": "long-talk", "range": [39.75, 49.55], "pieces": PIECES}
+
+
+def derive(pieces, ws=WS, said=None):
+    """The "derived" of these pieces. said: the words' texts the long video kept (default: the ones with their middle in
+    a piece)."""
+    inside = lambda w: any(s <= (w["start"] + w["end"]) / 2 < e for s, e in pieces)
+    return {"from": "long-talk", "range": [pieces[0][0], pieces[-1][1]], "pieces": pieces, "carried": {},
+            "words": [[w["start"]] * 2 for w in ws if (inside(w) if said is None else w["w"] in said)]}
+
+
+D = derive(PIECES)
 NOME = [45.3, 46.9, "off topic"]  # a "cut" of the sentence "Confira, né, o nome."
 
 
-def decide(tc, edit=None, ws=WS, pieces=None, **kw):
+def decide(tc, edit=None, ws=WS, pieces=None, said=None, **kw):
     """cuts.decide on the Short -> (plan, removed, warnings)."""
-    d = D if pieces is None else {"from": "long-talk", "range": [pieces[0][0], pieces[-1][1]], "pieces": pieces}
+    d = derive(pieces or PIECES, ws, said)
     w = []
     plan, removed, maybe = cuts.decide(ws, {"derived": d, **(edit or {})}, TOTAL, 30.0, lang="pt", warnings=w, **kw)
     invariants(tc, plan)
@@ -114,12 +124,13 @@ class Grid(unittest.TestCase):
         self.assertEqual(self.one([10.016667, 10.416667], before + [("Sim.", 10.1, 10.3)]), (301, 313))
         self.assertEqual(self.one([10.016667, 10.416667], [("Sim.", 10.1, 10.3)] + after), (300, 312))
 
-    def test_a_word_across_an_edge_is_on_the_side_of_its_middle(self):
-        # a trim of the long video took the first third of "certo" and the last two thirds of "aqui"
-        plan, _, w = decide(self, ws=words([("Tudo", 9.6, 9.9), ("certo", 9.9, 10.2), ("agora.", 10.4, 11.0),
-                                            ("aqui", 11.1, 11.4)]), pieces=[[10.0, 11.2]])
-        self.assertEqual((text_of(plan), spans(plan)), ("Certo agora.", [(300, 336)]))
-        self.assertEqual(w, [])
+    def test_a_word_across_an_edge_is_said_when_the_long_video_says_it(self):
+        ws = words([("éé", 9.9, 10.06), ("certo", 10.06, 10.4), ("agora.", 10.4, 11.0), ("aqui", 11.1, 11.4)])
+        for said, text in ((("certo", "agora."), "Certo agora."), (("éé", "certo", "agora.", "aqui"), "Éé certo agora. Aqui")):
+            with self.subTest(text):  # the middle of "éé" is inside, the one of "aqui" is not
+                plan, removed, w = decide(self, ws=ws, pieces=[[9.966667, 11.2]], said=said)
+                self.assertEqual((text_of(plan), spans(plan)), (text, [(299, 336)]))
+                self.assertEqual((removed, w), ([], []))
 
     def test_a_join_narrower_than_a_jump_cut_stays(self):
         # a 0.05 s click the author trimmed at 41.8: 41.85 = 1255.5 goes to 1256, 2 frames after the end
@@ -180,11 +191,22 @@ class OwnCuts(unittest.TestCase):
         self.assertEqual((spans(plan)[0][0], spans(plan)[-1][1]), (1170, 1518))
 
     def test_a_cut_of_what_the_long_video_removed_warns(self):
-        for a, b in ((41.9, 42.5), (59.9, 61.5)):
-            with self.subTest(a):
-                plan, removed, w = decide(self, {"cut": [[a, b]]})
-                self.assertEqual((spans(plan), removed), ([(1193, 1254), (1282, 1486)], []))
-                self.assertIn("catches no whole word", " ".join(w))
+        plan, removed, w = decide(self, {"cut": [[41.9, 42.5]]})
+        self.assertEqual((spans(plan), removed), ([(1193, 1254), (1282, 1486)], []))
+        self.assertIn("catches no whole word", " ".join(w))
+
+    def test_a_cut_or_a_trim_outside_the_range_says_so(self):
+        plan, removed, w = decide(self, {"cut": [[2.0, 3.5]], "trim": [[60.0, 60.4], [30.0, 39.75]]})
+        self.assertEqual((spans(plan), removed), ([(1193, 1254), (1282, 1486)], []))
+        self.assertEqual([x.split(":")[0] for x in w],
+                         [f"{x} is outside the Short's range (39.75-49.55)" for x in
+                          ("cut 2.0-3.5", "trim 60.0-60.4", "trim 30.0-39.75")])
+
+    def test_a_trims_leftover_with_no_word_does_not_stop_the_split_edits(self):
+        # 47.0-47.6 leaves the end of the pause and nothing said before the end of the video
+        plan, _, _ = decide(self, {"trim": [[47.0, 47.4]]}, pieces=[[39.75, 41.8], [42.716667, 47.95]], jcuts={},
+                            mouth=lambda t0, t1, last=False: None)
+        self.assertEqual((len(plan), plan[-1]["ev"]), (3, []))
 
     def test_a_trim_shortens_a_pause(self):
         plan, removed, _ = decide(self, {"trim": [[47.0, 47.6, "tighter"]]})
@@ -281,6 +303,13 @@ class Main(unittest.TestCase):
         self.assertIn('"range" must be', self.refused({"derived": {**D, "range": [50, 40]}}))
         self.assertIn('not kind "long"', self.refused({"derived": D}, base="youtube-horizontal"))
         self.assertIn("must be the long video's recording", self.refused({"derived": D}, total=45.0))
+
+    def test_an_intro_or_outro_past_the_blur_that_came_along_is_refused(self):
+        for k, near, far in (("intro", 37.8, 37.7), ("outro", 51.5, 51.6)):  # the range is 39.75-49.55, 2 s around
+            with self.subTest(k):
+                self.assertIn("what it hides would show", self.refused({"derived": D, k: far}))
+                plan, _ = self.run_on({"derived": D, k: near})
+                self.assertAlmostEqual(plan[0]["s"] if k == "intro" else plan[-1]["e"], near, delta=0.04)
 
 
 if __name__ == "__main__":

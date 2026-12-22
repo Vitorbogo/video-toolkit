@@ -41,6 +41,7 @@ the video's subtitles. A long video (the video preset's "kind") without one in i
 so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
 there are none, and none is needed: a leftover .srt there is neither listed nor checked.
 
+A short whose final video is not as long as its plan.json gives is a WARNING: the cut changed after the render.
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
 
@@ -281,6 +282,22 @@ def youtube_description(M, stamps=()):
             + ("\n\n" + " ".join(hs) if hs else ""))
 
 
+def other_cut(dur, tl, fps):
+    """Why a final video of dur s is not the plan's timeline tl, or None: one frame, plus dur's rounding to 0.1 s."""
+    if abs(dur - tl.duration) <= 1 / fps + 0.05: return None
+    return (f"the final video lasts {dur:.1f} s but plan.json gives {tl.duration:.1f} s: rendered from another plan? "
+            "Render it again")
+
+
+def short_plan_warnings(v, dur, errors):
+    """A short's final video against its plan.json (none: not checked): the texts and covers may be of the old cut."""
+    if dur is None or not os.path.exists(v.path(workspace.PLAN)): return []
+    fps = preset.fps(v.preset())
+    try: why = other_cut(dur, timeline.Timeline(read_json(v.path(workspace.PLAN), "plan.json", errors) or [], fps), fps)
+    except timeline.TimelineError: return []
+    return [f"{why}, and check that the texts and the cover still fit the new cut"] if why else []
+
+
 def chapter_stamps(edit, plan, fps, dur, limits):
     """A long video's chapter lines for the description -> (stamps, errors, warnings). edit: edit.json; plan:
     plan.json or None (missing); fps: the video preset's; dur: final video seconds or None (not checked); limits: the
@@ -294,9 +311,8 @@ def chapter_stamps(edit, plan, fps, dur, limits):
         return [], ["plan.json is missing: the chapter timestamps are computed from it (run cuts.py)"], []
     try: tl = timeline.Timeline(plan, fps)
     except timeline.TimelineError as e: return [], [f"plan.json: {e}"], []
-    if dur is not None and abs(dur - tl.duration) > 1 / fps + 0.05:  # one frame, plus dur's rounding to 0.1 s
-        return [], [f"the final video lasts {dur:.1f} s but plan.json gives {tl.duration:.1f} s: rendered from another "
-                    "plan? Render it again: the chapter timestamps follow plan.json"], []
+    if dur is not None and (why := other_cut(dur, tl, fps)):
+        return [], [f"{why}: the chapter timestamps follow plan.json"], []
     if not isinstance(limits, dict) or not {"min_count", "min_seconds"} <= set(limits):
         return [], ["the publish preset (--preset) has no limits.youtube.chapters {\"min_count\", \"min_seconds\"}: "
                     "the chapter rules can't be checked"], []
@@ -655,7 +671,7 @@ def main(argv=None):
     burned = True
     try: burned = captions.burned({"kind": kind}, edit)
     except ValueError as e: errors.append(str(e))
-    stamps, chapter_warnings = [], []
+    stamps, chapter_warnings, plan_warnings = [], [], []
     if kind == "long":  # a short never reads its chapters
         pp = v.path(workspace.PLAN)
         plan = read_json(pp, "plan.json", errors) if os.path.exists(pp) else None
@@ -664,6 +680,9 @@ def main(argv=None):
             except (KeyError, TypeError): limits = None  # chapter_stamps makes it an ERROR
             stamps, e2, chapter_warnings = chapter_stamps(edit, plan, preset.fps(v.preset()), dur, limits=limits)
             errors += e2
+    else:
+        try: plan_warnings = short_plan_warnings(v, dur, errors)
+        except (OSError, ValueError, SystemExit): pass  # an unreadable preset: reported above
     source, e2, source_warnings = long_video(edit, kind)
     errors += e2
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
@@ -677,7 +696,7 @@ def main(argv=None):
         e2, warnings = validate(M, P, dur, thumb, files, spoken, cover=not skipped, used=used, kind=kind, stamps=stamps,
                                 source=source)
         errors += e2
-        warnings += chapter_warnings + source_warnings
+        warnings += plan_warnings + chapter_warnings + source_warnings
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
 

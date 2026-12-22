@@ -16,7 +16,8 @@ applied. Candidates come from it: type a sentence's a as --from and a (later) se
 Check: the final length, the first and last sentence, the pieces, the vertical framing (layout.reframe's notes) and
 every refusal at once (exit code 1, nothing written). Craft rules, each one a refusal:
   - the parent is a long video, with a plan.json;
-  - every chapter the range has words of is approved (edit.json "chapters"): its cuts are carried as they are;
+  - every chapter the range has words of is approved (edit.json "chapters") as it is now: its stamp is the one
+    edit-plan.md gives. Its cuts are carried as they are;
   - the range starts on the first kept word of a sentence and ends on the last word of one (a Short that opens or
     stops mid-sentence sounds broken). A sentence ends at a kept word with . ? or !, as the J-cut rule reads it
     (jcut.sentence_end). The message gives the nearest bounds; where the transcript has no punctuation, how to add it;
@@ -28,6 +29,9 @@ A camera-only Short (a camera-only parent, or --camera-only) is a narrow crop of
 measures where the face is in it (measure_face(): MediaPipe, on frames of the pieces only) and layout.reframe places
 the crop there. Without MediaPipe, its model, the recording or a face in it, the crop is centered and its line says why.
 
+The words are the ones the plan captions, not the ones its pieces overlap: the end of a removed word glued to the next
+one stays in a piece. An old plan with no word starts ("wt") falls back to the words with their middle in a piece.
+
 The range used: a kept word is in it when its middle is between A and B, so a bound typed anywhere in the pause, or
 rounded, gives the same words. The range is then widened to what the parent keeps around them, and printed:
   - at a cut, to the piece's own edge, which holds the beat the author approved. At the start no more than OPENING s
@@ -37,8 +41,8 @@ rounded, gives the same words. The range is then widened to what the parent keep
     neighbour's word or its pre-roll.
 
 Create: videos/<long>-short-<n>/, beside the parent's folder; n = the first free number, or --n. Four files:
-  - edit.json: "derived" (src/vtk/derived.py: the parent, the range and the parent's pieces in it), and from the parent
-    "author", "lang", "level", "replace", "punch": false, its "blur" items that touch the range or BLUR_PAD s around it
+  - edit.json: "derived" (src/vtk/derived.py: the parent, the range, the parent's pieces and words in it), and from the parent
+    "author", "lang", "level", "replace", "punch": false, its "blur" items in the range or derived.BLUR_PAD s around it
     (sensitive data on screen: an "outro" or a J/L-cut the Short adds later can show a little more than the range), and
     its "jcut"/"lcut" items whose join is in the range. The rest stays behind, and is printed: cuts, trims and pauses
     are already in the pieces, the framing was judged on 16:9, the chapters and lengths are the long video's own;
@@ -46,14 +50,15 @@ Create: videos/<long>-short-<n>/, beside the parent's folder; n = the first free
     "camera_filter" the parent's own preset.json sets: same recording, same voice, so voice.py is not run again;
   - transcript.json: the parent's, whole; transcript.txt: the range's sentences.
 An existing folder is refused. --force with --n updates a Short already derived from this parent (a new range, or the
-parent's cuts changed): "derived" is replaced, while edit.json keeps the Short's own decisions: its cut, trim, hook...,
-its value of a key the parent also has, and what it dropped of the parent's. Only the blur boxes always come back. Its
-preset.json is kept as it is: move it away first to have the Short framed again.
+parent changed): what still is as it was carried ("derived" "carried") follows the parent, and the Short's own decisions
+stay: its cut, trim, hook..., what it changed of the parent's and what it dropped. Only the blur boxes always come back.
+They are printed, and so are the files made from the old cut. Its preset.json is kept as it is: move it away first to
+have the Short framed again.
 
 In code: sentences(words, plan, fps, replace) -> [Sentence]; check(parent, A, B) -> Candidate;
 measure_face(video, crop, pieces) -> layout.Faces.
 """
-import argparse, copy, json, os, shlex, shutil, sys
+import argparse, contextlib, copy, json, os, shlex, shutil, sys
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 
@@ -64,7 +69,7 @@ from vtk import caption_text, chapters, clock, cuts, derived, engine, jcut, layo
 from vtk import video as workspace
 
 OPENING = 0.4    # s: most silence before the first word: cuts.FIRST_WORD_MAX less what the snaps to two frame rates add
-BLUR_PAD = 2.0   # s around the range whose blur boxes come along
+WT_SLACK = 0.002  # s: plan.json rounds its times
 FACE_FRAMES = 30  # most frames measured for the face: one every 2 s of a 60 s Short, about 2 s of work on an Apple M4
 FACE_EVERY = 0.5  # s between two of them, at least
 FACE_JOBS = 4     # frames read at once: each opens the recording and the model again (~0.16 s one by one)
@@ -75,11 +80,14 @@ SETTLED = ("cut", "keep", "trim", "pause", "intro", "outro", *cuts.PRESET_LISTS,
            "retakes", "voiced_gaps")
 FRAMING = ("zoom", "shots", "punch")
 OWN = ("chapters", "max_duration", "hook", "burn_captions", "resolution")
+MADE = ("sfx.json", "meta.json", workspace.THUMB, workspace.FINAL, "publish.md")  # what a Short's old cut leaves behind
 
 
 class Kept(NamedTuple):
     word: dict
     piece: int   # index in the plan
+    n: int       # index in the transcript
+    at: float    # middle of its part in the piece
 
 
 class Sentence(NamedTuple):
@@ -96,21 +104,36 @@ class Candidate(NamedTuple):
     pieces: list       # timeline.excerpt's
     duration: float    # final s
     sentences: list    # those it has words of
+    words: list        # derived.py's "words"
     refusals: list
     warnings: list
 
 
-def middle(w):
-    return (w["start"] + w["end"]) / 2
-
-
 def kept(words, plan):
-    """The words the plan keeps, in order: [Kept]. A word is in the piece that holds its middle, as cuts.removals()
-    places one and as cuts.py reads the Short's pieces (cuts.exclude may leave the edge of a removed word in one)."""
+    """The words the plan keeps, in order: [Kept] (which ones: module docstring). "wt" has a word's start counted from
+    its piece, 0 for one that starts before it, and repeats a caption that crosses a cut in both pieces."""
+    exact, out = any(any(c.get("wt") or []) for c in plan), []
+    for p, c in enumerate(plan):
+        s, e = c["s"], c["e"]
+        near = [(n, w, max(w["start"], s), min(max(w["end"], w["start"] + 0.02), e)) for n, w in enumerate(words)
+                if w["start"] < e and w["end"] + 0.02 > s]
+        if not exact:
+            out += [Kept(w, p, n, (a + b) / 2) for n, w, a, b in near if s <= (w["start"] + w["end"]) / 2 < e]
+            continue
+        for x in sorted({x for ws in c.get("wt") or [] for x in ws if -WT_SLACK <= x < e - s - WT_SLACK}):
+            here = [k for k in near if abs(k[2] - s - x) <= WT_SLACK]  # a removed word's end can be there too: shorter
+            if here:
+                n, w, a, b = max(here, key=lambda k: k[3] - k[2])
+                out.append(Kept(w, p, n, (a + b) / 2))
+    return out
+
+
+def runs(ks):
+    """derived.py's "words" for the kept words ks."""
     out = []
-    for w in words:
-        n = next((n for n, c in enumerate(plan) if c["s"] <= middle(w) < c["e"]), None)
-        if n is not None: out.append(Kept(w, n))
+    for i, k in enumerate(ks):
+        if i and k.n == ks[i - 1].n + 1: out[-1][1] = k.word["start"]
+        else: out.append([k.word["start"], k.word["start"]])
     return out
 
 
@@ -120,7 +143,7 @@ def ends_sentence(ks, i):
 
 def bounds(ks, plan, fps, i, j):
     """(a, b): the recording range that holds the kept words i to j with their beats (module docstring)."""
-    (w, p), (z, q) = ks[i], ks[j]
+    (w, p), (z, q) = ks[i][:2], ks[j][:2]
     if i and ks[i - 1].piece == p:
         a = max(ks[i - 1].word["end"], w["start"] - engine.PRE_ROLL)
     else:
@@ -174,6 +197,9 @@ class Parent:
         try: self.chapters = chapters.parse(self.edit.get("chapters"))
         except chapters.ChapterError as e: raise SystemExit(f"derive: {e}")
         self.words = v.transcript()["words"] if self.plan else []
+        self.stamps = None  # {chapter: the stamp its review needs} (cuts.review_stamps); None without edit-plan.md
+        if os.path.exists(v.path("edit-plan.md")):
+            with open(v.path("edit-plan.md"), encoding="utf-8") as f: self.stamps = cuts.review_stamps(f.read())
         try: timeline.Timeline(self.plan, self.fps)
         except timeline.TimelineError as e: raise SystemExit(f"derive: {v.name}: {e}")
         self.kept = kept(self.words, self.plan)
@@ -212,19 +238,26 @@ def check(parent, A, B):
     """The candidate A-B (recording s) of a Parent with a plan: a Candidate, every refusal in it."""
     refusals, warnings, plan, fps = list(parent.refusals), [], parent.plan, parent.fps
     if not A < B:
-        return Candidate(0, 0, [], 0.0, [], refusals + [f"--from {A:g} is not before --to {B:g}"], [])
-    inside = [i for i, k in enumerate(parent.kept) if A <= middle(k.word) <= B]
+        return Candidate(0, 0, [], 0.0, [], [], refusals + [f"--from {A:g} is not before --to {B:g}"], [])
+    inside = [i for i, k in enumerate(parent.kept) if A <= k.at <= B]
     if not inside:
-        return Candidate(0, 0, [], 0.0, [], refusals + [f"the long video keeps no word between {A:g} and {B:g}: take the "
+        return Candidate(0, 0, [], 0.0, [], [], refusals + [f"the long video keeps no word between {A:g} and {B:g}: take the "
                                                         "bounds from the list (no --from and --to)"], [])
     i, j = inside[0], inside[-1]
     a, b = bounds(parent.kept, plan, fps, i, j)
     pieces, duration = excerpt(plan, a, b, fps)
     refusals += edge_refusals(parent, i, j)
     groups = parent.chapters and chapters.group([(parent.kept[k].word["start"],) for k in inside], parent.chapters)
-    refusals += [f"chapter {n + 1} (\"{c.title}\") is not approved: review its cuts with the author first (its "
-                 "\"approved\" in edit.json)" for n, (c, g) in enumerate(zip(parent.chapters, groups))
-                 if g and not c.approved]
+    for n, (c, g) in enumerate(zip(parent.chapters, groups), 1):
+        if not g: continue
+        if not c.approved:
+            refusals.append(f"chapter {n} (\"{c.title}\") is not approved: review its cuts with the author first (its "
+                            "\"approved\" in edit.json)")
+        elif parent.stamps is not None and parent.stamps.get(n, "") not in (None, c.approved):
+            refusals.append(f"chapter {n} (\"{c.title}\") changed after its approval (edit-plan.md): review it again with "
+                            "the author, then write its new \"approved\" in edit.json")
+    if parent.chapters and parent.stamps is None:
+        warnings.append(f"no edit-plan.md in {parent.v.name}: whether a chapter changed after its approval is unknown")
     for c, where in ((pieces[0], "opens"), (pieces[-1], "ends")) if pieces else ():
         if c["e"] - c["s"] < cuts.MIN_PIECE - 1e-6:
             refusals.append(f"the range {where} on a piece of {c['e'] - c['s']:.2f} s ({c['s']:.2f}-{c['e']:.2f}): under "
@@ -240,20 +273,31 @@ def check(parent, A, B):
     if not parent.chapters:
         warnings.append("the long video has no chapters, so nothing here says its cuts were approved: make sure the "
                         "author reviewed its plan")
-    return Candidate(a, b, pieces, duration, [s for s in parent.sentences if s.last >= i and s.first <= j], refusals,
-                     warnings)
+    return Candidate(a, b, pieces, duration, [s for s in parent.sentences if s.last >= i and s.first <= j],
+                     runs(parent.kept[i:j + 1]), refusals, warnings)
 
 
 def face_times(pieces):
-    """The recording times to look for the face at: the middles of equal slices of the pieces laid end to end."""
+    """The recording times to look for the face at: the first frame (the feed's opening image), then the middles of
+    equal slices of the pieces laid end to end."""
     total = sum(c["e"] - c["s"] for c in pieces)
-    n = max(1, min(FACE_FRAMES, int(total / FACE_EVERY)))
+    n = max(1, min(FACE_FRAMES - 1, int(total / FACE_EVERY)))
     out, before = [], 0.0  # before: length of the pieces already passed
     for c in pieces:
         d = c["e"] - c["s"]
         while len(out) < n and (at := (len(out) + 0.5) * total / n - before) < d: out.append(c["s"] + at)
         before += d
-    return out
+    return [pieces[0]["s"], *out]
+
+
+@contextlib.contextmanager
+def quiet():
+    """MediaPipe's C++ logs (some 90 lines a check) go straight to file descriptor 2 and take no setting: it points at
+    nothing meanwhile. Python's errors still come out, after it."""
+    sys.stderr.flush()
+    saved, null = os.dup(2), os.open(os.devnull, os.O_WRONLY)
+    try: os.dup2(null, 2); yield
+    finally: os.dup2(saved, 2); os.close(saved); os.close(null)
 
 
 def measure_face(video, crop, pieces):
@@ -264,7 +308,7 @@ def measure_face(video, crop, pieces):
     tools = jcut.face_tools(missing, "face", "its place is unknown")
     if tools is None: return layout.Faces(why=missing[0])
     read = jcut.face_reader(video, crop, tools)
-    with ThreadPoolExecutor(FACE_JOBS) as pool:
+    with quiet(), ThreadPoolExecutor(FACE_JOBS) as pool:
         frames = [f[0] for f in pool.map(lambda t: list(read(t, t + 1 / jcut.MOUTH_FPS)), face_times(pieces)) if f]
     if not frames: return layout.Faces(why=f"no frame of {video} could be read")
     spans = []
@@ -278,7 +322,7 @@ def measure_face(video, crop, pieces):
 def carry(edit, plan, cand):
     """What the Short takes from the parent's edit.json for the range of cand (a Candidate): a dict."""
     out = {k: edit[k] for k in CARRIED if k in edit}
-    blur = [b for b in edit.get("blur", []) if b[0] < cand.b + BLUR_PAD and b[1] > cand.a - BLUR_PAD]
+    blur = [b for b in edit.get("blur", []) if b[0] < cand.b + derived.BLUR_PAD and b[1] > cand.a - derived.BLUR_PAD]
     if blur: out["blur"] = blur
     inside = {c["_i"] for c in cand.pieces}
     for k in SPLIT:  # by the join each one is at on the parent: near the edge, its time alone could mean another
@@ -302,26 +346,45 @@ def left_behind(edit, carried):
     return "; ".join(parts) or None
 
 
-def merged(child, was, now):
-    """--force: the Short's edit.json with the parent's keys refreshed. was, now: carry() for its old range and for
-    the new one: what was carried and is missing from child, the author dropped."""
-    out = copy.deepcopy(child)
-    for k in dict.fromkeys((*was, *now)):
-        if k in ("blur", *SPLIT):
-            had, old = child.get(k, []), was.get(k, [])
-            out[k] = ([x for x in had if x not in old and x not in now.get(k, [])]
-                      + [x for x in now.get(k, []) if k == "blur" or x in had or x not in old])
-            if not out[k]: del out[k]
-        elif k == "replace" and k in child and k in now:
-            out[k] = {**now[k], **child[k]}
-        elif k in now and k not in child and k not in was:
-            out[k] = now[k]
+def three_way(child, was, now):
+    """Two dicts of the parent's (was: as carried, now) and the Short's: what the Short left as it was follows now."""
+    out, none = {}, object()
+    for k in dict.fromkeys((*now, *child)):
+        c, w, n = (d.get(k, none) for d in (child, was, now))
+        v = n if c == w else c
+        if v is not none: out[k] = v
     return out
 
 
-def write(path, obj):
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False, indent=1); f.write("\n")
+def merged(child, was, now):
+    """--force: the Short's edit.json with the parent's keys brought up to date. was: what was carried last time; now:
+    carry()'s."""
+    lists = ("blur", *SPLIT)
+    scalars = lambda d: {k: v for k, v in d.items() if k not in (*lists, "replace")}
+    out = three_way(scalars(child), scalars(was), scalars(now))
+    if r := three_way(*(d.get("replace", {}) for d in (child, was, now))): out["replace"] = r
+    for k in lists:
+        had, old, new = (d.get(k, []) for d in (child, was, now))
+        items = ([x for x in had if x not in old or x in new]
+                 + [x for x in new if x not in had and (k == "blur" or x not in old)])
+        if items: out[k] = items
+    return copy.deepcopy(out)
+
+
+def decisions(edit, now):
+    """The keys of a Short's edit.json that are not as the parent has them, for the author to check."""
+    return [k if k in edit else f"{k} (dropped)" for k in dict.fromkeys((*edit, *now))
+            if k != "derived" and edit.get(k) != now.get(k)]
+
+
+def write(path, text):
+    """Whole or not at all: a full disk must not leave half of the Short's decisions."""
+    with open(path + ".tmp", "w", encoding="utf-8") as f: f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def write_json(path, obj):
+    write(path, json.dumps(obj, ensure_ascii=False, indent=1) + "\n")
 
 
 def folder(parent, n):
@@ -347,31 +410,46 @@ def folder_refusal(parent, child, force):
 
 
 def create(parent, cand, child, P):
-    """Writes the four files -> the lines to print. P: layout.reframe's preset."""
+    """Writes the four files -> the lines to print. P: layout.reframe's preset. A new folder that can't be finished is
+    removed."""
+    new = not os.path.lexists(child.dir)
+    try: return fill(parent, cand, child, P)
+    except BaseException:
+        if new: shutil.rmtree(child.dir, ignore_errors=True)
+        raise
+
+
+def fill(parent, cand, child, P):
+    """create()'s work. edit.json goes last: until then an old Short's is untouched."""
     v, lines = parent.v, []
     now = carry(parent.edit, parent.plan, cand)
-    new = {"from": v.arg, "range": [cand.a, cand.b], "pieces": [[c["s"], c["e"]] for c in cand.pieces]}
-    edit = {"derived": new, **now}
+    edit = dict(now)
     if os.path.exists(child.path(workspace.EDIT)):
-        try: old = derived.parse(child.edit()).range
-        except derived.DerivedError: old = None  # its message says to run --force
-        was = carry(parent.edit, parent.plan, cand._replace(
-            a=old[0], b=old[1], pieces=excerpt(parent.plan, *old, parent.fps)[0])) if old else {}
-        edit = {**merged(child.edit(), was, now), "derived": new}
+        old = child.edit()
+        try: was = derived.parse(old).carried
+        except derived.DerivedError: was = {}  # its message says to run --force
+        edit = merged(old, was, now)
+        if own := decisions(edit, now): lines.append(f"kept as the Short has it: {', '.join(own)}")
+        made = ["the hook"] * ("hook" in edit) + [f for f in MADE if os.path.exists(child.path(f))]
+        if made: lines.append(f"made for the old cut, check or make again: {', '.join(made)}")
+    edit = {"derived": {"from": v.arg, "range": [cand.a, cand.b], "pieces": [[c["s"], c["e"]] for c in cand.pieces],
+                        "words": cand.words, "carried": now}, **{k: x for k, x in edit.items() if k != "derived"}}
     derived.parse(edit)
     own = workspace.load(v.path(layout.PRESET))
     child.ensure()
-    write(child.path(workspace.EDIT), edit)
     if os.path.exists(child.path(layout.PRESET)):
         lines.append("preset.json kept, with the Short's own crops and look (the framing above is not applied): to frame "
                      "it again, move preset.json away and run this again")
     else:
-        write(child.path(layout.PRESET), {**P, **{k: own[k] for k in ("audio", "camera_filter") if k in own}})
+        write_json(child.path(layout.PRESET),
+                   {**P, **{k: own[k] for k in ("audio", "camera_filter") if k in own}})
     shutil.copyfile(v.path(workspace.TRANSCRIPT), child.path(workspace.TRANSCRIPT))
-    with open(child.path("transcript.txt"), "w", encoding="utf-8") as f:
-        for s in cand.sentences:
-            ws = [k.word for k in parent.kept[s.first:s.last + 1]]
-            f.write(f"[{clock.stamp(ws[0]['start'])}-{clock.stamp(ws[-1]['end'])}] {' '.join(w['w'] for w in ws)}\n")
+    rows = []
+    for s in cand.sentences:
+        ws = [k.word for k in parent.kept[s.first:s.last + 1]]
+        rows.append(f"[{clock.stamp(ws[0]['start'])}-{clock.stamp(ws[-1]['end'])}] {' '.join(w['w'] for w in ws)}\n")
+    write(child.path("transcript.txt"), "".join(rows))
+    write_json(child.path(workspace.EDIT), edit)
     lines.append("carried: the approved pieces" + "".join(f", {k}" for k in now if k in edit))
     if left := left_behind(parent.edit, now): lines.append(f"not carried from edit.json: {left}")
     if rest := [k for k in own if k not in ("base", "canvas", "source", "audio", "camera_filter") and k[:1] != "_"]:
@@ -422,10 +500,14 @@ def main(argv=None):
         print(f"range {cand.a:.2f}-{cand.b:.2f} s of the recording (asked {a.a:g}-{a.b:g}): {cand.duration:.1f} s final, "
               f"{len(cand.pieces)} piece(s), {len(cand.sentences)} sentence(s)")
         print(f"  first: {first.text}\n  last:  {last.text}")
-        if preset.kind(parent.preset) == "long":
-            faces = (measure_face(rec, parent.preset["source"]["camera_crop"], cand.pieces)
-                     if a.camera_only or not preset.has_slide(parent.preset) else None)
-            P, notes = layout.reframe(parent.preset, a.camera_only, faces)
+        alone, S = a.camera_only or not preset.has_slide(parent.preset), parent.preset.get("source") or {}
+        gone = [k for k in ("camera_crop", *(() if alone else ("slide_crop",))) if not S.get(k)]
+        if gone:
+            refusals.append(f"{parent.v.name} has no {' and no '.join(gone)} (\"source\" in its preset.json): the "
+                            "Short's framing comes from it")
+        elif preset.kind(parent.preset) == "long":
+            P, notes = layout.reframe(parent.preset, a.camera_only,
+                                      measure_face(rec, S["camera_crop"], cand.pieces) if alone else None)
             for line in notes: print(f"  {line}")
         for w in cand.warnings: print(f"  warning: {w}")
     child = folder(parent, a.n)
