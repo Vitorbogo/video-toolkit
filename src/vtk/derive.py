@@ -90,15 +90,17 @@ class Candidate(NamedTuple):
     warnings: list
 
 
+def middle(w):
+    return (w["start"] + w["end"]) / 2
+
+
 def kept(words, plan):
-    """The words the plan keeps, in order: [Kept]. A word is kept when most of it is inside the pieces (cuts.exclude
-    may leave the edge of a removed one in)."""
+    """The words the plan keeps, in order: [Kept]. A word is in the piece that holds its middle, as cuts.removals()
+    places one and as cuts.py reads the Short's pieces (cuts.exclude may leave the edge of a removed word in one)."""
     out = []
     for w in words:
-        w2 = dict(w, end=max(w["end"], w["start"] + 0.02))  # Parakeet can give a word no length
-        inside = [max(0.0, cuts.overlap(c["s"], c["e"], w2)) for c in plan]
-        if inside and sum(inside) > (w2["end"] - w2["start"]) / 2:
-            out.append(Kept(w, max(range(len(plan)), key=inside.__getitem__)))
+        n = next((n for n, c in enumerate(plan) if c["s"] <= middle(w) < c["e"]), None)
+        if n is not None: out.append(Kept(w, n))
     return out
 
 
@@ -201,7 +203,7 @@ def check(parent, A, B):
     refusals, warnings, plan, fps = list(parent.refusals), [], parent.plan, parent.fps
     if not A < B:
         return Candidate(0, 0, [], 0.0, [], refusals + [f"--from {A:g} is not before --to {B:g}"], [])
-    inside = [i for i, k in enumerate(parent.kept) if A <= (k.word["start"] + k.word["end"]) / 2 <= B]
+    inside = [i for i, k in enumerate(parent.kept) if A <= middle(k.word) <= B]
     if not inside:
         return Candidate(0, 0, [], 0.0, [], refusals + [f"the long video keeps no word between {A:g} and {B:g}: take the "
                                                         "bounds from the list (no --from and --to)"], [])
