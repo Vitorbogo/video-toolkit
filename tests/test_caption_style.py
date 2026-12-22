@@ -22,7 +22,7 @@ LONG = "Quando você grava um vídeo longo, o editor corta as pausas sozinho."  
 
 def png(path):
     from PIL import Image
-    return Image.open(path).convert("RGBA")
+    with Image.open(path) as im: return im.convert("RGBA")
 
 
 class Burned(unittest.TestCase):
@@ -125,29 +125,39 @@ class LineOverlay(unittest.TestCase):
 
 
 WHITE = lambda p: p[0] > 200 and p[1] > 200 and p[2] > 200
+PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]},
+        {"s": 1.0, "e": 1.9, "ev": [[0.0, 0.9, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
+REC = {}  # the module's recordings and presets: setUpModule
 
 
-@media.skip_without_ffmpeg
+def setUpModule():
+    if shutil.which("ffmpeg") is None: return
+    REC["d"] = d = tempfile.mkdtemp()
+    # 16:9: a blue screen with a red camera window in its bottom-right corner, where youtube-horizontal expects it
+    REC["wide"] = media.recording(os.path.join(d, "wide.mov"), d=2, video="color=c=blue:s=640x360:r=30:d=2,"
+                                  "drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
+    dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
+          "source": media.shipped_source("youtube-horizontal", 640, 360)}, os.path.join(d, "yt.json"))
+    REC["long"] = preset.load(os.path.join(d, "yt.json"))
+    REC["short_rec"] = media.recording(os.path.join(d, "rec.mov"), d=2)
+    REC["short"] = preset.load(media.tiny_preset(os.path.join(d, "tiny.json")))
+
+
+def tearDownModule():
+    if REC: shutil.rmtree(REC["d"])
+
+
 class Rendered(unittest.TestCase):
-    """A youtube-horizontal render: no captions on the picture by default (a long video), the line style left of the
-    camera box with burn=True; without captions the clean clip is a copy of the captioned one."""
-    PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
+    """A youtube-horizontal render of PLAN (rendered by setUpClass with OPTS)."""
+    OPTS = {}
 
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
-        rec = media.recording(os.path.join(cls.d, "wide.mov"), d=1,
-                              video="color=c=blue:s=640x360:r=30:d=1,drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
-        p = os.path.join(cls.d, "yt.json")
-        dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": media.shipped_source("youtube-horizontal", 640, 360)}, p)
-        cls.P = preset.load(p)
-        cls.res = {}
-        for burn in (None, True):
-            out = os.path.join(cls.d, str(burn))
-            with contextlib.redirect_stdout(io.StringIO()):
-                cls.res[burn] = render.render_plan(cls.PLAN, cls.P, rec, out, burn=burn,
-                                                   clean_video=os.path.join(out, "clean.mp4"))
+        cls.P = REC["long"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            cls.res = render.render_plan(PLAN, cls.P, REC["wide"], os.path.join(cls.d, "out"),
+                                         clean_video=os.path.join(cls.d, "clean.mp4"), **cls.OPTS)
 
     @classmethod
     def tearDownClass(cls):
@@ -159,56 +169,36 @@ class Rendered(unittest.TestCase):
         px = ff.grab(path, t, f"crop=1920:{c1 - c0}:0:{c0}", (1920, c1 - c0))
         return [i % 1920 for i in range(len(px) // 3) if WHITE(px[3 * i:3 * i + 3])]
 
+
+@media.skip_without_ffmpeg
+class ByKind(Rendered):
+    """No burn given: a long video keeps its captions off the picture, and its clean clips are the captioned ones."""
+
     def test_a_long_video_has_no_captions_on_the_picture_by_default(self):
-        self.assertEqual(self.band(self.res[None].final), [])
-        out = self.res[None].out
+        self.assertEqual(self.band(self.res.final), [])
+        out = self.res.out
         with open(os.path.join(out, "list-clean.txt"), encoding="utf-8") as f:
             cleans = [os.path.join(out, line.split("'")[1]) for line in f]
-        self.assertEqual(self.res[None].files, cleans)  # the clean picture: the same clips, encoded once
-        self.assertTrue(os.path.exists(self.res[None].clean))
-
-    def test_burned_in_the_line_sits_left_of_the_camera_box(self):
-        xs = self.band(self.res[True].final)
-        sub = self.P["subtitles"]
-        self.assertGreater(len(xs), 100)
-        self.assertTrue(sub["x"] <= min(xs) and max(xs) < sub["x"] + sub["w"], (min(xs), max(xs)))
-        self.assertEqual(self.band(self.res[True].clean), [])
-
+        self.assertEqual(self.res.files, cleans)  # the clean picture: the same clips, encoded once
+        self.assertTrue(os.path.exists(self.res.clean))
 
 
 @media.skip_without_ffmpeg
-class RenderedViews(unittest.TestCase):
-    """A burned-in line on a youtube-horizontal render that switches pip -> camera at the join: left of the camera
-    box in pip, centered on the canvas in camera."""
-    PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]},
-            {"s": 1.0, "e": 1.9, "ev": [[0.0, 0.9, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
-
-    @classmethod
-    def setUpClass(cls):
-        cls.d = tempfile.mkdtemp()
-        rec = media.recording(os.path.join(cls.d, "wide.mov"), d=2,
-                              video="color=c=blue:s=640x360:r=30:d=2,drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
-        p = os.path.join(cls.d, "yt.json")
-        dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": media.shipped_source("youtube-horizontal", 640, 360)}, p)
-        cls.P = preset.load(p)
-        with contextlib.redirect_stdout(io.StringIO()):
-            cls.res = render.render_plan(cls.PLAN, cls.P, rec, os.path.join(cls.d, "out"), burn=True,
-                                         shots=[{"from": 1.0, "to": 1.95, "view": "camera"}])
-
-    @classmethod
-    def tearDownClass(cls):
-        shutil.rmtree(cls.d)
+class RenderedViews(Rendered):
+    """A burned-in line on a render that switches pip -> camera at the join: left of the camera box in pip, centered
+    on the canvas in camera; none on clean.mp4."""
+    OPTS = {"burn": True, "shots": [{"from": 1.0, "to": 1.95, "view": "camera"}]}
 
     def test_the_line_is_centered_on_the_view_it_sits_in(self):
         with open(os.path.join(self.res.out, "views.json"), encoding="utf-8") as f:
             self.assertEqual([v["view"] for v in json.load(f)], ["pip", "camera"])
         sub = self.P["subtitles"]
         for t, view, (x0, x1) in ((0.4, "pip", (sub["x"], sub["x"] + sub["w"])), (1.2, "camera", (sub["x"], 1920 - sub["x"]))):
-            xs = Rendered.band(self, self.res.final, t)
+            xs = self.band(self.res.final, t)
             self.assertGreater(len(xs), 100, view)
             self.assertTrue(x0 <= min(xs) and max(xs) < x1, (view, min(xs), max(xs)))
             self.assertLess(abs((min(xs) + max(xs)) / 2 - (x0 + x1) / 2), 8, (view, min(xs), max(xs)))
+            self.assertEqual(self.band(self.res.clean, t), [], view)
 
 
 
@@ -218,20 +208,10 @@ class ShownOrBare(unittest.TestCase):
     burn True/False/None (by kind). Captions are drawn only at the captions' level and when burn (or, absent, the
     kind) says so; a long video's camera-view clip gets the centered area; a clip that draws nothing is the clean
     picture, so its clean clip is the same file (the same hash: encoded once)."""
-    PLAN = [{"s": 0.1, "e": 0.9, "ev": [[0.0, 0.8, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]},
-            {"s": 1.0, "e": 1.9, "ev": [[0.0, 0.9, "Um dois três"]], "wt": [[0.0, 0.2, 0.4]]}]
 
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
-        cls.long_rec = media.recording(os.path.join(cls.d, "wide.mov"), d=2, video="color=c=blue:s=640x360:r=30:d=2,"
-                                       "drawbox=x=464:y=254:w=160:h=90:color=red:t=fill")
-        dump({"base": "presets/youtube-horizontal.json", "canvas": {"fps": 30},
-              "source": media.shipped_source("youtube-horizontal", 640, 360)},
-             os.path.join(cls.d, "yt.json"))
-        cls.short_rec = media.recording(os.path.join(cls.d, "rec.mov"), d=2)
-        cls.P = {"long": preset.load(os.path.join(cls.d, "yt.json")),
-                 "short": preset.load(media.tiny_preset(os.path.join(cls.d, "tiny.json")))}
 
     @classmethod
     def tearDownClass(cls):
@@ -240,8 +220,7 @@ class ShownOrBare(unittest.TestCase):
     def test_every_case(self):
         real = captions.overlay
         for kind in ("short", "long"):
-            P = self.P[kind]
-            rec = self.long_rec if kind == "long" else self.short_rec
+            P, rec = REC[kind], REC["wide" if kind == "long" else "short_rec"]
             shots = [{"from": 1.0, "to": 1.95, "view": "camera"}] if kind == "long" else None
             for level in (1, 3):
                 for burn in (True, False, None):
@@ -251,7 +230,7 @@ class ShownOrBare(unittest.TestCase):
                             drawn.append((prefix, sub)); return real(seg, folder, prefix, sub, *a, **k)
                         with unittest.mock.patch.object(captions, "overlay", spy), \
                                 contextlib.redirect_stdout(io.StringIO()):
-                            res = render.render_plan(self.PLAN, P, rec, out, level=level, burn=burn, shots=shots,
+                            res = render.render_plan(PLAN, P, rec, out, level=level, burn=burn, shots=shots,
                                                      scale=0.5 if kind == "long" else 1.0,
                                                      clean_video=os.path.join(out, "clean.mp4"))
                         draw = level >= 2 and (burn if burn is not None else kind == "short")
