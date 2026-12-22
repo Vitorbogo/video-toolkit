@@ -14,6 +14,8 @@ import media
 from media import dump
 from vtk import chapters, ff, postaudio, preset, render, timeline, video
 
+REC = {}  # the module's one 46 s recording: setUpModule
+
 FPS = 30
 # seven 6 s pieces, 0.5 s cut between each: 42 s of final video
 PLAN = [{"s": 0.5 + 6.5 * i, "e": 6.5 + 6.5 * i, "ev": [[0.2, 2.0, f"Piece {i}."], [3.0, 5.5, "And more."]]}
@@ -33,6 +35,15 @@ def long_preset():
                       "max_chars_per_line": 30, "max_chars_per_event": 60}})
 
 
+def setUpModule():
+    if shutil.which("ffmpeg") is None: return
+    REC["d"] = tempfile.mkdtemp()
+    REC["path"] = media.recording(os.path.join(REC["d"], "rec.mov"), d=46, video=f"testsrc2=s=320x180:r={FPS}:d=46")
+
+
+def tearDownModule():
+    if REC: shutil.rmtree(REC["d"])
+
 
 @media.skip_without_ffmpeg
 class Chapters(unittest.TestCase):
@@ -41,9 +52,10 @@ class Chapters(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.d = tempfile.mkdtemp()
-        cls.rec = media.recording(os.path.join(cls.d, "rec.mov"), d=46, video=f"testsrc2=s=320x180:r={FPS}:d=46")
+        cls.rec = REC["path"]
         cls.P = long_preset()
         cls.chs = chapters.parse(CHAPTERS)
+        cls.prev = cls.whole = None  # renders made once, when a test first asks: seeded(), by_chapter()
 
     @classmethod
     def tearDownClass(cls):
@@ -52,6 +64,14 @@ class Chapters(unittest.TestCase):
     def render(self, out, plan=PLAN, **opts):
         with contextlib.redirect_stdout(io.StringIO()):
             return render.render_plan(plan, self.P, self.rec, os.path.join(self.d, out), **opts)
+
+    def seeded(self, out):
+        """out with the clips of PLAN's whole preview by chapter already in its cache, as after an earlier preview:
+        for a test about the chapter files, not about which clips get encoded."""
+        if Chapters.prev is None:
+            Chapters.prev = self.render("seed", chapters=self.chs, scale=0.5, crf="30", jobs=2).out
+        shutil.copytree(os.path.join(Chapters.prev, render.CLIPS), os.path.join(self.d, out, render.CLIPS))
+        return out
 
     def chapter_of(self, r, n):
         """The chapter (from 0) clip n of r starts in."""
@@ -86,8 +106,14 @@ class Chapters(unittest.TestCase):
         self.assertEqual((r2.clips, r2.rendered), (9, [2, 3]))
         self.assertEqual(r2.files[4:], r.files[3:])
 
+    def by_chapter(self):
+        """PLAN rendered by chapter, once for the class."""
+        if Chapters.whole is None:
+            Chapters.whole = self.render("by-chapter", chapters=self.chs, jobs=2)
+        return Chapters.whole
+
     def test_joined_like_a_one_pass_render(self):
-        by = self.render("by-chapter", chapters=self.chs, jobs=2)
+        by = self.by_chapter()
         one = self.render("one-pass")
         self.assertEqual((by.clips, one.clips), (8, 7))  # one more cut: chapter 3 starts inside piece 4
         fa, fb = ff.frames(by.final), ff.frames(one.final)
@@ -111,6 +137,7 @@ class Chapters(unittest.TestCase):
 
     def test_a_whole_render_removes_the_chapter_files_of_an_older_cut(self):
         opts = dict(chapters=self.chs, scale=0.5, crf="30", jobs=2)
+        self.seeded("stale")
         for n in (1, 2, 3):
             self.render("stale", chapter=n, **opts)
         out = os.path.join(self.d, "stale")
@@ -130,7 +157,7 @@ class Chapters(unittest.TestCase):
         # a chapter's key hashes its slice of sound.wav: not worth it for a chapter file that is not there
         opts = dict(chapters=self.chs, scale=0.5, crf="30", jobs=2)
         with mock.patch.object(render, "chapter_key", wraps=render.chapter_key) as spy:
-            self.render("lazy", **opts)
+            self.render(self.seeded("lazy"), **opts)
         self.assertEqual(spy.call_count, 0)
         self.render("lazy", chapter=2, **opts)
         with mock.patch.object(render, "chapter_key", wraps=render.chapter_key) as spy:
@@ -139,7 +166,7 @@ class Chapters(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.d, "lazy", "chapter02.mov")))  # its key still matches
 
     def test_a_chapter_file_from_before_its_key_is_removed_by_a_whole_render(self):
-        out = os.path.join(self.d, "old-chapter"); os.makedirs(out)
+        out = os.path.join(self.d, self.seeded("old-chapter"))
         with open(os.path.join(out, "chapter01.mov"), "w") as f: f.write("old")
         self.render("old-chapter", chapters=self.chs, scale=0.5, crf="30", jobs=2)
         self.assertFalse(os.path.exists(os.path.join(out, "chapter01.mov")))
@@ -152,11 +179,11 @@ class Chapters(unittest.TestCase):
             self.assertIn(why, str(e.exception))
 
     def test_refused_chapters_cut_nothing(self):
-        r = self.render("refused-whole", chapters=self.chs[:2])
+        r = self.render("refused-whole", chapters=self.chs[:2], budget=0)  # the clips are planned, none encoded
         self.assertEqual((r.clips, r.chapters), (7, []))
 
     def test_the_voice_chain_and_loudness_run_on_the_whole_video(self):
-        r = self.render("audio", chapters=self.chs)
+        r = self.by_chapter()
         seen, measure = [], postaudio.measure
         def spy(inp, af, base):
             seen.append(ff.probe(inp).duration); return measure(inp, af, base)
@@ -176,7 +203,7 @@ class ChapterCli(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
         self.dir = os.path.join(self.tmp.name, "talk"); os.makedirs(self.dir)
         p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
-        self.rec = media.recording(os.path.join(self.tmp.name, "rec.mov"), d=46, video=f"testsrc2=s=320x180:r={FPS}:d=46")
+        self.rec = REC["path"]
         dump(long_preset(), os.path.join(self.dir, "preset.json"))
         dump(PLAN, os.path.join(self.dir, "plan.json"))
         dump({"chapters": CHAPTERS}, os.path.join(self.dir, "edit.json"))
