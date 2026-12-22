@@ -110,3 +110,16 @@ code's explanation. Ask: "if the code changes this, what fails?"
 said the two must never disagree, and the next ticket (the punch-in at level 2) would have made them disagree. The
 skill now runs `levels.py` and shows its lines. In #127, what a punch item's `"scale"` means was described three
 ways (the skill, the `cuts.py` docstring, a `punch.py` message), and all three were wrong.
+
+## 6. A comment carries facts the code can't
+
+A **fact** is what a comment or docstring states that the code cannot: `# increment the counter` over `n += 1`
+carries none; `# lavfi's aac pads 1024 samples, so the count is off by one frame` carries one. With none, remove it;
+with roughly one per line, keep it at any length; with far fewer than its lines, rewrite it to about one line per
+fact, every fact carried across and nothing added. Length never decides, and a close count keeps. Never dropped:
+version-specific behaviour and workarounds (ffmpeg, OpenCV, Pillow, macOS), non-obvious reasons, issue and PR
+references, intent and trade-offs, and the craft rules and formats a docstring documents (rule 1; some tests read
+them). A module docstring is the tool's help text: trim its padding only.
+
+**Look for:** a new or changed comment that restates the line below it, narrates the obvious, is a banner, or pads
+one fact over several lines; a rewrite that lost one of the facts above, or states something nobody checked.

@@ -109,8 +109,6 @@ hexrgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-# ---------- spec ----------
-
 def _check(d, where, valid, errors):
     if not isinstance(d, dict):
         errors.append("%s must be an object {...}" % where); return False
@@ -295,8 +293,6 @@ def parse_sheet(s):
     return ts
 
 
-# ---------- highlight ----------
-
 def norm(w):
     w = unicodedata.normalize("NFC", w).casefold()
     return "".join(c for c in w if not unicodedata.category(c).startswith("P"))
@@ -312,8 +308,6 @@ def highlight(words, hl_text):
     if not hl: print("WARNING: highlight %r does not appear in the title %r" % (hl_text, " ".join(words)))
     return hl
 
-
-# ---------- text ----------
 
 @functools.lru_cache(None)
 def font(path, size):
@@ -367,8 +361,6 @@ def inside(boxes, W, top, bot, fmt):
             sys.exit("cover %s: %s leaves the safe area (y %d-%d): box %s. Shorten the texts or adjust the preset"
                      % (fmt, name, top, bot, (x0, y0, x1, y1)))
 
-
-# ---------- image ----------
 
 def frame(video, t, R):
     try:

@@ -74,8 +74,6 @@ def stamp(t):
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
-# ---------- looking and listening ----------
-
 def audio_energy(src):
     """Loudness of every 10 ms of audio, in dB, plus the room's noise floor."""
     try:
@@ -195,8 +193,6 @@ def voice_ends(words, reason, db, floor, total, speech=None):
             out.append(next((k * WIN for k in range(k0, k1) if db[k] < th), e + 0.03))
     return out
 
-
-# ---------- deciding what to cut ----------
 
 def sentences_of(words, gap=0.8):
     out, start = [], 0
