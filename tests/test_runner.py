@@ -4,7 +4,8 @@ at a temp folder of tiny fake test modules (-s), never at the real suite.
 
     bin/test tests.test_runner
 """
-import os, shutil, signal, subprocess, sys, tempfile, textwrap, time, unittest
+import importlib.util, json, os, shutil, signal, subprocess, sys, tempfile, textwrap, time, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN_TEST = os.path.join(ROOT, "bin", "test")
@@ -36,6 +37,24 @@ import os, unittest
 class C(unittest.TestCase):
     def test_exits(self): os._exit(3)
 """
+# exit 0 without the worker's result: a crash all the same
+CRASH_ZERO = """
+import os, unittest
+class Z(unittest.TestCase):
+    def test_exits(self): os._exit(0)
+"""
+EXIT_AT_IMPORT = """
+import sys
+sys.exit(0)
+"""
+FAIL_TWICE = """
+import unittest
+class T(unittest.TestCase):
+    def test_one(self): self.fail("the first failure")
+    def test_two(self): self.fail("the second failure")
+"""
+# a module that logs its name and pid when imported: which modules started, in which process
+MARK = "import os\nopen(os.environ['STARTED'], 'a').write('%s %d\\n' % (__name__, os.getpid()))\n"
 # a test that starts a child (ffmpeg's stand-in), records both pids and waits: for the Ctrl-C case
 HANG = """
 import os, subprocess, time, unittest
@@ -64,14 +83,29 @@ class Runner(unittest.TestCase):
         # no GIT_* from an enclosing git (a hook running the suite); git outside any repo for the timings file
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env["GIT_CEILING_DIRECTORIES"] = self.tmp
+        self.env["STARTED"] = os.path.join(self.tmp, "started")
 
     def modules(self, **sources):
         for name, text in sources.items():
             with open(os.path.join(self.dir, name + ".py"), "w") as f: f.write(textwrap.dedent(text))
 
-    def run_test(self, *args):
+    def run_test(self, *args, timeout=60):
         return subprocess.run([BIN_TEST, "-s", self.dir, *args], env=self.env, capture_output=True, text=True,
-                              timeout=60)
+                              timeout=timeout)
+
+    def git_repo(self):
+        """self.tmp as a git repo, so the runner keeps its timings file there; the file's path."""
+        subprocess.run(["git", "init", "-q", self.tmp], env=self.env, check=True)
+        del self.env["GIT_CEILING_DIRECTORIES"]
+        return os.path.join(self.tmp, ".git", "vtk-test-times.json")
+
+    def started(self):
+        """The modules MARK logged since the last call, as (name, pid), in the order they started."""
+        log = os.path.join(self.tmp, "started")
+        if not os.path.exists(log): return []
+        with open(log) as f: rows = [l.split() for l in f.read().splitlines()]
+        os.remove(log)
+        return [(name, int(pid)) for name, pid in rows]
 
     def summary(self, r):
         """The last 'Ran N tests' and OK/FAILED lines, bin/ci's patterns."""
@@ -88,18 +122,30 @@ class Runner(unittest.TestCase):
         serial = self.run_test("-j", "1")
         self.assertEqual((serial.returncode, self.summary(serial)), (0, self.summary(r)), serial.stderr)
 
+    def test_a_single_process_with_j_1(self):
+        """-j 1 is unittest discover itself: every module in one process, no worker."""
+        self.modules(test_one=MARK + PASS, test_two=MARK + PASS)
+        r = self.run_test("-j", "1")
+        self.assertEqual((r.returncode, self.summary(r)), (0, ("Ran 6 tests", "OK (skipped=2)")), r.stderr)
+        started = self.started()
+        self.assertEqual(sorted(name for name, _ in started), ["test_one", "test_two"])
+        self.assertEqual(len({pid for _, pid in started}), 1, started)
+
     def test_failures_errors_and_crashes_fail_the_run_each_named_with_its_traceback(self):
-        self.modules(test_pass=PASS, test_fail=FAIL, test_error=ERROR, test_import=IMPORT_ERROR, test_crash=CRASH)
+        self.modules(test_pass=PASS, test_fail=FAIL, test_error=ERROR, test_import=IMPORT_ERROR, test_crash=CRASH,
+                     test_crash_zero=CRASH_ZERO, test_exit_at_import=EXIT_AT_IMPORT)
         r = self.run_test("-j", "3")
         self.assertEqual(r.returncode, 1, r.stderr)
-        # pass 3 + fail 2 + error 1 + the import error 1 + the crashed module 1
-        self.assertEqual(self.summary(r), ("Ran 8 tests", "FAILED (failures=1, errors=3, skipped=1)"))
+        # pass 3 + fail 2 + error 1 + the import error 1 + the three crashed modules 1 each
+        self.assertEqual(self.summary(r), ("Ran 10 tests", "FAILED (failures=1, errors=5, skipped=1)"))
         self.assertIn("FAIL: test_wrong (test_fail.F.test_wrong)", r.stderr)
         self.assertIn("AssertionError: 1 != 2 : the failing assert", r.stderr)
         self.assertIn("ERROR: test_raises (test_error.E.test_raises)", r.stderr)
         self.assertIn("RuntimeError: the erroring test", r.stderr)
         self.assertIn("ModuleNotFoundError: No module named 'no_such_module_here'", r.stderr)
         self.assertIn("ERROR: test_crash (its worker exited with 3)", r.stderr)
+        self.assertIn("ERROR: test_crash_zero (its worker exited with 0 before its result)", r.stderr)
+        self.assertIn("ERROR: test_exit_at_import (its worker exited with 0 before its result)", r.stderr)
 
     def test_bin_ci_names_every_failing_test_of_a_parallel_run(self):
         """bin/ci's stage() reads the runner's output: its summary line counts the run, and names each test."""
@@ -127,6 +173,40 @@ class Runner(unittest.TestCase):
         self.assertEqual((r.returncode, self.summary(r)), (0, ("Ran 2 tests", "OK")), r.stderr)
         self.assertIn("test_a (test_one.P.test_a) ... ok", r.stderr)
         self.assertIn("test_ok (test_two.F.test_ok) ... ok", r.stderr)
+
+    def test_failfast_stops_the_failing_module_and_starts_no_new_one(self):
+        """-f: the failing module stops at its first failure, a module already running ends, none starts after."""
+        times = self.git_repo()
+        # the timings hand out test_fail first, with test_slow beside it (-j 2): test_last waits for a free worker
+        with open(times, "w") as f: json.dump({"test_fail": 30, "test_slow": 20, "test_last": 10}, f)
+        self.modules(test_fail=MARK + FAIL_TWICE, test_slow=MARK + "import time\ntime.sleep(1)\n" + PASS,
+                     test_last=MARK + PASS)
+        r = self.run_test("-j", "2", "-f", timeout=30)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        # test_fail 1 of its 2 (the worker's own -f), test_slow all 3: it was running already
+        self.assertEqual(self.summary(r), ("Ran 4 tests", "FAILED (failures=1, skipped=1)"))
+        self.assertIn("the first failure", r.stderr)
+        self.assertNotIn("the second failure", r.stderr)
+        self.assertEqual(sorted(name for name, _ in self.started()), ["test_fail", "test_slow"])
+
+    def test_a_corrupt_timings_file_is_ignored_and_replaced(self):
+        times = self.git_repo()
+        self.modules(test_one=PASS)
+        for text in ("[1, 2]", "not json {", "null", '"a string"', '{"test_one": null}', '{"test_one": "x"}'):
+            with self.subTest(text=text):
+                with open(times, "w") as f: f.write(text)
+                r = self.run_test("-j", "2")
+                self.assertEqual((r.returncode, self.summary(r)), (0, ("Ran 3 tests", "OK (skipped=1)")), r.stderr)
+                with open(times) as f: self.assertEqual(list(json.load(f)), ["test_one"])
+
+    def test_no_timings_file_without_git(self):
+        spec = importlib.util.spec_from_file_location("vtk_test_runner", os.path.join(ROOT, "tests", "runner.py"))
+        runner = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner)
+        empty = os.path.join(self.tmp, "no-git-here")
+        os.mkdir(empty)
+        with mock.patch.dict(os.environ, {"PATH": empty}):
+            self.assertIsNone(runner.times_file(self.dir))
 
     def test_durations_come_as_one_list(self):
         self.modules(test_one=PASS, test_two=PASS)
@@ -166,8 +246,10 @@ class Runner(unittest.TestCase):
                 while len(os.listdir(pids)) < 2 and time.time() < deadline and p.poll() is None: time.sleep(0.05)
                 started = [int(x) for name in os.listdir(pids) for x in name.split("-")]
                 self.assertEqual(len(started), 4, "the hanging tests never started")
-                # Ctrl-C sends SIGINT to the foreground group: the runner's, the workers run in their own
-                os.killpg(p.pid, sig)
+                # Ctrl-C sends SIGINT to the foreground group: the runner's, the workers run in their own. bin/ci's
+                # trap sends SIGTERM to the runner alone: it must reach the workers itself
+                if sig == signal.SIGINT: os.killpg(p.pid, sig)
+                else: os.kill(p.pid, sig)
                 out, err = p.communicate(timeout=30)
                 self.assertEqual(p.returncode, code, err)
                 deadline = time.time() + 5
@@ -178,19 +260,11 @@ class Runner(unittest.TestCase):
     def test_the_slowest_module_of_the_last_run_starts_first(self):
         """The runner keeps each module's time in the git dir; the next run hands out the slowest first. -j 2 runs
         two of the three at once: the third starts when one of them ends."""
-        subprocess.run(["git", "init", "-q", self.tmp], env=self.env, check=True)
-        del self.env["GIT_CEILING_DIRECTORIES"]
-        log = os.path.join(self.tmp, "started")
-        self.env["STARTED"] = log
-        mark = "import os\nopen(os.environ['STARTED'], 'a').write(__name__ + '\\n')\n"
+        self.git_repo()
         # with no timings, the largest file goes first: the slow module is the smallest
-        self.modules(test_aaa=mark + PASS + "#" * 2000, test_bbb=mark + PASS + "#" * 1000,
-                     test_zzz=mark + "import time\ntime.sleep(1)\n" + PASS)
-
-        def started():
-            with open(log) as f: names = f.read().split()
-            os.remove(log)
-            return names
+        self.modules(test_aaa=MARK + PASS + "#" * 2000, test_bbb=MARK + PASS + "#" * 1000,
+                     test_zzz=MARK + "import time\ntime.sleep(1)\n" + PASS)
+        started = lambda: [name for name, _ in self.started()]
         r = self.run_test("-j", "2")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(started()[2], "test_zzz")   # no timings yet: by size, last

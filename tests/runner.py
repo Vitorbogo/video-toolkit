@@ -3,7 +3,8 @@ its own, at most -j at a time (default half the cores, at least 1), the slowest 
 
 The output is unittest's: each module's progress (dots, or -v lines) as it ends, then every failing test's traceback,
 one `Ran N tests in Xs` and one `OK (...)` / `FAILED (...)` line for the whole run, which bin/ci reads. A worker that
-dies (os._exit, a signal) fails the run as one more erroring test, named `<module> (its worker exited with N)`.
+dies (os._exit, a signal) or exits without its result (sys.exit(0) at import) fails the run as one more erroring
+test, named `<module> (its worker exited with N)`.
 
 Options:
   -j N              N workers. -j 1 runs `unittest discover` in one process, as before this runner.
@@ -59,8 +60,12 @@ def modules(folder):
 
 
 def times_file(folder):
-    r = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                       capture_output=True, text=True)
+    """The timings file in the git dir; None outside a repo, or without git."""
+    try:
+        r = subprocess.run(["git", "-C", folder, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True)
+    except OSError:
+        return None
     return os.path.join(r.stdout.strip(), "vtk-test-times.json") if r.returncode == 0 else None
 
 
@@ -119,14 +124,16 @@ def parallel(a, folder):
                 with open(out, errors="replace") as f: text = f.read()
                 sys.stderr.write(text)
                 sys.stderr.flush()
-                if os.path.exists(res):
+                reported = os.path.exists(res)
+                if reported:
                     with open(res) as f: r = json.load(f)
                     for k in counts: counts[k] += r[k]
                     blocks += r["blocks"]
                     durations += r["durations"]
-                if p.returncode != 0:
+                # no result is a crash too, exit 0 or not: os._exit(0) in a test, sys.exit(0) at import
+                if p.returncode != 0 or not reported:
                     how = ("was killed by %s" % signal.Signals(-p.returncode).name if p.returncode < 0
-                           else "exited with %d" % p.returncode)
+                           else "exited with %d" % p.returncode + ("" if p.returncode else " before its result"))
                     tail = "".join(text.splitlines(keepends=True)[-30:])
                     blocks.append("%s\nERROR: %s (its worker %s)\n%s\n%s" % (SEP1, name, how, SEP2, tail))
                     counts["run"] += 1; counts["errors"] += 1
