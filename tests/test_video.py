@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Video workspace: videos/<name>/ layout and the --name defaults the CLIs share."""
 import argparse, contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock

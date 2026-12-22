@@ -215,8 +215,6 @@ class LongVideo(unittest.TestCase):
         cls.publish3 = cls.read("publish.md")
         cls.log = log
 
-    # ---- checks ----
-
     def plan(self):
         return self.read("plan.json")
 

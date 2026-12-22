@@ -25,7 +25,6 @@ def scales(plan=PLAN, P=CAM, **kw):
 
 
 def with_(n, **keys):
-    """PLAN with keys set on piece n."""
     return [dict(c, **keys) if i == n else c for i, c in enumerate(PLAN)]
 
 

@@ -1089,7 +1089,7 @@ class Frame(unittest.TestCase):
         self.assertIn("color=c=0x2C3757:s=80x46", ring); self.assertIn("[ring];", ring)
         self.assertIn(render.rounded(0), ring)
         cam, ring = render.framed(80, 46, 30, dict(self.FR, border=0))
-        self.assertEqual(ring, "")  # no ring
+        self.assertEqual(ring, "")
         self.assertIn("alphamerge", cam); self.assertIn(render.rounded(16), cam)
         self.assertEqual(render.framed(80, 46, 30, dict(self.FR, border=0, radius=0)), ("", ""))
 
