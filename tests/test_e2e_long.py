@@ -269,7 +269,7 @@ class LongVideo(unittest.TestCase):
         # publish.md's own lines, not chapters.stamps() (the function publish.py calls): their times are read back
         # against the .srt and the views in the next test
         want = re.findall(r"^\d+:\d\d .+$", self.publish3, re.M)
-        self.assertEqual(len(want), len(TOPICS))
+        self.assertEqual([line.split(" ", 1)[1] for line in want], [t for t, _ in TOPICS])
         self.assertTrue(want[0].startswith("0:00 "))
         for md in (self.publish2, self.publish3):
             self.assertIn("\n".join(want), md)
