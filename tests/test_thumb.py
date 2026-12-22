@@ -227,6 +227,17 @@ FF = shutil.which("ffmpeg")
 
 @unittest.skipUnless(FF, "ffmpeg not installed")
 class Integration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.media = tempfile.mkdtemp()
+        cls.short = os.path.join(cls.media, "v.mp4")  # 2 s
+        subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", cls.short], check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.media)
+
     def test_deterministic_covers_and_cleanup(self):
         with tempfile.TemporaryDirectory() as d:
             video = os.path.join(d, "v.mp4")
@@ -254,9 +265,7 @@ class Integration(unittest.TestCase):
 
     def test_camera_only_tall_strip_still_fits_and_frames_the_face(self):
         with tempfile.TemporaryDirectory() as d:
-            video = os.path.join(d, "v.mp4")
-            subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2",
-                            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video], check=True)
+            video = self.short
             S = {"time_s": 1, "title": "O chat acha que você é homem?", "footer": "parte 1", "face_x": 0.5}
             with quiet(): r = thumb.run(video, S, THUMB, os.path.join(d, "c"), region=facestrip.strip(THUMB, CAMERA))
             from PIL import Image
@@ -266,8 +275,7 @@ class Integration(unittest.TestCase):
     def test_name_takes_the_strip_from_the_videos_own_layout(self):
         with tempfile.TemporaryDirectory() as d, mock.patch.object(video, "VIDEOS", d):
             os.mkdir(os.path.join(d, "clip"))
-            subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2", "-c:v", "libx264",
-                            "-preset", "ultrafast", "-pix_fmt", "yuv420p", os.path.join(d, "clip", "final.mp4")], check=True)
+            shutil.copy(self.short, os.path.join(d, "clip", "final.mp4"))
             with open(os.path.join(d, "clip", "thumb.json"), "w") as f: f.write('{"time_s": 1, "title": "t"}')
             with open(os.path.join(d, "clip", "preset.json"), "w") as f:
                 f.write('{"base": "presets/tiktok-vertical.json", "subtitles": {"margin_v": 1070},'
@@ -285,11 +293,8 @@ class Integration(unittest.TestCase):
 
     def test_time_past_the_end(self):
         with tempfile.TemporaryDirectory() as d:
-            video = os.path.join(d, "v.mp4")
-            subprocess.run([FF, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=10:d=2",
-                            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", video], check=True)
             with self.assertRaises(SystemExit) as c, quiet():
-                thumb.run(video, {"time_s": 50, "title": "t"}, P, os.path.join(d, "c"))
+                thumb.run(self.short, {"time_s": 50, "title": "t"}, P, os.path.join(d, "c"))
             self.assertIn("t=50s", str(c.exception.code))
             self.assertFalse(os.path.exists(os.path.join(d, "c")))  # nothing written
 

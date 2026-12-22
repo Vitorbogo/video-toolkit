@@ -532,7 +532,8 @@ def encode(path, w, h, dur, boxes=()):
     """A ground-color clip at w x h with drawbox filters: boxes = (x, y, w, h, color, enable)."""
     vf = ",".join(f"drawbox=x={x}:y={y}:w={bw}:h={bh}:color={c}:t=fill:enable='{e}'" for x, y, bw, bh, c, e in boxes)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x141B2D:s={w}x{h}:r=30:d={dur}",
-                    *(["-vf", vf] if vf else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", path], check=True)
+                    *(["-vf", vf] if vf else []), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", path],
+                   check=True)
 
 
 class CheckVideo(unittest.TestCase):
