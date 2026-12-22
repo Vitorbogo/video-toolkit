@@ -163,23 +163,14 @@ class Compare(unittest.TestCase):
         self.assertIn("video-c", out)
 
 
-def fake_ffprobe(bindir, duration):
-    p = os.path.join(bindir, "ffprobe")
-    out = json.dumps({"streams": [{"width": 1080, "height": 1920, "r_frame_rate": "30/1"}],
-                      "format": {"duration": duration}})
-    with open(p, "w") as f:
-        f.write(f"#!/bin/sh\necho '{out}'\n")
-    os.chmod(p, 0o755)
-
-
 class Main(unittest.TestCase):
-    """End to end: a temp videos/ folder (video.VIDEOS patched) and a fake ffprobe in PATH."""
+    """End to end: a temp videos/ folder (video.VIDEOS patched), ff.probe reading final.mp4 as a 42.34 s video (how
+    ffprobe's output is read: test_publish.Duration) and an empty PATH."""
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.videos = os.path.join(self.tmp.name, "videos")
         self.bin = os.path.join(self.tmp.name, "bin")
         os.makedirs(self.bin)
-        fake_ffprobe(self.bin, "42.34")
         self.write("video-a", "edit.json", {"hook": {"text": "Nobody tells you this", "style": "quote"}})
         self.write("video-a", "meta.json", {"titles": ["Which phone is better", "Alt"], "cover": {"variant": "B", "reason": "x"}})
         self.write("video-a", "final.mp4", "")
@@ -200,8 +191,9 @@ class Main(unittest.TestCase):
 
     def run_main(self, *argv):
         buf = io.StringIO()
+        probe = lambda v: stats.publish.ff.Probe(1080, 1920, 42.34, 30.0)
         with mock.patch.object(video, "VIDEOS", self.videos), mock.patch.dict(os.environ, {"PATH": self.bin}), \
-                contextlib.redirect_stdout(buf):
+                mock.patch.object(stats.publish.ff, "probe", probe), contextlib.redirect_stdout(buf):
             rc = stats.main(list(argv))
         return rc, buf.getvalue()
 

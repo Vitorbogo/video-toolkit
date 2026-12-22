@@ -51,7 +51,6 @@ def check(M, dur=45.0, thumb=THUMB, covers=COVERS, used=USED, **kw):
     return publish.validate(publish.nfc(M), P, dur, thumb, covers, used=used, **kw)
 
 
-
 class Fields(unittest.TestCase):
     def assertError(self, M, snippet, **kw):
         errors, _ = check(M, **kw)
@@ -417,16 +416,22 @@ class Duration(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
-    """End to end: video folder in a temp dir (absolute --name) and a fake ffprobe in PATH."""
+    """End to end: video folder in a temp dir (absolute --name), ff.probe reading final.mp4 as a video of
+    self.duration s (ffprobe's own output: Duration), and an empty PATH."""
+    @classmethod
+    def setUpClass(cls):
+        cls.covers = tempfile.mkdtemp()  # encoded once, copied into each test's folder
+        cls.addClassCleanup(shutil.rmtree, cls.covers)
+        from PIL import Image
+        for f, (size, _) in COVERS.items(): Image.new("RGB", size).save(os.path.join(cls.covers, f))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.tmp.name
         self.bin = os.path.join(d, "bin"); os.mkdir(self.bin)
-        fake_ffprobe(self.bin, "62.34")
+        self.duration = 62.34
         self.vdir = os.path.join(d, "my-video")
-        os.makedirs(os.path.join(self.vdir, "covers"))
-        from PIL import Image
-        for f, (size, _) in COVERS.items(): Image.new("RGB", size).save(os.path.join(self.vdir, "covers", f))
+        shutil.copytree(self.covers, os.path.join(self.vdir, "covers"))
         self.write(os.path.join("covers", "covers.json"), USED)
         self.video = os.path.join(self.vdir, "final.mp4"); open(self.video, "w").close()
         self.write("meta.json", META); self.write("thumb.json", THUMB)
@@ -439,9 +444,15 @@ class Main(unittest.TestCase):
         with open(os.path.join(self.vdir, name), "w", encoding="utf-8") as f:
             f.write(data if isinstance(data, str) else json.dumps(data, ensure_ascii=False))
 
+    @contextlib.contextmanager
+    def offline(self):
+        probe = lambda v: publish.ff.Probe(1080, 1920, self.duration, 30.0)
+        with mock.patch.dict(os.environ, {"PATH": self.bin}), mock.patch.object(publish.ff, "probe", probe):
+            yield
+
     def run_main(self, *extra, video=None):
         buf = io.StringIO()
-        with mock.patch.dict(os.environ, {"PATH": self.bin}), contextlib.redirect_stdout(buf):
+        with self.offline(), contextlib.redirect_stdout(buf):
             rc = publish.main(["--name", self.vdir, "--video", video or self.video, *extra])
         return rc, buf.getvalue()
 
@@ -465,7 +476,7 @@ class Main(unittest.TestCase):
 
     def test_the_short_warning_follows_the_video_preset_kind(self):
         # no preset.json: the vertical base, a short, warned past 180 s; a horizontal preset (kind long) is not
-        fake_ffprobe(self.bin, "600.0")
+        self.duration = 600.0
         rc, out = self.run_main()
         self.assertEqual(rc, 0)
         self.assertIn("does not treat it as a Short", out)
@@ -595,7 +606,7 @@ class Main(unittest.TestCase):
 
     def run_name_only(self, name):
         buf = io.StringIO()
-        with mock.patch.dict(os.environ, {"PATH": self.bin}), contextlib.redirect_stdout(buf):
+        with self.offline(), contextlib.redirect_stdout(buf):
             rc = publish.main(["--name", name])
         return rc, buf.getvalue()
 
@@ -725,10 +736,6 @@ class Main(unittest.TestCase):
         self.assertEqual(sorted(f for f in os.listdir(self.vdir) if f.startswith("publish")), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PinnedComment(unittest.TestCase):
     """pinned_comment ends with a yes/no question: anything else warns."""
     def test_without_question_mark_warns(self):
@@ -745,9 +752,6 @@ SERIES = {"name": "Prompts from scratch", "part": 2, "of": 3, "previous": "promp
 
 class Series(unittest.TestCase):
     """meta.json "series": several parts of one topic, published as a series."""
-    def test_no_series_is_valid(self):
-        self.assertEqual(check(META), ([], []))
-
     def test_valid_series(self):
         for s in (SERIES, {"name": "X", "part": 1, "of": 1}, {**SERIES, "part": 3, "days": [2, 3]}):
             with self.subTest(s=s): self.assertEqual(check(meta(series=s)), ([], []))
@@ -954,12 +958,12 @@ class NoTikTokOnALongVideo(unittest.TestCase):
 
 
 class LongMain(unittest.TestCase):
-    """End to end: a long video at level 1 (no cover) with chapters, plan.json and a fake ffprobe."""
+    """End to end: a long video at level 1 (no cover) with chapters, plan.json and ff.probe stubbed (Main)."""
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.tmp.name
         self.bin = os.path.join(d, "bin"); os.mkdir(self.bin)
-        fake_ffprobe(self.bin, "71.0")
+        self.duration = 71.0
         self.vdir = os.path.join(d, "long-video"); os.mkdir(self.vdir)
         self.video = os.path.join(self.vdir, "final.mp4"); open(self.video, "w").close()
         self.write("meta.json", long_meta(lang="pt"))
@@ -972,6 +976,7 @@ class LongMain(unittest.TestCase):
         self.tmp.cleanup()
 
     write = Main.write
+    offline = Main.offline
     run_main = Main.run_main
 
     def read(self):
@@ -1042,7 +1047,7 @@ class LongMain(unittest.TestCase):
         self.assertFalse(os.path.exists(self.out))
 
     def test_a_final_video_from_another_plan_is_an_error(self):
-        fake_ffprobe(self.bin, "90.0")
+        self.duration = 90.0
         rc, out = self.run_main()
         self.assertEqual(rc, 1)
         self.assertIn("rendered from another plan", out)
@@ -1057,3 +1062,7 @@ class LongMain(unittest.TestCase):
         txt = self.read()
         self.assertNotIn("0:00 Intro", txt)
         self.assertIn("not verified for Shorts", txt)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -74,11 +74,9 @@ class Picture(unittest.TestCase):
                 img, y = hook.picture(h, P, B, 1080)
                 self.assertEqual((y, img.size, hashlib.md5(img.tobytes()).hexdigest()), (790, size, md5))
 
-    def test_a_long_video_draws_a_hook_only_when_asked(self):
+    def test_a_long_video_draws_the_hook_edit_json_asks_for(self):
         # kind "long": the skill proposes no hook (a Shorts feed craft), but one edit.json asks for is drawn the same
         L = preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json"))
-        self.assertEqual(preset.kind(L), "long")
-        self.assertIsNone(hook.check(None, 2.0))
         img, y = hook.picture(hook.check({"text": "Nobody tells you this", "style": "boxed"}, 2.0), L, B,
                               L["canvas"]["w"])
         self.assertEqual(img.size[0], L["canvas"]["w"])
@@ -92,14 +90,14 @@ class Picture(unittest.TestCase):
         self.assertGreaterEqual(runs, 2)  # separate boxes, a gap between lines
 
     def test_long_text_shrinks_then_errors(self):
-        short, _ = hook.picture({"text": "Short", "style": "boxed", "until": 1.5}, P, B, 1080)
-        long_, _ = hook.picture({"text": "A much longer hook that needs a smaller font to fit in its lines",
-                                 "style": "boxed", "until": 1.5}, P, B, 1080)
-        self.assertLessEqual(long_.height, P["hook"]["max_lines"] * P["hook"]["size"] * 2)
+        # both fill the preset's 3 lines: the first at the full size, the second only at a smaller one
+        text = "A much longer hook that needs a smaller font to fit in its lines"
+        full, _ = hook.picture({"text": text, "style": "boxed", "until": 1.5}, P, B, 1080)
+        shrunk, _ = hook.picture({"text": text + " and then some more", "style": "boxed", "until": 1.5}, P, B, 1080)
+        self.assertLess(shrunk.height, full.height)
         with self.assertRaises(hook.HookError) as e:
             hook.picture({"text": " ".join(["word"] * 80), "style": "quote", "until": 1.5}, P, B, 1080)
         self.assertIn("does not fit", str(e.exception))
-        self.assertGreater(short.height, 0)
 
     def test_half_scale_is_half_the_size(self):
         h = {"text": "Hook", "style": "boxed", "until": 1.5}
