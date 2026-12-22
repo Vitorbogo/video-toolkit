@@ -65,6 +65,19 @@ def room(voice, n=600):
 
 
 PROBE = lambda p: cuts.ff.Probe(100, 100, 5.0, 60.0)  # no recording: a 5 s one
+NO_METER = lambda video, crop, warnings=None: None  # the face meters as without MediaPipe
+
+
+def run_main(videos, *argv, probe=PROBE, out=None):
+    """cuts.main(argv) on videos/ with no recording: ffmpeg and MediaPipe stubbed out (no sound, scenes or face meter,
+    as on a machine without MediaPipe). Each meter would otherwise run ffmpeg against the missing video."""
+    stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
+    with mock.patch.object(cuts.workspace, "VIDEOS", videos), mock.patch.multiple(cuts.ev, **stubs), \
+            mock.patch.object(cuts.jcut, "mouth_meter", NO_METER), mock.patch.object(cuts.tails, "tail_meter", NO_METER), \
+            mock.patch.object(cuts.pauses, "jump_meter", NO_METER), mock.patch.object(cuts.ff, "probe", probe), \
+            mock.patch("sys.stdout", new=io.StringIO() if out is None else out), \
+            mock.patch.object(sys, "argv", ["cuts.py", *argv]):
+        cuts.main()
 
 
 class Decide(unittest.TestCase):
@@ -505,15 +518,10 @@ class Cli(unittest.TestCase):
             for f, data in (("transcript.json", {"clock": "pts", "words": ws}), ("edit.json", {"cut": [[1.5, 2.6]]}),
                             ("plan.json", ["revisado"])):
                 with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
-            stubs = dict(check_tools=lambda: None,
-                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-            argv = ["cuts.py", "--video", "v.mov", "--name", "x"]
-            with open(os.devnull, "w") as nul, mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                    mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=nul):
-                with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit):
-                    cuts.main()  # without --force it doesn't overwrite
-                with mock.patch.object(sys, "argv", argv + ["--force"]):
-                    cuts.main()
+            argv = ["--video", "v.mov", "--name", "x"]
+            with self.assertRaises(SystemExit):
+                run_main(os.path.join(d, "videos"), *argv)  # without --force it doesn't overwrite
+            run_main(os.path.join(d, "videos"), *argv, "--force")
             def read(f):
                 with open(os.path.join(v, f), encoding="utf-8") as fh: return fh.read()
             self.assertEqual(json.loads(read("plan.json.bak")), ["revisado"])
@@ -529,22 +537,17 @@ class Cli(unittest.TestCase):
             ws = words(phrase("Today I want, um, to show you how it works.", 0.0))
             with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh:
                 json.dump({"clock": "pts", "lang": "en", "words": ws}, fh)
-            stubs = dict(check_tools=lambda: None,
-                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-            argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
+            argv = ["--video", "v.mov", "--name", "x", "--no-scenes"]
             out = io.StringIO()
-            with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=out):
-                with mock.patch.object(sys, "argv", argv):
-                    cuts.main()
-                self.assertIn("language: en (transcript.json)", out.getvalue())
-                with open(os.path.join(v, "plan.json"), encoding="utf-8") as fh:
-                    self.assertEqual(text_of(json.load(fh)), "Today I want, to show you how it works.")
-                with open(os.path.join(v, "edit.json"), "w", encoding="utf-8") as fh:
-                    json.dump({"lang": "pt"}, fh)
-                with mock.patch.object(sys, "argv", argv + ["--force"]):
-                    cuts.main()
-                with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
-                    self.assertIn("Language: pt (edit.json)", fh.read())
+            run_main(os.path.join(d, "videos"), *argv, out=out)
+            self.assertIn("language: en (transcript.json)", out.getvalue())
+            with open(os.path.join(v, "plan.json"), encoding="utf-8") as fh:
+                self.assertEqual(text_of(json.load(fh)), "Today I want, to show you how it works.")
+            with open(os.path.join(v, "edit.json"), "w", encoding="utf-8") as fh:
+                json.dump({"lang": "pt"}, fh)
+            run_main(os.path.join(d, "videos"), *argv, "--force")
+            with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh:
+                self.assertIn("Language: pt (edit.json)", fh.read())
 
     def plan_md(self, d, edit, preset_json=None, argv=(), probe=PROBE):
         """cuts.main on a 5 s recording whose words say "Primeiro isso." at 0 s and "Depois aquilo." at 3.5 s (the
@@ -555,12 +558,7 @@ class Cli(unittest.TestCase):
         if preset_json: files["preset.json"] = preset_json
         for f, data in files.items():
             with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
-        stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-        with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", probe), \
-                mock.patch("sys.stdout", new=io.StringIO()), \
-                mock.patch.object(sys, "argv", ["cuts.py", "--video", "v.mov", "--name", "x", "--force", *argv]):
-            cuts.main()
+        run_main(os.path.join(d, "videos"), "--video", "v.mov", "--name", "x", "--force", *argv, probe=probe)
         with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh: return fh.read()
 
     def test_shots_are_placed_in_edit_plan_md(self):
@@ -669,13 +667,7 @@ class Cli(unittest.TestCase):
             tp = os.path.join(d, "t.json")
             with open(tp, "w", encoding="utf-8") as fh:
                 json.dump({"clock": "pts", "lang": "pt", "words": words(phrase("Primeiro isso.", 0.0))}, fh)
-            stubs = dict(check_tools=lambda: None,
-                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-            argv = ["cuts.py", "--video", "v.mov", "--name", "new", "--transcript", tp, "--no-scenes"]
-            with mock.patch.object(cuts.workspace, "VIDEOS", vids), mock.patch.multiple(cuts.ev, **stubs), \
-                    mock.patch.object(cuts.ff, "probe", PROBE), mock.patch("sys.stdout", new=io.StringIO()), \
-                    mock.patch.object(sys, "argv", argv):
-                cuts.main()
+            run_main(vids, "--video", "v.mov", "--name", "new", "--transcript", tp, "--no-scenes")
             self.assertTrue(os.path.exists(os.path.join(vids, "new", "plan.json")))
 
     def test_transcript_from_before_the_clock_is_refused(self):
@@ -685,17 +677,13 @@ class Cli(unittest.TestCase):
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
             ws = words(phrase("Primeiro isso.", 0.0) + phrase("Depois aquilo.", 3.5))
             with open(os.path.join(v, "transcript.json"), "w", encoding="utf-8") as fh: json.dump({"words": ws}, fh)
-            stubs = dict(check_tools=lambda: None,
-                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-            argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
-            with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), mock.patch.multiple(cuts.ev, **stubs), mock.patch.object(cuts.ff, "probe", PROBE), \
-                    mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
-                with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), self.assertRaises(SystemExit) as e:
-                    cuts.main()
-                self.assertIn("clock.py --name x", str(e.exception))
-                self.assertFalse(os.path.exists(os.path.join(v, "plan.json")))
-                with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.0):
-                    cuts.main()  # audio with the picture: nothing to convert
+            argv = ["--video", "v.mov", "--name", "x", "--no-scenes"]
+            with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.2), self.assertRaises(SystemExit) as e:
+                run_main(os.path.join(d, "videos"), *argv)
+            self.assertIn("clock.py --name x", str(e.exception))
+            self.assertFalse(os.path.exists(os.path.join(v, "plan.json")))
+            with mock.patch.object(cuts.clock, "audio_offset", lambda p: 0.0):
+                run_main(os.path.join(d, "videos"), *argv)  # audio with the picture: nothing to convert
             self.assertTrue(os.path.exists(os.path.join(v, "plan.json")))
 
     def test_the_shorts_warnings_follow_the_video_preset_kind(self):
@@ -703,19 +691,14 @@ class Cli(unittest.TestCase):
         # youtube-horizontal base (kind long)
         def run(d, preset_json):
             v = os.path.join(d, "videos", "x"); os.makedirs(v)
-            ws = words(phrase(" ".join(f"p{i}" for i in range(160)), t0=3.0))
+            # 160 words in sentences of 10, as speech has them (one 160-word sentence costs the line breaker seconds)
+            ws = words(phrase(" ".join(f"p{i}." if i % 10 == 9 else f"p{i}" for i in range(160)), t0=3.0))
             data = {"transcript.json": {"clock": "pts", "lang": "pt", "words": ws}, "edit.json": {"intro": 1.0}}
             if preset_json: data["preset.json"] = preset_json
             for f, x in data.items():
                 with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(x, fh)
-            stubs = dict(check_tools=lambda: None,
-                         audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-            argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--no-scenes"]
-            with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                    mock.patch.multiple(cuts.ev, **stubs), \
-                    mock.patch.object(cuts.ff, "probe", lambda p: cuts.ff.Probe(100, 100, 70.0, 60.0)), \
-                    mock.patch("sys.stdout", new=io.StringIO()), mock.patch.object(sys, "argv", argv):
-                cuts.main()
+            run_main(os.path.join(d, "videos"), "--video", "v.mov", "--name", "x", "--no-scenes",
+                     probe=lambda p: cuts.ff.Probe(100, 100, 70.0, 60.0))
             with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh: return fh.read()
         with tempfile.TemporaryDirectory() as d:
             short = run(d, None)
@@ -726,10 +709,6 @@ class Cli(unittest.TestCase):
         self.assertIn("first word at 2.0 s", long)  # the Opening line stays
         self.assertNotIn("above 0.5 s", long)
         self.assertNotIn("above the 60 s target", long)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SrtAtReview1(unittest.TestCase):
@@ -759,3 +738,7 @@ class SrtAtReview1(unittest.TestCase):
         self.assertIn("- cue 1 (00:00:00,100, \"xx\"): bad", part)
         self.assertIn("\"keep\"", part); self.assertIn("--force", part)
         self.assertNotIn("Subtitles refused", cuts.report(self.GOOD, [], [], 2.0, fps=30, kind="long"))
+
+
+if __name__ == "__main__":
+    unittest.main()

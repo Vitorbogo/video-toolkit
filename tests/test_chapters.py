@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from vtk import chapters, cuts, engine as ev, timeline
 import chapters_fixture as F
+from test_cuts import run_main
 
 FPS = 30.0
 
@@ -293,14 +294,9 @@ class Cli(unittest.TestCase):
         os.makedirs(v, exist_ok=True)
         for f, data in (("transcript.json", {"clock": "pts", "lang": "pt", "words": F.WORDS}), ("edit.json", edit)):
             with open(os.path.join(v, f), "w", encoding="utf-8") as fh: json.dump(data, fh)
-        stubs = dict(check_tools=lambda: None, audio_energy=lambda p: ([], -60.0), visual_events=lambda p: ([], []))
-        argv = ["cuts.py", "--video", "v.mov", "--name", "x", "--preset", os.path.join(ROOT, preset)]
         out = io.StringIO()
-        with mock.patch.object(cuts.workspace, "VIDEOS", os.path.join(d, "videos")), \
-                mock.patch.multiple(cuts.ev, **stubs), \
-                mock.patch.object(cuts.ff, "probe", lambda p: cuts.ff.Probe(100, 100, F.TOTAL, 30.0)), \
-                mock.patch("sys.stdout", new=out), mock.patch.object(sys, "argv", argv + ["--force"] * force):
-            cuts.main()
+        run_main(os.path.join(d, "videos"), "--video", "v.mov", "--name", "x", "--preset", os.path.join(ROOT, preset),
+                 *["--force"] * force, probe=lambda p: cuts.ff.Probe(100, 100, F.TOTAL, 30.0), out=out)
         with open(os.path.join(v, "edit-plan.md"), encoding="utf-8") as fh: return fh.read(), out.getvalue()
 
     def test_approval_survives_force(self):
