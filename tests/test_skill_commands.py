@@ -478,6 +478,15 @@ class SkillCommands(unittest.TestCase):
         self.assertEqual(bad, [], "a test module's run line says bin/test tests.<module> (or bin/py), not python3 or "
                                   "a venv's python:\n" + "\n".join(bad))
 
+    def test_every_test_module_has_its_run_line(self):
+        """A missing run line passes the check above: each tests/test_*.py docstring names its own (#165)."""
+        missing = []
+        for path in sorted(glob.glob(os.path.join(TESTS, "test_*.py"))):
+            name = os.path.basename(path)[:-3]
+            with open(path, encoding="utf-8") as f: doc = ast.get_docstring(ast.parse(f.read())) or ""
+            if f"bin/test tests.{name}" not in doc: missing.append(name)
+        self.assertEqual(missing, [], "these test modules' docstrings lack their `bin/test tests.<module>` line")
+
     def test_every_fixture_holds_a_sample(self):
         """FIXTURES names only what holds a sample, so it skips no run line."""
         for name, names in FIXTURES.items():

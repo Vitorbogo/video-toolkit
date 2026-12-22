@@ -1,3 +1,9 @@
+"""The illustration style catalog (presets/illustration/styles/): each style's files and headings, the root
+contract, no hardcoded panel size, literal colors or fonts outside the brand, and a deterministic render at both
+panel sizes.
+
+    bin/test tests.test_catalog
+"""
 import os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

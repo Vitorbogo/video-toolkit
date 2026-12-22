@@ -1,3 +1,8 @@
+"""Presets (src/vtk/preset.py): an override merged onto its base, the camera box checked against the canvas,
+short or long kind, the repo's presets loading, and edit.json "resolution" as the final render's scale.
+
+    bin/test tests.test_preset
+"""
 import json, os, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))

@@ -1,3 +1,8 @@
+"""Animated illustrations (src/vtk/illustration.py): init's scaffold sized from the video's panel, the board,
+the panel and the seam with the camera, and check's measures of the rendered illustration.mp4.
+
+    bin/test tests.test_illustration
+"""
 import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
