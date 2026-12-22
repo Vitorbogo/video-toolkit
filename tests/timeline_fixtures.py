@@ -4,8 +4,6 @@ Each plan is plan.json's list at 30 fps. Times in the comments are recording tim
 """
 import copy
 
-FPS = 30
-
 
 def two(j=None, A_blur=None, B_blur=None):
     """A = 0-2 s, B = 3-6 s (a 1 s silence removed between them); B's first word 0.3 s into it."""

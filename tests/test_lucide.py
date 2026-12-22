@@ -1,4 +1,4 @@
-import io, json, os, sys, tarfile, tempfile, unittest
+import contextlib, io, json, os, sys, tarfile, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from vtk import lucide
@@ -27,6 +27,7 @@ class Lucide(unittest.TestCase):
         orig = lucide.run_npm
         lucide.run_npm = self.fake_npm
         self.addCleanup(lambda: setattr(lucide, "run_npm", orig))
+        self.stderr = self.enterContext(contextlib.redirect_stderr(io.StringIO()))  # ensure's "downloading" line
         self.members = {"package/LICENSE": "ISC\n", "package/tags.json": json.dumps(TAGS),
                         "package/package.json": "{}", "package/font/lucide.css": "x"}
         for name in TAGS:
@@ -46,6 +47,7 @@ class Lucide(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(d, "font")))  # only icons, tags and the license
         lucide.ensure(self.cache)
         self.assertEqual(len(self.npm_calls), 1)
+        self.assertEqual(self.stderr.getvalue(), f"lucide: downloading {lucide.PACKAGE} (once)\n")
 
     def test_ensure_ignores_unsafe_members(self):
         self.members["package/icons/../../evil.svg"] = SVG

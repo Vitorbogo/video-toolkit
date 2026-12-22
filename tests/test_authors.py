@@ -81,6 +81,7 @@ class Resolve(Profiles):
         self.author("ana"); self.author("bruno")
         with self.assertRaises(SystemExit) as e: authors.root()
         self.assertIn("ana, bruno", str(e.exception)); self.assertIn('"author"', str(e.exception))
+        self.assertIn("--author", str(e.exception))
 
     def test_unknown_author_and_bad_slug_are_refused(self):
         self.author("ana")
@@ -124,11 +125,6 @@ class Resolve(Profiles):
         v = self.video("clip", {"author": None})
         with self.assertRaises(SystemExit) as e: authors.of_video(v)
         self.assertIn("slug", str(e.exception))
-
-    def test_several_profiles_message_names_the_author_flag(self):
-        self.author("ana"); self.author("bruno")
-        with self.assertRaises(SystemExit) as e: authors.root()
-        self.assertIn("--author", str(e.exception))
 
     def test_hidden_files_are_ignored(self):
         self.author("ana"); write(os.path.join(self.dir, ".DS_Store"), "")
