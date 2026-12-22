@@ -129,16 +129,19 @@ def scan():
 
 
 class LiteralCrops(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.found = scan()
+
     def test_no_literal_crop_outside_the_allowlist(self):
         bad = [f"tests/{f}:{line}: a literal {k} in {scope or 'the module'}"
-               for (f, scope), hits in scan().items() if not allowed(f, scope) for line, k in hits]
+               for (f, scope), hits in self.found.items() if not allowed(f, scope) for line, k in hits]
         self.assertFalse(bad, "\n" + "\n".join(bad) + f"\nBuild the fixture's source with {HELPER} "
                               "(tests/media.py): a shipped preset scaled to the recording. If the shape is on purpose, "
                               "add (file, scope) to ALLOWED in tests/test_fixture_crops.py with the reason.")
 
     def test_every_allowlist_entry_still_covers_a_literal(self):
-        found = scan()
-        stale = [(f, s) for f, s in ALLOWED if not any(g == f and covers(s, scope) for g, scope in found)]
+        stale = [(f, s) for f, s in ALLOWED if not any(g == f and covers(s, scope) for g, scope in self.found)]
         self.assertEqual(stale, [], "these ALLOWED entries cover no literal crop any more: remove them")
 
     def test_the_scan_sees_every_form(self):
