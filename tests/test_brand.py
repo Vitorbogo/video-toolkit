@@ -1,3 +1,8 @@
+"""The author's brand (src/vtk/brand.py): profile/<author>/brand.json merged onto the defaults and validated,
+the illustration ground taken from the preset, contrast, and the CSS it writes for the illustrations.
+
+    bin/test tests.test_brand
+"""
 import json, os, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))

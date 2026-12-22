@@ -1,4 +1,7 @@
-"""Video workspace: videos/<name>/ layout and the --name defaults the CLIs share."""
+"""Video workspace: videos/<name>/ layout and the --name defaults the CLIs share.
+
+    bin/test tests.test_video
+"""
 import argparse, contextlib, io, json, os, sys, tempfile, unittest
 from unittest import mock
 

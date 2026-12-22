@@ -1,3 +1,8 @@
+"""Lucide icons (src/vtk/lucide.py), with npm faked: the pinned package cached once, unsafe archive members
+skipped, find by name or tag, and add copying icons into the illustration's assets.
+
+    bin/test tests.test_lucide
+"""
 import contextlib, io, json, os, sys, tarfile, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
