@@ -146,8 +146,8 @@ class Linear(unittest.TestCase):
         self.assertAlmostEqual(pa.excess({"input_i": -26.49, "input_tp": pre}, -14, -2.5), -pa.STEP_DB, places=6)
 
     def test_next_pre_limit_starts_from_the_current_limit(self):
-        m = {"input_i": -27.3, "input_tp": -15.0}
-        self.assertAlmostEqual(pa.next_pre_db(m, -14, -2.5, -16.0), -16.0 - pa.excess(m, -14, -2.5) - pa.STEP_DB)
+        m = {"input_i": -27.3, "input_tp": -15.0}  # gain 13.3 -> peak -1.7, 0.8 dB above -2.5
+        self.assertAlmostEqual(pa.next_pre_db(m, -14, -2.5, -16.0), -16.0 - 0.8 - pa.STEP_DB)
 
 
 
