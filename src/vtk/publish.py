@@ -32,8 +32,9 @@ A derived Short (edit.json "derived", src/vtk/derived.py: a Short made from a lo
 section: post the long video first, then the Related video step picking it, by the title it has in Studio (its
 meta.json's first) and its folder's name. Its folder is only read. No folder, meta.json or title there: named by the
 folder alone, with a WARNING. A Short has one Related video: in a series too, the long video takes it and the Series
-section says so. ERRORs: a "derived" derived.parse refuses, a title that is the long video's own (two videos a viewer
-and Studio's picker can't tell apart). On a long video "derived" is ignored, with a WARNING.
+section says so. A "derived" derived.parse refuses is an ERROR. A title that is the long video's own is a WARNING (a
+viewer and Studio's picker can't tell the two apart, but the choice is the author's). On a long video "derived" is
+ignored, with a WARNING.
 
 Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
 the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
@@ -331,7 +332,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     the Shorts length warning and the TikTok fields are a "short"'s only, a long video takes cover.compare and lists
     the 16:9 first;
     stamps: a long video's chapter lines (chapter_stamps), counted in the description and checked like its text;
-    source: a derived Short's LongVideo: no title may be its title, and a series part needs no "previous"."""
+    source: a derived Short's LongVideo: a title that is its own is a warning, and a series part needs no "previous"."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -402,8 +403,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
 
     same = lambda t: " ".join(t.split()).casefold()
     if source and source.title:
-        errors += [f"title {i} is the long video's own ({source.title!r}): give the Short a title for what it says"
-                   for i, t in enumerate(M["titles"], 1) if same(t) == same(source.title)]
+        warnings += [f"title {i} is the long video's own ({source.title!r}): give the Short a title for what it says"
+                     for i, t in enumerate(M["titles"], 1) if same(t) == same(source.title)]
 
     texts = [(f"title {i}", t) for i, t in enumerate(M["titles"], 1)] + [("description", M["description"])]
     if tiktok: texts.append(("tiktok_caption", M["tiktok_caption"]))

@@ -149,9 +149,11 @@ class DerivedShort(unittest.TestCase):
         self.assertNotIn("## From the long video", md)
         self.assertNotIn("Related video", md)
 
-    def test_the_long_videos_own_title_is_refused(self):
+    def test_the_long_videos_own_title_is_a_warning(self):
         self.write(SHORT, "meta.json", {**META, "titles": [META["titles"][0], "how to write a  service contract"]})
-        self.refused("ERROR: title 2 is the long video's own ('How to Write a Service Contract')")
+        out, md = self.published()
+        self.assertIn("(1 warning(s))", out)
+        self.assertIn("> - title 2 is the long video's own ('How to Write a Service Contract')", md)
 
     def test_in_a_series_the_long_video_takes_the_one_related_video(self):
         self.write(SHORT, "meta.json", {**META, "series": SERIES})
