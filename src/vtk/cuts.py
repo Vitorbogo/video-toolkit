@@ -326,6 +326,43 @@ def removals(words, reason, spans, total, trims=(), fps=30.0):
     return out
 
 
+def automatic(words, reason, spec, total, fps, db, floor, blacks, scenes, ends, speech, asked, jump, held, warnings):
+    """The engine's pieces for the marked words (reason: ev.mark's, updated in place), with the pauses the author asked
+    for (asked: pauses.requested) and the hesitation rule (pauses.py). ends/speech: engine.voice_ends and speech_level.
+    held (list) gets decide()'s rows."""
+    marked = list(reason)
+    holds = {p: v[0] for p, v in asked.items()}
+
+    def build():  # the pieces for the current holds, from the marked words (exclude and finish change reason)
+        reason[:] = marked
+        log, w = [], []
+        spans, _ = ev.plan_spans(words, reason, spec, total, fps, list(db), floor, list(blacks), list(scenes),
+                                 holds, log, ends=ends, speech=speech)
+        spans = exclude(words, reason, spans, fps)
+        spans = trim(words, reason, spans, spec.get("trim", []), fps, w)
+        return finish(words, reason, spans, fps, total, w), dict(log), w
+
+    rule = {}  # craft rule (pauses.py): hesitations inside a sentence kept whole, until nothing changes
+    for _ in range(pauses.ROUNDS):
+        spans, log, built_w = build()
+        new = pauses.hesitations(words, reason, spans, fps, jump, spec.get("trim", []), set(holds))
+        if not new: break
+        rule.update(new)
+        holds.update({p: math.inf for p in new})
+    else:
+        spans, log, built_w = build()
+    warnings += built_w
+    for p, (_, t, note) in asked.items():
+        if isinstance(log.get(p), str): warnings.append(f"pause at {t:.2f} s refused: {log[p]}"); continue
+        held.append((words[p]["end"], round(pauses.heard(spans, words[p]["end"], words[p + 1]["start"]), 3),
+                     "held by the author" + (f": {note}" if note else "")))
+    for p, why in rule.items():  # plan_spans may refuse the hold: the pause was then cut, not kept
+        a, b = words[p]["end"], words[p + 1]["start"]
+        if isinstance(log.get(p), str): warnings.append(f"pause at {a:.2f} s not kept whole ({why}): {log[p]}"); continue
+        held.append((a, round(pauses.heard(spans, a, b), 3), why))
+    return spans
+
+
 def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(), max_chars=60, zoom=0,
            warnings=None, *, lang, mouth=None, jcuts=None, line_chars=None, jump=None, held=None,
            sounds=None, tail=None, capped=None, slide=True):
@@ -356,43 +393,14 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
     for it in spec.get("trim", []):
         for i, w in enumerate(words):
             if inside(w, float(it[0]), float(it[1])): reason[i] = reason[i] or "trim: " + (it[2] if len(it) > 2 else "by hand")
-    marked = list(reason)
     # one speech level and one set of voice ends for the whole decision, on the words marked to stay: plan_spans
     # (every pass), the J/L-cut context and stray() read the same ones
-    speech = ev.speech_level(db, words, marked) if db else None
-    vends = ev.voice_ends(words, marked, list(db), floor, total, speech)
+    speech = ev.speech_level(db, words, reason) if db else None
+    vends = ev.voice_ends(words, reason, list(db), floor, total, speech)
     asked = pauses.requested(words, reason, spec.get("pause", []), fps, spec.get("trim", []), warnings)
-    holds = {p: v[0] for p, v in asked.items()}
-
-    def build():  # the pieces for the current holds, from the marked words (exclude and finish change reason)
-        reason[:] = marked
-        log, w = [], []
-        spans, _ = ev.plan_spans(words, reason, spec, total, fps, list(db), floor, list(blacks), list(scenes),
-                                 holds, log, ends=vends, speech=speech)
-        spans = exclude(words, reason, spans, fps)
-        spans = trim(words, reason, spans, spec.get("trim", []), fps, w)
-        return finish(words, reason, spans, fps, total, w), dict(log), w
-
-    rule = {}  # craft rule (pauses.py): hesitations inside a sentence kept whole, until nothing changes
-    for _ in range(pauses.ROUNDS):
-        spans, log, built_w = build()
-        new = pauses.hesitations(words, reason, spans, fps, jump, spec.get("trim", []), set(holds))
-        if not new: break
-        rule.update(new)
-        holds.update({p: math.inf for p in new})
-    else:
-        spans, log, built_w = build()
-    warnings += built_w
+    spans = automatic(words, reason, spec, total, fps, db, floor, blacks, scenes, vends, speech, asked, jump,
+                      [] if held is None else held, warnings)
     if not spans: sys.exit("cuts: no piece left; check 'cut' and 'trim' in edit.json")
-    held = [] if held is None else held
-    for p, (_, t, note) in asked.items():
-        if isinstance(log.get(p), str): warnings.append(f"pause at {t:.2f} s refused: {log[p]}"); continue
-        held.append((words[p]["end"], round(pauses.heard(spans, words[p]["end"], words[p + 1]["start"]), 3),
-                     "held by the author" + (f": {note}" if note else "")))
-    for p, why in rule.items():  # plan_spans may refuse the hold: the pause was then cut, not kept
-        a, b = words[p]["end"], words[p + 1]["start"]
-        if isinstance(log.get(p), str): warnings.append(f"pause at {a:.2f} s not kept whole ({why}): {log[p]}"); continue
-        held.append((a, round(pauses.heard(spans, a, b), 3), why))
     if "intro" in spec:
         t = max(0.0, snap(float(spec["intro"]), fps))
         if t < spans[0][0]: spans[0] = (round(t, 6), spans[0][1])
