@@ -126,8 +126,8 @@ def hd(cam, screen, w=1920, h=1080):
 
 class Reframe(unittest.TestCase):
     """The Short's preset from the 16:9 parent's. The crops are written out on purpose (tests/test_fixture_crops.py):
-    where the camera window sits in the recording is what is tested. The panel is 882x850 (tiktok-vertical), so a crop as tall as a 1080p
-    screen is 1080 * 882 / 850 = 1120.7 -> 1120 wide."""
+    where the camera window sits in the recording is what is tested. The panel is 882x850 (tiktok-vertical), so a crop
+    as tall as a 1080p screen is 1080 * 882 / 850 = 1120.7 -> 1120 wide."""
     FULL = [1920, 1080, 0, 0]
     CORNER = [480, 270, 1392, 762]   # presets/youtube-horizontal.json's window
     MIDDLE = [1344, 756, 440, 290]   # a big window in the middle of the screen
