@@ -130,7 +130,7 @@ class Frames(Base):
         """The preview render.py writes from a numbered recording: the outlined frame is where the picture changes."""
         rec = numbered(os.path.join(self.d, "rec.mp4"), 240, 30, (180, 320), sound=True)
         dump({"base": os.path.join(ROOT, "presets/camera-vertical.json"), "camera_filter": {"mode": "off"},
-              "source": {"w": 180, "h": 320, "camera_crop": [180, 320, 0, 0]}}, os.path.join(self.d, "preset.json"))
+              "source": media.shipped_source("camera-vertical", 180, 320)}, os.path.join(self.d, "preset.json"))
         dump([{"s": 1, "e": 3, "ev": []}, {"s": 4, "e": 6, "ev": [], "j": [0.4, "camera"]},
               {"s": 6.5, "e": 7.5, "ev": []}], os.path.join(self.d, "plan.json"))
         dump({"punch": False}, os.path.join(self.d, "edit.json"))
