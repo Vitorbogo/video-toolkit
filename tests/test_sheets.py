@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
+from unittest import mock
 from vtk import ff, preset, render, sheets
 from PIL import Image
 
@@ -49,6 +50,33 @@ def read(pages):
         with Image.open(p.path) as im:
             img = im.convert("RGB")
         out += [(number(img, box), outline(img, box), f) for f, box in p.tiles]
+    return out
+
+
+@contextlib.contextmanager
+def printed():
+    """Collects what the pages print, still drawing it: a list per page, in the order drawn, of (x, y, text)."""
+    pages, draw = [], sheets.Canvas.text
+
+    def text(cv, x, y, s, *a):
+        if not pages or pages[-1][0] is not cv: pages.append((cv, []))
+        if s: pages[-1][1].append((x, y, s))
+        draw(cv, x, y, s, *a)
+
+    out = []
+    with mock.patch.object(sheets.Canvas, "text", text): yield out
+    out += [texts for _, texts in pages]
+
+
+def labels(pages, texts):
+    """[(number the picture shows, text over the tile or "", [lines under it])] of every tile."""
+    out = []
+    for p, page in zip(pages, texts, strict=True):
+        with Image.open(p.path) as im: img = im.convert("RGB")
+        for _, box in p.tiles:
+            mine = [(y, s) for x, y, s in page if x == box[0]]
+            out.append((number(img, box), "".join(s for y, s in mine if box[1] - 32 < y < box[1]),
+                        [s for y, s in mine if box[3] <= y < box[3] + 30]))
     return out
 
 
@@ -143,6 +171,66 @@ class Frames(Base):
         self.assertEqual((got[119], got[120]), ((179, None), (195, AMBER)))
         self.assertEqual([n for n, *_ in read(overview)][0], 30 + 36)  # its picture lasts 72 frames
         for p in joins + overview: self.assertIn(p.path, out.getvalue())
+
+
+@media.skip_without_ffmpeg
+class Labels(Base):
+    """What the pages print, against values worked out by hand: an agent copies them into edit.json."""
+
+    def draw(self, name, frames, j=None, fps=30):
+        size = (108, 192) if "vertical" in name else (192, 108)
+        numbered(self.video, sum(frames), fps, size)
+        with printed() as texts:
+            joins, overview = sheets.make(self.video, plan_of(frames, fps, j), P(name, fps))
+        return (labels(joins, texts[:len(joins)]), labels(overview, texts[len(joins):]),
+                [s for page in texts for _, _, s in page if re.match(r"join \d+: piece", s)], joins)
+
+    def test_headings_and_times(self):
+        """Five 2 s pieces from 0.5, 3.5, 6.5, 9.5 and 12.5 s of the recording."""
+        joins, overview, heads, pages = self.draw(
+            "tiktok-vertical", [60] * 5, {2: [20, "both"], 3: [-6, "slide"], 4: [1, "camera"]})
+        self.assertEqual(heads, [
+            "join 0: piece 0 | piece 1     final 0:02.000     recording 2.50 | 3.50 s",
+            "join 1: piece 1 | piece 2     final 0:04.000     recording 5.50 | 6.50 s     "
+            "J-cut: the camera and the slide switch 20 frames (0.67 s) after the sound",
+            "join 2: piece 2 | piece 3     final 0:06.000     recording 8.50 | 9.50 s     "
+            "L-cut: the slide switches 6 frames (0.20 s) before the sound",
+            "join 3: piece 3 | piece 4     final 0:08.000     recording 11.50 | 12.50 s     "
+            "J-cut: the camera switches 1 frame (0.03 s) after the sound"])
+        self.assertEqual([under for n, _, under in joins if n in (56, 60, 63)],
+                         [["56   0:01.867"], ["60   0:02.000"], ["63   0:02.100"]])
+        for n, _, under in joins: self.assertTrue(under[0].startswith(f"{n}   "), (n, under))
+        self.assertIn((124, "in between: 8 of 12 frames", ["124   0:04.133"]), joins)
+        # piece 1's picture runs on to 140, the J-cut's switch: 3.5 s + 40 frames. Piece 2's own is 140 to 174, where
+        # the L-cut's slide switches: 6.5 s + 37 frames. Piece 4's starts at 241
+        self.assertEqual(overview, [(30, "", ["piece 0   0:01.000", "recording 1.50 s"]),
+                                    (100, "", ["piece 1   0:03.333", "recording 4.83 s"]),
+                                    (157, "", ["piece 2   0:05.233", "recording 7.73 s"]),
+                                    (210, "", ["piece 3   0:07.000", "recording 10.50 s"]),
+                                    (270, "", ["piece 4   0:09.000", "recording 13.50 s"])])
+        self.assertEqual(pages[0].what, "joins 0 to 1 of 0 to 3, recording 2.50 to 6.50 s")
+
+    def test_a_camera_only_heading_names_no_slide(self):
+        _, _, heads, _ = self.draw("camera-vertical", [60, 60], {1: [12, "both"]})
+        self.assertRegex(heads[0], r"J-cut: the camera switches 12 frames \(0\.40 s\) after the sound$")
+
+    def test_a_time_past_one_minute(self):
+        joins, overview, heads, _ = self.draw("camera-horizontal", [1452, 48], fps=24)
+        self.assertEqual(heads, ["join 0: piece 0 | piece 1     final 1:00.500     recording 61.00 | 62.00 s"])
+        self.assertIn((1452, "cut", ["1452   1:00.500"]), joins)
+        self.assertEqual(overview[1], (1476, "", ["piece 1   1:01.500", "recording 63.00 s"]))
+
+    def test_a_neighbours_switch_is_named_after_its_join(self):
+        """Joins at 20 and 23: each row shows both cuts."""
+        joins, *_ = self.draw("camera-horizontal", [20, 3, 20])
+        self.assertEqual([(n, over) for n, over, _ in joins if over],
+                         [(20, "cut"), (23, "join 1: cut"), (20, "join 0: cut"), (23, "cut")])
+
+    def test_two_joins_on_one_frame_list_the_rows_own_first(self):
+        """Joins at 20 and 32: the first one's camera and the second one's slide both switch at 26."""
+        joins, *_ = self.draw("tiktok-vertical", [20, 12, 20], {1: [6, "camera"], 2: [-6, "slide"]})
+        self.assertEqual([over for n, over, _ in joins if n == 26],
+                         ["camera, join 1: slide"] + ["slide, join 0: camera"])
 
 
 @media.skip_without_ffmpeg

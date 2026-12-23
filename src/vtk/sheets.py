@@ -14,10 +14,12 @@ first frame after a switch is outlined. The joins are src/vtk/timeline.py's, nev
 and the picture switch on different frames, and one of camera and slide may stay with the sound: the row then has one
 line per switch, each named (sound, camera, slide), and between the two, when the lead has more frames than those
 lines show, up to COLS of the rest evenly spaced. No join is left out: they go on as many pages as they need.
+With render.py --panel the illustration runs on in final time: the slide does not change at a join, and a switch of the
+slide alone is outlined with no change in the picture.
 Overview: the middle frame of each piece's own picture (the stretch where camera and slide are both its own, else its
 camera's), with the piece's number in plan.json, its final time and its recording time.
-What they can't show: anything between the frames drawn (inside a piece, or a view change that is not on a join), the
-sound, or small text (a tile is a fraction of the frame).
+What they can't show: anything between the frames drawn (inside a piece, in the lead frames a row leaves out, or a view
+change that is not on a join), the sound, or small text (a tile is a fraction of the frame).
 
 Refused (exit): a video whose frame count is not the plan's (another plan, a chapter's preview), and one older than
 plan.json (a re-cut of the same length would put every join on the wrong frame).
@@ -36,11 +38,12 @@ PAGE_RE = re.compile(r"^(joins|overview)-[0-9a-f]{8}-\d+of\d+\.jpg$")
 SIDE = 4            # frames drawn on each side of a switch
 COLS = 2 * SIDE
 MAX_W, MAX_H = 1960, 1900  # a page's: an agent's image reader scales down a larger one, and the labels blur
-JOIN_TILE = (226, 350)      # the largest tile (w, h) of each sheet; the frame's shape decides which side limits
+JOIN_TILE = (222, 346)      # the largest tile (w, h) of each sheet; the frame's shape decides which side limits
 OVERVIEW_TILE = (470, 440)
 FONT = os.path.join(ROOT, "assets", "fonts", "Poppins-Bold.ttf")
 MARGIN, GAP, MIDDLE = 20, 12, 28  # px; MIDDLE: the gap at the switch, between the 4th and 5th tile
-LABEL, HEAD, TITLE = 24, 36, 80   # px heights: a tile's label line, a row's heading, the page's heading
+LABEL, HEAD, TITLE = 24, 42, 80   # px heights: a tile's label line, a row's heading, the page's heading
+APART = 16          # px between a row's lines: closer, a label reads as the tile above's
 BG, EDGE, TEXT, DIM, PICTURE, SOUND = "#16181D", "#4A505C", "#F2F2F2", "#A9AFBA", "#F5A623", "#4CC9F0"
 
 
@@ -56,18 +59,19 @@ class Mark(NamedTuple):
 
 class Line(NamedTuple):
     frames: list        # COLS frame numbers, None where the video has no frame
-    note: str = ""      # over the first tile
+    note: str = ""      # over the first tile, on the line between two switches only
 
 
 class Row(NamedTuple):
     join: int
     heading: str
     lines: list         # [Line]
+    cut: tuple          # recording time piece n ends and piece n + 1 starts
 
 
 class Page(NamedTuple):
     path: str
-    what: str           # "joins 0 to 4", "pieces 0 to 31"
+    what: str           # "joins 0 to 4, recording 2.50 to 31.10 s", "pieces 0 to 31"
     tiles: list         # [(frame number, (x0, y0, x1, y1))]: where each frame is on the page
 
 
@@ -91,8 +95,8 @@ def marks(tl, slide=True):
 
 
 def lines(J, fps, total):
-    """The Lines of join J's row: one centred on each switch and, between a J/L-cut's two, what
-    those leave of the lead."""
+    """The Lines of join J's row: one centred on each switch and, between a J/L-cut's two, what those leave of the
+    lead."""
     sound = round(J.sound * fps)
     a, b = sorted((sound, sound + J.lead_frames))
     around = lambda f: Line([x if 0 <= x < total else None for x in range(f - SIDE, f + SIDE)])
@@ -103,19 +107,22 @@ def lines(J, fps, total):
     return [around(a)] + ([between] if rest else []) + [around(b)]
 
 
-def heading(J, tl):
+def heading(J, tl, slide=True):
     a, b = tl.plan[J.n], tl.plan[J.n + 1]
     text = (f"join {J.n}: piece {J.n} | piece {J.n + 1}     final {stamp(J.sound)}     "
             f"recording {a['e']:.2f} | {b['s']:.2f} s")
     if J.lead_frames:
         k = abs(J.lead_frames)
-        text += (f"     {'J' if J.lead_frames > 0 else 'L'}-cut: the picture switches {k} frame{'s' * (k > 1)} "
+        who = [w for w in (("camera", "slide") if slide else ("camera",)) if timeline.moves(J.area, w)]
+        text += (f"     {'J' if J.lead_frames > 0 else 'L'}-cut: the {' and the '.join(who)} "
+                 f"switch{'es' * (len(who) == 1)} {k} frame{'s' * (k > 1)} "
                  f"({k / tl.fps:.2f} s) {'after' if J.lead_frames > 0 else 'before'} the sound")
     return text
 
 
-def join_rows(tl):
-    return [Row(J.n, heading(J, tl), lines(J, tl.fps, sum(tl.frames))) for J in tl.joins()]
+def join_rows(tl, slide=True):
+    return [Row(J.n, heading(J, tl, slide), lines(J, tl.fps, sum(tl.frames)),
+                (tl.plan[J.n]["e"], tl.plan[J.n + 1]["s"])) for J in tl.joins()]
 
 
 def piece_frames(tl, slide=True):
@@ -212,7 +219,7 @@ def span(kind, a, b, total):
 def draw_joins(rows, at, fps, size, pngs, note, path_of):
     tile = fit(size, JOIN_TILE)
     step = 2 * LABEL + tile[1] + 6
-    height = lambda r: HEAD + step * len(r.lines) + 8
+    height = lambda r: HEAD + (step + APART) * len(r.lines) - APART + 4
     parts, pages = paginate([height(r) for r in rows], MAX_H - TITLE - MARGIN), []
     for p, (a, b) in enumerate(parts, 1):
         what = span("join", a, b, len(rows))
@@ -223,21 +230,23 @@ def draw_joins(rows, at, fps, size, pngs, note, path_of):
         y = TITLE
         for r in rows[a:b]:
             cv.draw.line((MARGIN, y, cv.img.width - MARGIN, y), fill=EDGE, width=2)
-            cv.text(MARGIN, y + 7, r.heading, TEXT, 20)
+            cv.text(MARGIN, y + 4, r.heading, TEXT, 20)
             y += HEAD
             for line in r.lines:
-                cv.text(MARGIN, y - 4, line.note, DIM)
+                cv.text(MARGIN, y - 7, line.note, DIM)
+                middle = 0 if line.note else MIDDLE - GAP  # the wide gap means "the switch is here"
                 for col, f in enumerate(line.frames):
                     if f is None: continue
-                    x = MARGIN + col * (tile[0] + GAP) + (MIDDLE - GAP if col >= SIDE else 0)
+                    x = MARGIN + col * (tile[0] + GAP) + (middle if col >= SIDE else 0)
                     here = sorted(at.get(f, []), key=lambda m: m.join != r.join)  # this row's join first
                     cv.tile(x, y + LABEL, tile, f, pngs[f], here[0].color if here else None)
-                    cv.text(x, y - 4, ", ".join(m.text if m.join == r.join else f"join {m.join}: {m.text}"
+                    cv.text(x, y - 7, ", ".join(m.text if m.join == r.join else f"join {m.join}: {m.text}"
                                                 for m in here), here[0].color if here else TEXT)
                     cv.text(x, y + LABEL + tile[1] + 5, f"{f}   {stamp(f / fps)}", here[0].color if here else DIM)
-                y += step
-            y += 8
-        pages.append(cv.save(path_of("joins", p, len(parts)), what))
+                y += step + APART
+            y += 4 - APART
+        pages.append(cv.save(path_of("joins", p, len(parts)),
+                             f"{what}, recording {rows[a].cut[0]:.2f} to {rows[b - 1].cut[1]:.2f} s"))
     return pages
 
 
@@ -282,7 +291,7 @@ def make(video, plan, P):
             f"written {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(st.st_mtime))}, id {key}     {tl.fps:g} fps")
     path_of = lambda kind, p, n: os.path.join(folder, f"{kind}-{key}-{p:02d}of{n:02d}.jpg")
     slide = preset.has_slide(P)
-    rows, shown, p = join_rows(tl), piece_frames(tl, slide), ff.probe(video)
+    rows, shown, p = join_rows(tl, slide), piece_frames(tl, slide), ff.probe(video)
     need = [f for r in rows for line in r.lines for f in line.frames if f is not None] + [f for f, _ in shown]
     os.makedirs(folder, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
