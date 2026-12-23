@@ -16,6 +16,10 @@ videos/<name>/illustration.mp4 the same way (blank, reserved area), every 0.5 s,
 Lucide icons by name or tag and copies them into a video's illustration/assets/ (flat-icons style). `init` below
 the "illustration" step's edit level (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it skipped.
 
+A style is its example.html, or a script that draws from data (screens): with a src/page.tsx, `init` bundles it into the
+project's assets/page.js (src/vtk/jsbundle.py), and copies content/<variant>.js, the example's content, as the project's
+content.js, the one file to edit. The bundle holds no content, so editing content.js needs no new bundle.
+
 The panel is sized from the video's preset (panel_of): layout.slide, 882x850 on tiktok-vertical, the whole 1920x1080
 canvas on youtube-horizontal. A camera-only preset has no panel and is refused. Where the camera box overlaps the
 panel (the 16:9 picture-in-picture), that part is the **reserved area**: the camera covers it, so a style puts no
@@ -32,7 +36,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/authors.py)"
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand as brand_mod, ff, levels, lucide, preset, video as workspace  # noqa: E402
+from vtk import authors, brand as brand_mod, ff, jsbundle, levels, lucide, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -170,6 +174,12 @@ def example_duration(style):
 
 
 
+def page_source(style):
+    """The entry of a style drawn by a bundled script (src/page.tsx), or None (a style that is only example.html)."""
+    p = os.path.join(ROOT, STYLES_DIR, style, "src", "page.tsx")
+    return p if os.path.isfile(p) else None
+
+
 def _num_attr(tag, name):
     """The numeric value of attribute `name` in an HTML tag, or None (missing or not a number)."""
     m = re.search(rf'(?<![\w-]){name}="([^"]*)"', tag)
@@ -250,6 +260,11 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
         os.makedirs(assets, exist_ok=True)
         if os.path.isdir(os.path.join(src, "assets")):
             shutil.copytree(os.path.join(src, "assets"), assets, dirs_exist_ok=True)
+        content = os.path.join(src, "content", variant + ".js")
+        if os.path.isfile(content):
+            shutil.copyfile(content, os.path.join(built, "content.js"))
+        if page_source(style):
+            jsbundle.bundle(page_source(style), os.path.join(assets, "page.js"))
         brand_mod.write_css(brand, ground, assets, extra)
         if os.path.exists(project):
             os.rename(project, old)

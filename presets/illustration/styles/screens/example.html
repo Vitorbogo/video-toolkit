@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width={{panel-w}}, height={{panel-h}}" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <link rel="stylesheet" href="assets/brand.css" />
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: var(--panel-w); height: var(--panel-h); overflow: hidden; background: var(--ground); }
+      #root { position: relative; width: var(--panel-w); height: var(--panel-h); font-family: "brand-text"; color: var(--ink); }
+      /* the content box: clear of the camera on a 16:9 canvas (--content-*, assets/brand.css) */
+      #content { position: absolute; left: var(--content-x); top: var(--content-y); width: var(--content-w); height: var(--content-h); }
+      #screen { position: relative; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-variant="chat" data-composition-id="main" data-start="0" data-duration="12" data-width="{{panel-w}}" data-height="{{panel-h}}">
+      <div id="content" class="clip" data-start="0" data-duration="12" data-track-index="0">
+        <!-- drawn by assets/page.js from content.js, on every hf-seek -->
+        <div id="screen"></div>
+      </div>
+    </div>
+    <script>
+      // empty: the page follows hf-seek, but HyperFrames' lint wants a registered timeline
+      window.__timelines = window.__timelines || {};
+      window.__timelines["main"] = gsap.timeline({ paused: true });
+    </script>
+    <script src="content.js"></script>
+    <script src="assets/page.js"></script>
+  </body>
+</html>

@@ -1,14 +1,15 @@
 """The illustration style catalog (presets/illustration/styles/): each style's files and headings, the root
 contract, no hardcoded panel size, literal colors or fonts outside the brand, and a deterministic render at both
-panel sizes.
+panel sizes. For a style drawn by a bundled script (src/page.tsx), its sources too: what they import, the brand's
+colors only, flat, no text of their own, and the notice of the copied files.
 
     bin/test tests.test_catalog
 """
-import os, re, sys, unittest
+import json, os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import illustration, preset
+from vtk import illustration, jsbundle, preset
 
 STYLES = os.path.join(ROOT, illustration.STYLES_DIR)
 LITERAL = re.compile(r"(?i)(?<![\w-])#[0-9a-f]{3,8}(?![\w-])")
@@ -128,6 +129,59 @@ class Catalog(unittest.TestCase):
         for s in self.each():
             for u in re.findall(r"<script[^>]*\bsrc=\"(http[^\"]*)\"", read(STYLES, s, "example.html")):
                 self.assertEqual(u, illustration.GSAP_URL, s)
+
+    def sources(self, sub="src"):
+        """(style, path, text) of every file under a bundled style's `sub`."""
+        out = [(s, os.path.join(dp, f), read(dp, f)) for s in self.each() if illustration.page_source(s)
+               for dp, _, fs in os.walk(os.path.join(STYLES, s, sub)) for f in fs if not f.startswith(".")]
+        self.assertTrue(out)
+        return out
+
+    def test_sources_import_only_the_pinned_packages(self):
+        """Nothing outside src/vtk/js/package.json: Remotion above all (#175)."""
+        with open(os.path.join(jsbundle.PINS, "package.json"), encoding="utf-8") as f:
+            pinned = json.load(f)["dependencies"]
+        for s, p, text in self.sources():
+            names = re.findall(r"""(?m)^(?:import|export)\b[^;'"=]*['"]([^'"]+)['"]""", text)
+            names += re.findall(r"""\b(?:import|require)\(\s*['"]([^'"]+)['"]""", text)
+            for name in names:
+                self.assertTrue(name.startswith(".") or name.split("/")[0] in pinned, f"{p}: {name}")
+
+    def test_sources_take_the_brand_and_stay_flat(self):
+        for s, p, text in self.sources():
+            self.assertEqual(LITERAL.findall(text), [], p)
+            self.assertIsNone(re.search(r"(?i)\b(?:rgba?|hsla?)\(|['\"](?:white|black)['\"]", text), p)
+            # no shadow, glow or blur: gradients only as masks, in black and transparent
+            self.assertIsNone(re.search(r"(?i)box-?shadow|text-?shadow|\bblur\(|radial-gradient|\bfilter:", text), p)
+            for g in re.findall(r"linear-gradient\(([^`]*)`", text):
+                self.assertNotIn("${L.", g, p)
+
+    def test_sources_hold_no_text_of_their_own(self):
+        """A word written in a component would be in one language for every video: it comes from content.js."""
+        for s, p, text in self.sources():
+            if p.endswith(".tsx"):
+                code = re.sub(r"(?s)/\*.*?\*/|(?m://.*$)", "", text)
+                self.assertEqual(re.findall(r"(?<!=)>\s*([A-Za-z][A-Za-z .,!?]+)\s*</", code), [], p)
+
+    def test_each_variant_has_its_content(self):
+        for s in {s for s, _, _ in self.sources()}:
+            have = sorted(f[:-3] for f in os.listdir(os.path.join(STYLES, s, "content")))
+            self.assertEqual(have, sorted(illustration.variants(s)), s)
+            for v in have:
+                self.assertIn("window.CONTENT = {", read(STYLES, s, "content", v + ".js"))
+
+    def test_copied_files_carry_their_notice(self):
+        """src/cinetic/: the source path and commit in each file, the MIT notice in THIRD_PARTY_LICENSES.md."""
+        notices = read(ROOT, "THIRD_PARTY_LICENSES.md")
+        self.assertIn("Copyright (c) 2026 Leonxlnx", notices)
+        copied = [(p, text) for _, p, text in self.sources() if f"{os.sep}cinetic{os.sep}" in p]
+        self.assertTrue(copied)
+        for p, text in copied:
+            head = "\n".join(text.splitlines()[:7])
+            for part in ("cinetic (MIT, Copyright (c) 2026 Leonxlnx", "skills/cinetic/kit/src/kit/", "Changed:"):
+                self.assertIn(part, head, p)
+            commit, = re.findall(r"\b[0-9a-f]{40}\b", head)
+            self.assertIn(commit, notices, p)
 
     def test_unknown_style(self):
         with self.assertRaises(SystemExit):

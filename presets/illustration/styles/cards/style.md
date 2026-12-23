@@ -7,12 +7,13 @@ danger for error or anger.
 ## Fits
 
 - Everyday, relatable situations with a person in them (work, a boss, a task going wrong or right).
-- Concrete interface-like objects: a table, a form, a chat, a counter that adds up.
+- Concrete interface-like objects: a table, a form, a counter that adds up.
 - Reactions: surprise, anger, relief, shown by a character.
 
 ## Doesn't fit
 
 - Abstract ideas with no object to show.
+- A conversation in a chat window: use `screens`.
 - Long text: the burned-in captions already show every word.
 
 ## Structure

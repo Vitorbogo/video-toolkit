@@ -1,0 +1,62 @@
+# screens
+
+A software window drawn in the brand's colors, flat and detailed, that behaves like the real thing: messages are
+typed, sent and answered on the word that names them. Generic windows, never a copy of a real product. The window is a
+React component; the video's content is data in `content.js`.
+
+## Fits
+
+- A conversation the author tells or quotes: with an AI assistant, a client, a teammate.
+- What was asked and what came back, when the wording itself is the point.
+- Showing how a tool is used when there is no recording of it.
+
+## Doesn't fit
+
+- A screen that can be shown: a recording or a screenshot of the real one beats a redraw.
+- A real product's look (its logo, its layout): it dates fast and carries a trademark.
+- An invented exchange passed off as a real one: a person's or a company's words are approved with the author.
+- A table, a form or a person reacting: use `cards`. One keyword or number: use `kinetic`.
+- Long messages: three lines each at most (the captions already show every word).
+
+## Structure
+
+- `content.js`: the only file to edit. `init` writes it with the example's content, and its comments document every
+  field. Every word on screen is there, in the video's spoken language, the composer's placeholder included. Times are
+  seconds, from `marks`.
+- `index.html`: keep as it is. `#content` is one clip over the content box (`--content-*`: the whole panel on the
+  vertical, the strip clear of the camera on 16:9); the window is drawn into `#screen`, centred.
+- `assets/page.js`: the components, bundled by `init` from this style's `src/`. Not edited; it holds no content, so a
+  change to `content.js` needs only a new `snapshot` or `render`.
+- Text is 40 px or more: 44 px for messages on the vertical, 54 px on 16:9, 40 px for the secondary lines.
+- Colors: `surface` window, `line` borders, `accent` for the author's own messages (its text in `ground` or `ink`,
+  whichever reads better), `surface` mixed with `ink` for the other side's, `success` for the presence dot.
+
+## Motion
+
+- A message lands on its `at`. A sent one is typed in the composer just before and travels from there to its place; a
+  received one is announced by bouncing dots that widen into it, readable within ~0.3 s.
+- The thread fills from the top and scrolls only once it is full; the window is no taller than the thread needs.
+- `enter` brings the window in on the word that introduces it; `leave` takes it away. Nothing else moves.
+
+## Variants
+
+- `chat`: a conversation with one other side, in its window
+
+## Assets
+
+- The components are adapted from cinetic (MIT) and the icons are Lucide's (ISC): notices in
+  `THIRD_PARTY_LICENSES.md`. A new icon: `icons find <word>`, then its paths go in `src/icons.tsx`.
+- React and esbuild, pinned: the first `init` of this style on a machine installs them with `npm` into `.cache/`
+  (needs internet that once); offline after that.
+
+## Gotchas
+
+- Content that can't be shown stops `snapshot` and `render` with a `content.js: ...` message saying what to change: an
+  unknown field, a name too long for the header, a message over three lines, one too close to what comes before it.
+- `at` is when the message can be read, not when its typing starts: that is worked out backwards from it, as far back
+  as the message above allows. Two messages on close words: join them, or move the first earlier.
+- Messages that set the scene go in with `at` at or before `enter`: they are there when the window shows, and an empty
+  thread is not left waiting for the first word.
+- Changing `src/` (a new variant, a fix): `init --force` bundles it again and rewrites `content.js`, so keep a copy of the
+  video's content first. State is a pure function of the time asked for (`useFrame`): no `useState`, no effects, no timers,
+  since HyperFrames asks for the frames in any order.

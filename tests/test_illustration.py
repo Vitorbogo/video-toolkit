@@ -7,7 +7,7 @@ import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from unittest import mock
-from vtk import brand, illustration, preset, video
+from vtk import brand, illustration, jsbundle, preset, video
 
 VERTICAL = os.path.join(illustration.ROOT, "presets", "tiktok-vertical.json")
 HORIZONTAL = os.path.join(illustration.ROOT, "presets", "youtube-horizontal.json")
@@ -29,6 +29,13 @@ class Init(unittest.TestCase):
         self.addCleanup(lambda: setattr(illustration, "run_hf", self._orig))
         self.brand = brand.load("/nonexistent.json")
         p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
+        self.bundled = []
+        p = mock.patch.object(jsbundle, "bundle", self.fake_bundle); p.start(); self.addCleanup(p.stop)
+
+    def fake_bundle(self, entry, out):
+        self.bundled.append(entry)
+        with open(out, "w") as f:
+            f.write("page")
 
     def fake_hf(self, args, cwd):
         self.calls.append(args)
@@ -55,6 +62,29 @@ class Init(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(p, "assets", "man_office_worker_3d_default.png")))
         self.assertEqual(self.calls, [["init", "illustration", "--example", "blank", "--non-interactive",
                                        "--skip-skills", "--resolution", "square"]])
+
+    def test_scaffold_a_bundled_style(self):
+        """screens: the example's content as content.js, the one file to edit, and its page bundled into assets/."""
+        self.scaffold(style="screens", variant="chat")
+        p = self.project()
+        self.assertEqual(self.bundled, [illustration.page_source("screens")])
+        self.assertEqual(read(os.path.join(p, "assets", "page.js")), "page")
+        self.assertIn("window.CONTENT", read(os.path.join(p, "content.js")))
+        html = read(os.path.join(p, "index.html"))
+        self.assertLess(html.index('src="content.js"'), html.index('src="assets/page.js"'))  # the page reads it as it loads
+        self.assertFalse(os.path.exists(os.path.join(p, "src")))
+
+    def test_a_style_without_a_page_bundles_nothing(self):
+        self.scaffold()
+        self.assertEqual(self.bundled, [])
+        self.assertFalse(os.path.exists(os.path.join(self.project(), "content.js")))
+
+    def test_force_bundle_failure_keeps_old(self):
+        p = self.old_project()
+        with mock.patch.object(jsbundle, "bundle", side_effect=SystemExit("jsbundle: npm not found")):
+            with self.assertRaises(SystemExit):
+                self.scaffold(style="screens", variant="chat", force=True)
+        self.assert_untouched(p)
 
     def test_only_full_length_clips_rewritten(self):
         root = os.path.join(self.tmp.name, "repo")
@@ -278,7 +308,7 @@ class Init(unittest.TestCase):
             paths = illustration.previews(out, self.brand, "#141B2D", PANEL)
         names = sorted(os.listdir(out))
         self.assertEqual(names, ["cards-default", "flat-icons-outline", "flat-icons-tile", "kinetic-stack",
-                                 "kinetic-word", "whiteboard-black", "whiteboard-white"])
+                                 "kinetic-word", "screens-chat", "whiteboard-black", "whiteboard-white"])
         for kind in ("lint", "snapshot"):
             self.assertEqual(len([c for c in self.calls if c[0] == kind]), len(names))
         snap = next(c for c in self.calls if c[0] == "snapshot")
@@ -293,7 +323,7 @@ class Init(unittest.TestCase):
             illustration.previews(os.path.join(self.tmp.name, "pv"), self.brand, "#141B2D", PANEL)
         heads = re.findall(r"(?m)^== (\S+)$", err.getvalue())
         self.assertEqual(heads[:2], ["cards-default", "flat-icons-outline"])
-        self.assertEqual(len(heads), 7)
+        self.assertEqual(len(heads), 8)
 
     def test_previews_failure_names_project(self):
         for kind in ("lint", "snapshot"):
