@@ -477,7 +477,7 @@ def decide(words, edit, total, fps=30.0, db=(), floor=-60.0, blacks=(), scenes=(
         for i, w in enumerate(words):
             if inside(w, float(it[0]), float(it[1])): reason[i] = reason[i] or "trim: " + (it[2] if len(it) > 2 else "by hand")
     if D:
-        reason = [r if D.says(w) else CARRIED for w, r in zip(words, reason)]
+        reason = [r if D.says(n) else CARRIED for n, r in enumerate(reason)]
         for k in ("cut", "trim"):
             off = [it for it in spec.get(k, []) if float(it[1]) <= D.range[0] or float(it[0]) >= D.range[1]]
             warnings += [f"{k} {it[0]}-{it[1]} is outside the Short's range ({D.range[0]:.2f}-{D.range[1]:.2f}): it does "
@@ -807,11 +807,14 @@ def by_chapter(plan, removed, maybe, chs, total, fps):
     return o
 
 
-def review_stamps(md):
-    """edit-plan.md (by_chapter's) -> {chapter number: the stamp its review needs, None when it says "Approved."}."""
-    parts = re.split(r"^## Chapter (\d+): .*$", md, flags=re.M)
-    stamp = lambda text: re.search(r'"approved": "(\w+)"', text.split("\n## ")[0])
-    return {int(n): (m := stamp(text)) and m[1] for n, text in zip(parts[1::2], parts[2::2])}
+def reviewed(md):
+    """edit-plan.md (by_chapter's) -> [(where the chapter starts, mmss; the stamp its review needs, None when it says
+    "Approved.")] of its chapters."""
+    out = []
+    for text in re.split(r"^## Chapter \d+: .*$", md, flags=re.M)[1:]:
+        at, m = re.search(r"^Recording ([\d:.]+)-", text, re.M), re.search(r'"approved": "(\w+)"', text)
+        out.append((at and at[1], m and m[1]))
+    return out
 
 
 def punch_applies(P, used, level, spec):

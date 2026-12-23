@@ -32,7 +32,8 @@ the crop there. Without MediaPipe, its model, the recording or a face in it, the
 The words are the ones the plan captions, not the ones its pieces overlap: the end of a removed word glued to the next
 one stays in a piece. An old plan with no word starts ("wt") falls back to the words with their middle in a piece.
 
-The range used: a kept word is in it when its middle is between A and B, so a bound typed anywhere in the pause, or
+The range used: a sentence's own bound, as the list prints it, is that sentence's. Any other: a kept word is in the
+range when its middle is between A and B, so a bound typed anywhere in the pause, or
 rounded, gives the same words. The range is then widened to what the parent keeps around them, and printed:
   - at a cut, to the piece's own edge, which holds the beat the author approved. At the start no more than OPENING s
     before the first word: a parent's long "intro" would open the Short on silence (cuts.FIRST_WORD_MAX);
@@ -69,7 +70,8 @@ from vtk import caption_text, chapters, clock, cuts, derived, engine, jcut, layo
 from vtk import video as workspace
 
 OPENING = 0.4    # s: most silence before the first word: cuts.FIRST_WORD_MAX less what the snaps to two frame rates add
-WT_SLACK = 0.002  # s: plan.json rounds its times
+MIN_WORD = 0.04  # s: room for a last word the transcript gives no length (a caption needs 0.01, on any frame grid)
+WT_SLACK = 0.0006  # s: plan.json rounds word starts to 1 ms
 FACE_FRAMES = 30  # most frames measured for the face: one every 2 s of a 60 s Short, about 2 s of work on an Apple M4
 FACE_EVERY = 0.5  # s between two of them, at least
 FACE_JOBS = 4     # frames read at once: each opens the recording and the model again (~0.16 s one by one)
@@ -120,11 +122,15 @@ def kept(words, plan):
         if not exact:
             out += [Kept(w, p, n, (a + b) / 2) for n, w, a, b in near if s <= (w["start"] + w["end"]) / 2 < e]
             continue
-        for x in sorted({x for ws in c.get("wt") or [] for x in ws if -WT_SLACK <= x < e - s - WT_SLACK}):
-            here = [k for k in near if abs(k[2] - s - x) <= WT_SLACK]  # a removed word's end can be there too: shorter
-            if here:
-                n, w, a, b = max(here, key=lambda k: k[3] - k[2])
-                out.append(Kept(w, p, n, (a + b) / 2))
+        mine = []
+        for (_, _, text), ws in zip(c["ev"], c.get("wt") or []):
+            texts = text.split() if len(text.split()) == len(ws or []) else [""] * len(ws or [])
+            for x, t in zip(ws or [], texts):
+                if not -WT_SLACK <= x < e - s - WT_SLACK: continue
+                here = [k for k in near if k not in mine and abs(k[2] - s - x) <= WT_SLACK]
+                # a removed word can start there too: the one captioned has the caption's text, else more of it is heard
+                if here: mine.append(max(here, key=lambda k: (k[1]["w"].lower() == t.lower(), k[3] - k[2])))
+        out += [Kept(w, p, n, (a + b) / 2) for n, w, a, b in sorted(mine, key=lambda k: k[0])]
     return out
 
 
@@ -132,8 +138,8 @@ def runs(ks):
     """derived.py's "words" for the kept words ks."""
     out = []
     for i, k in enumerate(ks):
-        if i and k.n == ks[i - 1].n + 1: out[-1][1] = k.word["start"]
-        else: out.append([k.word["start"], k.word["start"]])
+        if i and k.n == ks[i - 1].n + 1: out[-1][1] = k.n
+        else: out.append([k.n, k.n])
     return out
 
 
@@ -144,12 +150,13 @@ def ends_sentence(ks, i):
 def bounds(ks, plan, fps, i, j):
     """(a, b): the recording range that holds the kept words i to j with their beats (module docstring)."""
     (w, p), (z, q) = ks[i][:2], ks[j][:2]
+    end = max(z["end"], z["start"] + MIN_WORD)
     if i and ks[i - 1].piece == p:
         a = max(ks[i - 1].word["end"], w["start"] - engine.PRE_ROLL)
     else:
         a = max(plan[p]["s"], w["start"] - OPENING)
     if j + 1 < len(ks) and ks[j + 1].piece == q:
-        b = max(z["end"], min(ks[j + 1].word["start"] - engine.PRE_ROLL, z["end"] + engine.FADE_CAP))
+        b = max(end, min(ks[j + 1].word["start"] - engine.PRE_ROLL, z["end"] + engine.FADE_CAP))
     else:
         b = plan[q]["e"]
     return round(timeline.snap(a, fps), 6), round(timeline.snap(b, fps), 6)
@@ -171,9 +178,10 @@ def sentences(words, plan, fps, replace=None):
 
 
 def excerpt(plan, a, b, fps):
-    """(the pieces in a-b, their final length in s); ([], 0) when they hold no whole frame."""
+    """(the pieces in a-b, their final length in s); ([], 0) when they hold no whole frame. Without the parent's "j": it
+    moves no length, and the Short's cuts.py places it again (longer than a piece the range clips, it would not fit)."""
     try:
-        pieces = timeline.excerpt(plan, a, b, fps)
+        pieces = timeline.excerpt([{k: x for k, x in c.items() if k != "j"} for c in plan], a, b, fps)
         return pieces, timeline.Timeline(pieces, fps).duration
     except timeline.TimelineError:
         return [], 0.0
@@ -197,9 +205,9 @@ class Parent:
         try: self.chapters = chapters.parse(self.edit.get("chapters"))
         except chapters.ChapterError as e: raise SystemExit(f"derive: {e}")
         self.words = v.transcript()["words"] if self.plan else []
-        self.stamps = None  # {chapter: the stamp its review needs} (cuts.review_stamps); None without edit-plan.md
+        self.reviewed = None  # cuts.reviewed(); None without edit-plan.md
         if os.path.exists(v.path("edit-plan.md")):
-            with open(v.path("edit-plan.md"), encoding="utf-8") as f: self.stamps = cuts.review_stamps(f.read())
+            with open(v.path("edit-plan.md"), encoding="utf-8") as f: self.reviewed = cuts.reviewed(f.read())
         try: timeline.Timeline(self.plan, self.fps)
         except timeline.TimelineError as e: raise SystemExit(f"derive: {v.name}: {e}")
         self.kept = kept(self.words, self.plan)
@@ -239,7 +247,10 @@ def check(parent, A, B):
     refusals, warnings, plan, fps = list(parent.refusals), [], parent.plan, parent.fps
     if not A < B:
         return Candidate(0, 0, [], 0.0, [], [], refusals + [f"--from {A:g} is not before --to {B:g}"], [])
-    inside = [i for i, k in enumerate(parent.kept) if A <= k.at <= B]
+    at = lambda t, bound: next((s for s in parent.sentences if abs(bound(s) - t) < 0.0051), None)  # printed to 0.01 s
+    first, last = at(A, lambda s: s.a), at(B, lambda s: s.b)
+    inside = [n for n, k in enumerate(parent.kept) if (n >= first.first if first else A <= k.at)
+              and (n <= last.last if last else k.at <= B)]
     if not inside:
         return Candidate(0, 0, [], 0.0, [], [], refusals + [f"the long video keeps no word between {A:g} and {B:g}: take the "
                                                         "bounds from the list (no --from and --to)"], [])
@@ -247,16 +258,23 @@ def check(parent, A, B):
     a, b = bounds(parent.kept, plan, fps, i, j)
     pieces, duration = excerpt(plan, a, b, fps)
     refusals += edge_refusals(parent, i, j)
+    if not pieces: refusals.append(f"the range {a:.2f}-{b:.2f} holds no whole frame: take one more sentence")
     groups = parent.chapters and chapters.group([(parent.kept[k].word["start"],) for k in inside], parent.chapters)
+    # by number, so the review file must have these chapters: one added, taken out or moved since covers other cuts
+    fresh = parent.reviewed is not None and ([cuts.mmss(c.at) for c in parent.chapters[1:]]
+                                             == [at for at, _ in parent.reviewed[1:]]) and bool(parent.reviewed)
+    if parent.chapters and parent.reviewed is not None and not fresh:
+        refusals.append("the chapters in edit.json are not the ones edit-plan.md reviewed: run cuts.py --force on "
+                        f"{parent.v.name}, then review with the author the chapters it says are not approved")
     for n, (c, g) in enumerate(zip(parent.chapters, groups), 1):
         if not g: continue
         if not c.approved:
             refusals.append(f"chapter {n} (\"{c.title}\") is not approved: review its cuts with the author first (its "
                             "\"approved\" in edit.json)")
-        elif parent.stamps is not None and parent.stamps.get(n, "") not in (None, c.approved):
+        elif fresh and parent.reviewed[n - 1][1] not in (None, c.approved):
             refusals.append(f"chapter {n} (\"{c.title}\") changed after its approval (edit-plan.md): review it again with "
                             "the author, then write its new \"approved\" in edit.json")
-    if parent.chapters and parent.stamps is None:
+    if parent.chapters and parent.reviewed is None:
         warnings.append(f"no edit-plan.md in {parent.v.name}: whether a chapter changed after its approval is unknown")
     for c, where in ((pieces[0], "opens"), (pieces[-1], "ends")) if pieces else ():
         if c["e"] - c["s"] < cuts.MIN_PIECE - 1e-6:
@@ -507,7 +525,7 @@ def main(argv=None):
                             "Short's framing comes from it")
         elif preset.kind(parent.preset) == "long":
             P, notes = layout.reframe(parent.preset, a.camera_only,
-                                      measure_face(rec, S["camera_crop"], cand.pieces) if alone else None)
+                                      measure_face(rec, S["camera_crop"], cand.pieces) if alone and cand.pieces else None)
             for line in notes: print(f"  {line}")
         for w in cand.warnings: print(f"  warning: {w}")
     child = folder(parent, a.n)

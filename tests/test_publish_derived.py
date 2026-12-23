@@ -13,7 +13,7 @@ from vtk import publish, video
 LONG, SHORT = "contract-talk", "contract-talk-short-1"
 TITLE = "How to Write a Service Contract"
 DERIVED = {"from": LONG, "range": [312.4, 358.1], "pieces": [[312.4, 330.0], [331.5, 358.1]],
-           "words": [[312.5, 357.4]], "carried": {}}
+           "words": [[900, 1040]], "carried": {}}
 META = {  # level 2: no cover
     "titles": ["The Clause Everyone Forgets", "One Line That Saves a Contract"],
     "description": "One clause decides who pays.\n\nThe full contract is in the long video.",

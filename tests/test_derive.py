@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chapters_fixture, media
 from chapters_fixture import say
-from vtk import cuts, derive, derived, preset, render, timeline, video
+from vtk import chapters, cuts, derive, derived, preset, render, timeline, video
 
 # A long video at 60 fps, the shape cuts.py gives: words of 0.3 s, 0.1 s apart. Every bound below is worked out by hand
 # on these times.
@@ -215,7 +215,9 @@ class Check(Case):
         path = os.path.join(self.parent, "edit-plan.md")
         def review(first, second):
             with open(path, "w", encoding="utf-8") as f:
-                f.write(f"# Cut plan\n\n## Chapter 1: Start\n\n{first}\n\n## Chapter 2: Export\n\n{second}\n")
+                f.write(f"# Cut plan\n\n## Chapter 1: Start\n\nRecording 0:00.0-0:19.0, final 0:00-0:09.\n{first}\n\n"
+                        f"## Chapter 2: Export\n\nRecording 0:19.0-0:28.0, final 0:09-0:12.\n{second}\n\n"
+                        f"## Chapter 3: Close\n\nRecording 0:28.0-0:40.0, final 0:12-0:16.\nNot approved yet.\n")
         needs = "Approved, but its cuts changed since: review it again (then \"approved\": \"{}\")."
         self.assertIn("whether a chapter changed after its approval is unknown", self.run_main(*RANGE)[0])
         review("Approved.", needs.format("bbbbbbbb"))  # the stamp was written after this review file: approved
@@ -225,7 +227,37 @@ class Check(Case):
         self.assertIn("chapter 2 (\"Export\") changed after its approval", self.refused(*RANGE))
         self.assertIsNone(self.run_main("--from", "9.9", "--to", "15.8")[1])  # chapter 1 alone
         with open(path, "w", encoding="utf-8") as f: f.write("# Cut plan\n\n## Whole video\n")  # chapters refused there
-        self.assertIn("chapter 1 (\"Start\") changed", self.refused(*RANGE))
+        self.assertIn("are not the ones edit-plan.md reviewed", self.refused(*RANGE))
+
+    def test_chapters_moved_since_the_review_are_refused_on_the_file_cuts_py_writes(self):
+        F = chapters_fixture
+        chs = [dict(c) for c in F.CHAPTERS]
+        def review():
+            plan, removed, maybe = cuts.decide(F.WORDS, F.EDIT, F.TOTAL, fps=60, lang="pt")
+            md = cuts.report(plan, removed, maybe, F.TOTAL, fps=60, kind="long", chs=chapters.parse(chs))
+            self.write(self.parent, F.WORDS, plan, dict(F.EDIT, lang="pt", chapters=chs))
+            with open(os.path.join(self.parent, "edit-plan.md"), "w", encoding="utf-8") as f: f.write(md)
+            return re.findall(r'"approved": "(\w+)"', md)
+        for c, stamp in zip(chs, review()): c["approved"] = stamp
+        P = lambda: derive.Parent(video.Video(self.parent))
+        verdict = lambda: derive.check(P(), P().sentences[0].a, P().sentences[0].b).refusals
+        self.write_chapters(chs); self.assertEqual(verdict(), [])       # stamps newer than the file
+        review(); self.assertEqual(verdict(), [])                       # and the file that says "Approved."
+        for change in (chs[:1] + chs[2:], [chs[0], dict(chs[1], at=chs[1]["at"] + 2), *chs[2:]], chs[:1]):
+            self.write_chapters(change)
+            self.assertIn("run cuts.py --force", " ".join(verdict()))
+        self.write_chapters([dict(chs[0], title="Renamed"), *chs[1:]]); self.assertEqual(verdict(), [])
+
+    def write_chapters(self, chs):
+        with open(os.path.join(self.parent, "edit.json"), encoding="utf-8") as f: edit = json.load(f)
+        media.dump(dict(edit, chapters=chs), os.path.join(self.parent, "edit.json"))
+
+    def test_a_range_that_clips_a_piece_under_its_j_cuts_lead(self):
+        # the last piece's picture waits 1.5 s, and the range keeps 0.9 s of it
+        self.write(self.parent, say(("One two three.", 1.0), ("Look.", 5.0), ("Then the rest follows here.", 5.9)),
+                   [{"s": 0.7, "e": 3.0}, {"s": 4.7, "e": 9.0, "j": [1.5, "both"]}], {"lang": "en"})
+        out, code = self.run_main("--from", "0.7", "--to", "5.6")
+        self.assertIsNone(code); self.assertIn("2 piece(s), 2 sentence(s)", out)
 
     def test_a_parent_without_a_crop_is_refused(self):
         source = lambda **kw: dict(PRESET, source=kw)  # over youtube-horizontal's, which has both
@@ -270,7 +302,7 @@ class Create(Case):
         self.assertEqual(edit, {
             "derived": {"from": self.parent, "range": [9.9, 25.4], "pieces": [[9.9, 15.8], [19.9, 22.1], [23.9, 25.4]],
                         # "Today" to "corner.", then "the export" after the retake to "minutes."
-                        "words": [[10.0, 15.2], [20.0, 24.8]], "carried": carried},
+                        "words": [[8, 19], [23, 30]], "carried": carried},
             "author": "ana", "lang": "en", "level": 2, "replace": {"chat GPT": "ChatGPT"}, "blur": [MAIL],
             "jcut": [JOIN], "punch": False})
         self.assertEqual(derived.parse(edit).pieces[1], (19.9, 22.1))
@@ -370,10 +402,53 @@ class Words(Case):
                 self.assertLess(next(s for s, _ in d["pieces"] if s > 3), 4.08)
                 self.assertNotIn("Um", self.run_main()[0])
 
+    def test_two_words_that_start_together_are_told_apart(self):
+        w = lambda t, a, b: {"w": t, "start": a, "end": b}
+        # the plan captions one of each pair, from 3.0; both, when it lists that start twice
+        for pair, text, starts, said in (
+                ((w("I", 3.0, 3.0), w("I", 3.0, 3.2)), "We say I click.", [0.4, 0.7, 1.0, 1.2], [0, 1, 3, 4]),
+                ((w("um", 3.0, 3.0), w("I", 3.0, 3.2)), "We say I click.", [0.4, 0.7, 1.0, 1.2], [0, 1, 3, 4]),
+                ((w("so.", 3.0, 3.0), w("uh", 3.0, 3.2)), "We say so. click.", [0.4, 0.7, 1.0, 1.2], [0, 1, 2, 4]),
+                ((w("I", 3.0, 3.0), w("I", 3.0, 3.2)), "We say I I click.", [0.4, 0.7, 1.0, 1.0, 1.2], [0, 1, 2, 3, 4])):
+            with self.subTest(text=text, pair=pair):
+                ws = [w("We", 2.4, 2.7), w("say", 2.7, 3.0), *pair, w("click.", 3.2, 3.6)]
+                plan = [{"s": 2.0, "e": 4.0, "ev": [[0.4, 1.6, text]], "wt": [starts]}]
+                ks = derive.kept(ws, plan)
+                self.assertEqual([k.n for k in ks], said)
+                d = {"from": "x", "range": [2.0, 4.0], "pieces": [[2.0, 4.0]], "words": derive.runs(ks), "carried": {}}
+                own = cuts.decide(ws, {"derived": d}, 5.0, fps=30, lang="en")[0]
+                self.assertEqual(" ".join(cuts.caption_texts(own)).lower(), text.lower())
+
+    def test_a_printed_end_does_not_reach_the_next_sentence(self):
+        # at 24 fps the end, 2.315, is printed as frame 56 (2.33), past the middle of a "Now" with no length
+        ws = [{"w": t, "start": a, "end": b} for t, a, b in (("Press", 1.0, 1.6), ("it.", 1.6, 2.315),
+                                                            ("Now", 2.315, 2.315), ("wait.", 2.315, 3.0))]
+        self.write(self.parent, ws, cuts.decide(ws, {}, 4.0, fps=24, lang="en")[0], {"lang": "en"},
+                   dict(PRESET, canvas={"fps": 24}))
+        P = derive.Parent(video.Video(self.parent))
+        s = P.sentences[0]
+        cand = derive.check(P, round(s.a, 2), round(s.b, 2))
+        self.assertEqual((s.b > 2.33, cand.refusals, cand.words), (True, [], [[0, 1]]))
+
+    def test_a_sentence_that_ends_on_a_word_with_no_length_keeps_it(self):
+        ws = [*say(("We press the", 1.0)), {"w": "button.", "start": 2.3, "end": 2.3},
+              {"w": "Now", "start": 2.3, "end": 2.5}, *say(("we wait here.", 2.55))]
+        self.write(self.parent, ws, cuts.decide(ws, {}, 5.0, fps=60, lang="en")[0], {"lang": "en"})
+        P = derive.Parent(video.Video(self.parent))
+        self.assertEqual([s.text for s in P.sentences], ["We press the button.", "Now we wait here."])
+        for s, want in zip(P.sentences, ("We press the button.", "Now we wait here.")):
+            cand = derive.check(P, round(s.a, 2), round(s.b, 2))  # typed as printed
+            self.assertEqual((cand.refusals, [x.text for x in cand.sentences]), ([], [want]))
+            d = {"from": "x", "range": [cand.a, cand.b], "pieces": [[c["s"], c["e"]] for c in cand.pieces],
+                 "words": cand.words, "carried": {}}
+            own = cuts.decide(ws, {"derived": d}, 5.0, fps=30, lang="en")[0]
+            self.assertEqual(" ".join(cuts.caption_texts(own)), want)
+
     def test_a_word_that_starts_at_a_cut_counts_once(self):
         # the caption crosses the cut at 2 s: both pieces list its two starts
         ws = [{"w": "Press", "start": 0.5, "end": 0.9}, {"w": "here.", "start": 1.999, "end": 2.4}]
-        plan = [{"s": 0.0, "e": 2.0, "wt": [[0.5, 2.0]]}, {"s": 2.0, "e": 3.0, "wt": [[-1.5, 0.0]]}]
+        plan = [{"s": 0.0, "e": 2.0, "ev": [[0.5, 2.0, "Press here."]], "wt": [[0.5, 2.0]]},
+                {"s": 2.0, "e": 3.0, "ev": [[0.0, 0.4, "Press here."]], "wt": [[-1.5, 0.0]]}]
         self.assertEqual([(k.word["w"], k.piece) for k in derive.kept(ws, plan)], [("Press", 0), ("here.", 1)])
 
     def test_on_many_parents_with_short_glued_words(self):
@@ -383,7 +458,7 @@ class Words(Case):
             for i in range(40):
                 w = rnd.choice(["um", "uh", "a", "a", "we", "press", "the", "button", "now"])
                 if i % 8 == 7: w += "."
-                d = rnd.choice([0.08, 0.16, 0.16, 0.24, 0.4])
+                d = rnd.choice([0, 0.08, 0.16, 0.16, 0.24, 0.4])  # 0: the next word starts with it
                 ws.append({"w": w, "start": round(t, 2), "end": round(t + d, 2)})
                 t += d + rnd.choice([0, 0, 0, 0.08, 0.5, 1.5])
             a = ws[rnd.randrange(30)]
@@ -466,13 +541,16 @@ class Face(Case):
         self.assertIn("cuts.py --video RECORDING.mov", self.create())
 
     def test_the_face_models_logs_are_not_shown(self):
-        read, write = os.pipe(); saved = os.dup(2)
+        def lowest_free(): n = os.dup(2); os.close(n); return n
+        log, saved = tempfile.TemporaryFile(), os.dup(2)
+        free = lowest_free()
         try:
-            os.dup2(write, 2)
+            os.dup2(log.fileno(), 2)
             with derive.quiet(): os.write(2, b"W0000 log\n")
             os.write(2, b"error\n")
-        finally: os.dup2(saved, 2); os.close(saved); os.close(write)
-        with os.fdopen(read, "rb") as f: self.assertEqual(f.read(), b"error\n")
+            self.assertEqual(lowest_free(), free)
+        finally: os.dup2(saved, 2); os.close(saved)
+        with log: log.seek(0); self.assertEqual(log.read(), b"error\n")
 
     def test_video_names_another_file(self):
         moved = os.path.join(self.tmp, "moved.mov"); os.rename(self.rec, moved)

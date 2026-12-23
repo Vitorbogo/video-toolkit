@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from vtk import derived
 
 GOOD = {"from": "long-talk", "range": [10, 30.5], "pieces": [[10, 14.2], [15, 22], [22, 30.5]],
-        "words": [[10.1, 13.5], [15.2, 15.2]], "carried": {"lang": "en"}}
+        "words": [[3, 7], [9, 9]], "carried": {"lang": "en"}}
 
 
 class Parse(unittest.TestCase):
@@ -16,7 +16,7 @@ class Parse(unittest.TestCase):
         self.assertIsNone(derived.parse({"level": 2}))
         d = derived.parse({"derived": GOOD})
         self.assertEqual((d.source, d.range, d.pieces[0], len(d.pieces)), ("long-talk", (10.0, 30.5), (10.0, 14.2), 3))
-        self.assertEqual([d.says({"start": t}) for t in (10.0, 10.1, 12, 13.5, 14, 15.2)],
+        self.assertEqual([d.says(n) for n in (2, 3, 5, 7, 8, 9)],
                          [False, True, True, True, False, True])
         self.assertEqual(d.carried, {"lang": "en"})
 
@@ -30,8 +30,8 @@ class Parse(unittest.TestCase):
                "pieces out of order": dict(GOOD, pieces=[[15, 20], [10, 14]]),
                "a piece before the range": dict(GOOD, pieces=[[9, 14]]),
                "a piece past the range": dict(GOOD, pieces=[[10, 31]]),
-               "no words": dict(GOOD, words=[]), "words backwards": dict(GOOD, words=[[13, 12]]),
-               "words that are not runs": dict(GOOD, words=[10.1]), "carried as a list": dict(GOOD, carried=[])}
+               "no words": dict(GOOD, words=[]), "words backwards": dict(GOOD, words=[[7, 3]]),
+               "words that are not runs": dict(GOOD, words=[3]), "words by time": dict(GOOD, words=[[3.0, 7.5]]), "carried as a list": dict(GOOD, carried=[])}
         for name, d in bad.items():
             with self.subTest(name), self.assertRaises(derived.DerivedError) as e: derived.parse({"derived": d})
             self.assertIn("derive.py", str(e.exception))

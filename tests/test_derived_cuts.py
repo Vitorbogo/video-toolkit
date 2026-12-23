@@ -36,7 +36,7 @@ def derive(pieces, ws=WS, said=None):
     a piece)."""
     inside = lambda w: any(s <= (w["start"] + w["end"]) / 2 < e for s, e in pieces)
     return {"from": "long-talk", "range": [pieces[0][0], pieces[-1][1]], "pieces": pieces, "carried": {},
-            "words": [[w["start"]] * 2 for w in ws if (inside(w) if said is None else w["w"] in said)]}
+            "words": [[n, n] for n, w in enumerate(ws) if (inside(w) if said is None else w["w"] in said)]}
 
 
 D = derive(PIECES)
