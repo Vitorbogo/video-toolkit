@@ -63,11 +63,15 @@ is fine. A `rejected` style or variant is never proposed.
 2. **Project.** `bin/py src/vtk/illustration.py init --name <name> --style <style> --variant <variant> --duration <D>`,
    where `D` is the final video's duration (the end of the last piece in `marks`). It creates
    `videos/<name>/illustration/` (outside git) with the style's example as `index.html`, the brand in
-   `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. An
+   `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. A style
+   drawn from data (`screens`) also gets `content.js` and a script bundled into `assets/page.js`; the first one on a
+   machine downloads its packages (needs internet that once). An
    unknown style or variant stops it with the list of valid ones, and so does a camera-only preset (no panel). A contrast warning (whiteboard): say it to the author and follow
    the style's gotcha. Redoing the project from scratch: `--force` (it replaces the old one, only once the new one
    is fully built: a failed check or HyperFrames error leaves the old one untouched).
-3. **Write the animation.** Replace the example's content in `index.html` with the approved list, keeping the
+3. **Write the animation.** With a `content.js` in the project (`screens`), that is the only file to edit: the
+   approved texts and their times from `marks`; the rest of this step is already done. Otherwise, replace the
+   example's content in `index.html` with the approved list, keeping the
    style's structure and motion (its `style.md`). HyperFrames rules: `#root` with `data-composition-id`,
    `data-start`, `data-duration` (= duration of the final video) and the `data-width`/`data-height` `init` wrote (the
    panel's size: keep them). Sizes and positions come from the variables `init` wrote in `assets/brand.css`:
