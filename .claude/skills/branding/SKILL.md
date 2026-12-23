@@ -1,6 +1,6 @@
 ---
 name: branding
-description: Sets the author's brand for video-toolkit illustrations with them (profile/<author>/brand.json colors and fonts) and records which illustration styles they approve or reject. Use when the author wants to set or change their brand, colors or fonts, see the illustration styles in their colors, or approve or reject a style (PT: marca, branding, cores, fontes, estilo das ilustrações).
+description: "Sets the author's brand for video-toolkit illustrations with them (profile/<author>/brand.json colors and fonts) and records which illustration styles they approve or reject. Use when the author wants to set or change their brand, colors or fonts, see the illustration styles in their colors, or approve or reject a style (PT: marca, branding, cores, fontes, estilo das ilustrações)."
 ---
 
 # Branding

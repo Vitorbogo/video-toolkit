@@ -22,6 +22,8 @@
   An example after another .json file's name on its line (a ```json block: in the paragraph or heading before it) is
   that file's, and only has to parse.
 - Every pinned HyperFrames version is `illustration.HF`'s.
+- Every SKILL.md's `name` and `description` are values a strict YAML parser reads (frontmatter_problems): Claude Code's
+  own is lenient, and a parser that is not drops the description, which is what makes a skill trigger (#179).
 
     bin/test tests.test_skill_commands
 """
@@ -129,6 +131,12 @@ OLD_FORM = re.compile(r'^(?:\s*#\s+)?(%s)\s+[\[{"\d]' % KEYS)
 PLACEHOLDER = re.compile(r'"(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|<[^>]*>|\.{2,}|…|[A-Za-z_]\w*|.', re.S)
 JSON_FILE = re.compile(r"[\w<>.-]+\.json\b")
 HF_PIN = re.compile(r"hyperframes[@ ]v?(\d[\w.-]*\w)", re.I)
+
+# --- a skill's frontmatter: `key: value` with the indented lines that continue the value
+FIELD = r"^%s:[ \t]+(.*(?:\n[ \t]+.*)*)"
+QUOTED = {'"': re.compile(r'"(?:[^"\\]|\\[ "/\\0abefnrtv])*"'), "'": re.compile(r"'(?:[^']|'')*'")}
+# what YAML does not read as text in an unquoted value: a first character with a meaning of its own, a `: `, a ` #`
+NOT_PLAIN = re.compile(r"[\[\]{},#&*!|>%@`]|[-?:](?:\s|$)|.*(?::(?:\s|$)|\s#)")
 
 
 def rel(path):
@@ -385,6 +393,28 @@ def example_problems(name, lines):
                 except (ValueError, SystemExit) as e:
                     hint = "" if JSON_FILE.search(before) else " (another file's: name that file before it on its line)"
                     bad.append(f"{name}:{n}: `\"{key}\": {value}` is refused: {e}{hint}")
+    return bad
+
+
+def frontmatter_problems(name, lines):
+    """What a strict YAML parser refuses, or reads as other text, in a SKILL.md's name and description. Not a YAML
+    parser: it takes the one form the skills use, a value on one line, plain or quoted."""
+    m = re.match(r"---\n(.*?\n)---\n", "".join(lines), re.S)
+    if not m: return [f"{name}:1: no frontmatter between two `---` lines"]
+    bad = []
+    for key in ("name", "description"):
+        field = re.search(FIELD % key, m.group(1), re.M)
+        value = field.group(1).strip() if field else ""
+        if not value: bad.append(f"{name}:1: no `{key}: value` in the frontmatter"); continue
+        n = 2 + m.group(1).count("\n", 0, field.start())
+        if "\n" in value: bad.append(f"{name}:{n}: write the {key} on one line")
+        elif value[0] in QUOTED:
+            if not QUOTED[value[0]].fullmatch(value):
+                bad.append(f"{name}:{n}: the {key}'s {value[0]} quotes do not hold the whole value: inside them write "
+                           + ('\\" for " and \\\\ for \\' if value[0] == '"' else "'' for '"))
+        elif NOT_PLAIN.match(value):
+            bad.append(f"{name}:{n}: quote the {key}: unquoted, YAML does not read its `: `, ` #` or first character "
+                       "as text")
     return bad
 
 
@@ -650,6 +680,39 @@ class HyperFramesPin(unittest.TestCase):
                for path in DOCS for n, line in enumerate(read(path), 1) for v in HF_PIN.findall(line) if v != want]
         self.assertEqual(bad, [], "\n".join(bad))
         self.assertTrue(any(HF_PIN.search(line) for path in SKILLS for line in read(path)))
+
+
+class Frontmatter(unittest.TestCase):
+    """Every skill's name and description are valid YAML (#179: five descriptions with an unquoted `(PT: `)."""
+
+    def test_every_skill_is_valid(self):
+        skills = [path for path in SKILLS if os.path.basename(path) == "SKILL.md"]
+        self.assertTrue(skills)
+        bad = [p for path in skills for p in frontmatter_problems(rel(path), read(path))]
+        self.assertEqual(bad, [], "\n".join(bad))
+
+    def problems(self, value):
+        return frontmatter_problems("x.md", ["---\n", "name: x\n", f"description: {value}\n", "---\n", "# X\n"])
+
+    def test_a_value_yaml_reads_otherwise_names_its_line(self):
+        """Each of these fails, or loses text, in a strict parser (checked by hand with Ruby's, Psych)."""
+        for value in ("Cuts a video (PT: cortar)", "Cuts a video:", "Cuts a video #1", "[draft] cuts", "- cuts",
+                      "`cuts.py` runs", "@author's cuts", '"on screen" text', '"the "on screen" text"', '"open',
+                      '"a \\d in it"', "'the author's cuts'", "'cuts' (PT: cortar)", "Cuts\n  a video (PT: cortar)"):
+            bad = self.problems(value)
+            self.assertEqual(len(bad), 1, value)
+            self.assertRegex(bad[0], r"^x\.md:3: ", value)
+
+    def test_a_value_yaml_reads_as_written_passes(self):
+        for value in ("Cuts the author's video, \"on screen\" too", "ratio 16:9, C#, -14 LUFS",
+                      "-14 LUFS", '"Cuts (PT: cortar) #1, the author\'s"', '"the \\"on screen\\" text"',
+                      "'the \"on screen\" text (PT: x)'", "'the author''s cuts'"):
+            self.assertEqual(self.problems(value), [], value)
+
+    def test_a_missing_part_is_named(self):
+        self.assertEqual(frontmatter_problems("x.md", ["# X\n"]), ["x.md:1: no frontmatter between two `---` lines"])
+        self.assertEqual(frontmatter_problems("x.md", ["---\n", "name: x\n", "description:\n", "---\n"]),
+                         ["x.md:1: no `description: value` in the frontmatter"])
 
 
 if __name__ == "__main__":
