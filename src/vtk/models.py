@@ -1,8 +1,9 @@
-"""Where models/ is (ignored by git: Parakeet 487 MB, face landmarker 3.7 MB; how to download: README).
+"""Where models/ is (ignored by git: Parakeet 487 MB, face landmarker 3.7 MB; how to download: README), and .cache/.
 
 A git worktree of the repo (an agent's, under .claude/worktrees/) gets only what git tracks, so it has no models/.
 It then uses the main checkout's, found through the worktree's .git file ("gitdir: <main>/.git/worktrees/<name>")
-without running git.
+without running git. .cache/ (npm packages, pinned and downloaded by lucide.py and jsbundle.py) is always the main
+checkout's, so a new worktree downloads nothing again.
 """
 import os
 
@@ -32,3 +33,8 @@ def folder(root=ROOT):
     if main and os.path.isdir(os.path.join(main, "models")):
         return os.path.join(main, "models")
     return own
+
+
+def cache(root=ROOT):
+    """The main checkout's .cache/, from any of its worktrees."""
+    return os.path.join(main_checkout(root) or root, ".cache")

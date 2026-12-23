@@ -54,6 +54,15 @@ class Lucide(unittest.TestCase):
         self.assertEqual(len(self.npm_calls), 1)
         self.assertEqual(self.stderr.getvalue(), f"lucide: downloading {lucide.PACKAGE} (once)\n")
 
+    def test_a_download_finished_meanwhile_by_another_run_is_used(self):
+        def slower(args, cwd):
+            self.fake_npm(args, cwd)
+            lucide.run_npm = self.fake_npm
+            lucide.ensure(self.cache)
+        lucide.run_npm = slower
+        self.assertEqual(lucide.ensure(self.cache), self.cache)
+        self.assertEqual(os.listdir(self.tmp.name), ["cache"])
+
     def test_ensure_ignores_unsafe_members(self):
         self.members["package/icons/../../evil.svg"] = SVG
         self.members["/abs.svg"] = SVG

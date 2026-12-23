@@ -1,25 +1,30 @@
 """One browser script from an illustration style's TypeScript/React sources, with esbuild.
 
 The packages (React, esbuild) are pinned by src/vtk/js/package-lock.json, each with its integrity hash. `npm ci`
-installs them once, install scripts off, into `.cache/js-<hash of the lock>/` (gitignored); after that bundling needs
-only Node, no network. Another lock is another folder, so a changed pin never mixes with the old packages.
+installs them once, install scripts off, into `.cache/js-<hash of the lock>/` (gitignored; the main checkout's,
+src/vtk/models.py); after that bundling needs only Node, no network. Another lock is another folder, so a changed pin never mixes with the old packages.
 
-A bundle has no Math.random: src/vtk/js/random.js takes its place (React calls it, HyperFrames' lint refuses it).
+A `Math.random()` written that way is replaced in the bundle by src/vtk/js/random.js (React calls it, HyperFrames' lint
+refuses it). `window.Math.random()` or a destructured `random` is not: tests/test_jsbundle.py looks for them in every
+style's bundle.
 
 bundle(entry, out) is all a style needs: `illustration.py init` calls it for a style with a src/page.tsx.
 """
-import hashlib, os, shutil, subprocess, sys, tempfile
+import hashlib, os, shutil, subprocess, sys, tempfile, time
 
+from vtk import models
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PINS = os.path.join(ROOT, "src", "vtk", "js")
 NEEDS = [os.path.join("esbuild", "bin", "esbuild"), os.path.join("react", "package.json"),
          os.path.join("react-dom", "package.json")]
+# an install takes seconds: a temporary folder older than this (s) belongs to one that was killed
+STALE = 3600
 
 
 def cache_dir():
     with open(os.path.join(PINS, "package-lock.json"), "rb") as f:
-        return os.path.join(ROOT, ".cache", "js-" + hashlib.sha256(f.read()).hexdigest()[:12])
+        return os.path.join(models.cache(), "js-" + hashlib.sha256(f.read()).hexdigest()[:12])
 
 
 def run(cmd, cwd, hint, env=None):
@@ -44,12 +49,17 @@ def ensure(cache=None):
         return cache
     parent = os.path.dirname(cache)
     os.makedirs(parent, exist_ok=True)
+    for d in os.listdir(parent):
+        d = os.path.join(parent, d)
+        if os.path.basename(d).startswith(".js-") and time.time() - os.path.getmtime(d) > STALE:
+            shutil.rmtree(d, ignore_errors=True)
     work = tempfile.mkdtemp(prefix=".js-", dir=parent)
     try:
         for f in ("package.json", "package-lock.json"):
             shutil.copyfile(os.path.join(PINS, f), os.path.join(work, f))
         print("jsbundle: installing React and esbuild (once)", file=sys.stderr, flush=True)
-        run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], work, "the first install needs internet")
+        # --include=dev: npm leaves esbuild out under NODE_ENV=production
+        run(["npm", "ci", "--include=dev", "--ignore-scripts", "--no-audit", "--no-fund"], work, "the first install needs internet")
         if not complete(work):
             raise SystemExit(f"jsbundle: npm ci left out one of {', '.join(NEEDS)}; the package layout changed")
         if os.path.exists(cache) and not complete(cache):  # left incomplete by hand: rebuild it

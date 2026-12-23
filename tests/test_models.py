@@ -1,4 +1,4 @@
-"""src/vtk/models.py: where models/ is. A git worktree of the repo (an agent's, under .claude/worktrees/) has no
+"""src/vtk/models.py: where models/ and .cache/ are. A git worktree of the repo (an agent's, under .claude/worktrees/) has no
 models/ of its own (ignored by git, 644 MB) and uses the main checkout's.
 
     bin/test tests.test_models
@@ -48,6 +48,12 @@ class Folder(unittest.TestCase):
         bare = os.path.join(self.tmp.name, "unzipped")
         os.makedirs(bare)
         self.assertEqual(models.folder(bare), os.path.join(bare, "models"))
+        self.assertEqual(models.cache(bare), os.path.join(bare, ".cache"))
+
+    def test_every_worktree_shares_the_main_checkouts_cache(self):
+        os.makedirs(os.path.join(self.wt, ".cache"))
+        for root in (self.main, self.wt):
+            self.assertEqual(models.cache(root), os.path.join(self.main, ".cache"))
 
 
 if __name__ == "__main__":

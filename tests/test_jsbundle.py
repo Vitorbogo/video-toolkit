@@ -4,7 +4,7 @@ packages cached (after the first `illustration.py init` of a bundled style): eac
 
     bin/test tests.test_jsbundle
 """
-import contextlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, re, shutil, sys, tempfile, time, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from unittest import mock
@@ -42,6 +42,7 @@ class Install(unittest.TestCase):
         (cmd, _), = self.calls
         self.assertEqual(cmd[:2], ["npm", "ci"])  # ci: the lock exactly, or a failure
         self.assertIn("--ignore-scripts", cmd)
+        self.assertIn("--include=dev", cmd)  # NODE_ENV=production leaves esbuild out
         self.assertEqual(os.listdir(self.parent), ["js-x"])
         jsbundle.ensure(self.cache)
         self.assertEqual(len(self.calls), 1)
@@ -61,6 +62,21 @@ class Install(unittest.TestCase):
         with self.assertRaises(SystemExit):
             jsbundle.ensure(self.cache)
         self.assertEqual(os.listdir(self.parent), [])
+
+    def test_an_install_finished_meanwhile_by_another_run_is_used(self):
+        def slower(cwd):
+            install(cwd)
+            install(self.cache)
+        self.npm = slower
+        self.assertEqual(jsbundle.ensure(self.cache), self.cache)
+        self.assertEqual(os.listdir(self.parent), ["js-x"])
+
+    def test_what_a_killed_install_left_goes_with_the_next_one(self):
+        for name, age in ((".js-killed", 2 * jsbundle.STALE), (".js-running", 60), (".lucide-x", 2 * jsbundle.STALE)):
+            os.makedirs(os.path.join(self.parent, name, "node_modules"))
+            os.utime(os.path.join(self.parent, name), (time.time() - age,) * 2)
+        jsbundle.ensure(self.cache)
+        self.assertEqual(sorted(os.listdir(self.parent)), [".js-running", ".lucide-x", "js-x"])
 
     def test_an_incomplete_cache_is_rebuilt(self):
         install(self.cache, jsbundle.NEEDS[:1])
@@ -114,6 +130,8 @@ class Built(unittest.TestCase):
                     js = f.read()
                 self.assertIn("hf-seek", js)
                 self.assertNotIn("remotion", js.lower())
+                # what esbuild's --define does not reach: window.Math.random(), Math["random"], {random} = Math
+                self.assertEqual(re.findall(r"""Math\??\.random|Math\[["'`]random|\brandom\b[^{};]*\}\s*=\s*[\w.]*Math\b""", js), [])
                 self.assertIn("@license React", js)  # React's MIT notice travels with the copy in the project
 
 
