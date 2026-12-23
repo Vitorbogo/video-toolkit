@@ -9,7 +9,7 @@
 #                       merged. Uncommitted changes are not part of it (a push does not send them), and its line
 #                       says so. In the checkout itself when HEAD already contains origin/main and nothing is
 #                       uncommitted. Leaves no worktree, branch or stash behind, Ctrl-C included.
-#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long (slow), in this checkout as it is (with --merged too)
+#   bin/ci --e2e        then VTK_E2E=1 tests.test_e2e_long and test_e2e_derive (slow), in this checkout as it is (with --merged too)
 # git runs a hook with GIT_DIR (from a linked worktree, <repo>/.git/worktrees/<name>): inherited, it would point every
 # git command here, the merge in the temporary worktree included, at the pushing checkout
 unset $(git rev-parse --local-env-vars)
@@ -103,6 +103,6 @@ else
 fi
 
 if [ -n "$e2e" ]; then
-  stage e2e e2e.log . VTK_E2E=1 bin/test tests.test_e2e_long || exit 1
+  stage e2e e2e.log . VTK_E2E=1 bin/test tests.test_e2e_long tests.test_e2e_derive || exit 1
 fi
 exit 0

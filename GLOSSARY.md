@@ -149,6 +149,16 @@ _Avoid_: safe cut, automatic cut
 **Approved chapter**:
 A chapter the author has reviewed: its `"approved"` holds the stamp of its cuts that `edit-plan.md` gave. A change to the chapter's cuts changes the stamp, and it is reviewed again.
 
+## Shorts from a long video
+
+**Derived Short**:
+A Short made from one stretch of an edited long video, with no new recording: its own folder, the long video's transcript and approved cuts, a vertical preset. A short in every other way. `"derived"` in its edit.json says which video and range (`src/vtk/derive.py`).
+_Avoid_: clip, excerpt, child
+
+**Candidate**:
+A stretch of a long video the agent proposes as a derived Short, with its reason, before the author picks. It starts and ends with a sentence and stands alone: one idea, nothing leaning on what was said outside it.
+_Avoid_: highlight, segment
+
 ## Edit level
 
 **Edit level**:

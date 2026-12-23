@@ -31,7 +31,8 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand, captions, chapters, cuts, hook, illustration, lang, levels, preset, punch, shots
+from vtk import (authors, brand, captions, chapters, cuts, derived, hook, illustration, lang, levels, preset, punch,
+                 shots)
 
 SRC = os.path.join(ROOT, "src", "vtk")
 TESTS = os.path.join(ROOT, "tests")
@@ -114,6 +115,7 @@ VALIDATORS = {
     "lang": lambda v: lang.resolve({"lang": v}, {}),
     "author": authors.check_slug,
     "max_duration": cuts.check_max_duration,
+    "derived": lambda v: derived.parse({"derived": v}),
 }
 # keys no function checks on its own (the engine or cuts.decide reads them as they come): an example of one only has
 # to parse. A key that gets a check moves to VALIDATORS

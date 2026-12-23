@@ -1,6 +1,6 @@
 ---
 name: edit-video
-description: The agent's playbook for editing a video-toolkit video, from the recording (.mov) to publish.md, for videos spoken in Portuguese or English. Use when a new recording arrives or the user asks to cut, caption, render, preview, fix the audio, make a cover or resume an edit (PT: editar vídeo, gravação nova, cortar, legendar, renderizar, prévia, áudio, capa, retomar a edição).
+description: The agent's playbook for editing a video-toolkit video, from the recording (.mov) to publish.md, for videos spoken in Portuguese or English. Use when a new recording arrives or the user asks to cut, caption, render, preview, fix the audio, make a cover, make Shorts from a long video or resume an edit (PT: editar vídeo, gravação nova, cortar, legendar, renderizar, prévia, áudio, capa, tirar Shorts de um vídeo longo, retomar a edição).
 ---
 
 # Edit a video (recording → publish.md)
@@ -15,7 +15,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 3. **Edit level:** run `bin/py src/vtk/levels.py` and show its four lines, one per level; propose the one `profile/<author>/brand.md` "Level" gives for that author (none there: 4, the whole flow).
 4. **publish.md**, only at a level where it is optional (level 1: `levels.py`'s `publish.md:` line): whether the author wants it (the cuts of a video someone else publishes may need none). An answer that changes the level settles this one again.
 
-Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.json` (the slug is the folder name `which` prints); the publish.md answer decides steps 4 (`meta.json`) and 8. Then go on to step 2 with the format. **A horizontal video is a long one (`"kind": "long"`): read `long-form.md`, in this folder, now**; it adds to steps 2 to 8. Resuming an edit: the answers are in `edit.json` and `preset.json` (horizontal: read `long-form.md` again; level 1: a `meta.json` means publish.md is wanted); ask only what is missing.
+Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.json` (the slug is the folder name `which` prints); the publish.md answer decides steps 4 (`meta.json`) and 8. Then go on to step 2 with the format. **A horizontal video is a long one (`"kind": "long"`): read `long-form.md`, in this folder, now**; it adds to steps 2 to 8. Resuming an edit: the answers are in `edit.json` and `preset.json` (horizontal: read `long-form.md` again; level 1: a `meta.json` means publish.md is wanted; `"derived"` in `edit.json`: read `shorts-from-long.md`); ask only what is missing.
 
 **Author profile.** A video belongs to one author, and each author's preferences live in their own folder: `profile/<author>/` below is the folder `authors.py which --name <name>` prints. `"author"` goes in `edit.json` always, even with one profile: with no `"author"`, adding a second profile later leaves the video with none and `which` refuses it. Before step 2, read `profile/<author>/recording.md` (setup, habits on camera, files), `profile/<author>/voice.md` (voice treatment) and `profile/<author>/brand.md` ("Look" for the preset, "Covers" for step 7). Their entries override this skill's defaults; a part the folder lacks means the default. No profile for this author yet: `authors.py new --author <slug>`, then fill it as `profile.example/README.md` says; when it makes a second profile it lists the videos with no `"author"`: set each one's with the author. `which` reports a flat `profile/` (an older clone's single profile): confirm the author's name with them, run `authors.py migrate --author <slug>` (it moves, never deletes) and update the lines it lists.
 
@@ -67,6 +67,8 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
      `rejected`: at Review 1 propose one from the author's own first sentence (a few of its words, in the spoken
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
+   - **A Short derived from a long video** (`"derived"` in `edit.json`, written by `derive.py`, never by hand): picking the
+     stretch, framing it and its shorter Review 1 are in `shorts-from-long.md`, in this folder.
    - **A long video:** chapters (before the first run), Review 1 one chapter at a time with a preview per chapter,
      views (`"shots"`), the pip's frame, the `.srt` and burned-in captions: `long-form.md`, step 4.
    - 👀 **Review 1:** show `edit-plan.md` (the `Opening:` line, what was removed and why, warnings, possible retakes, a long video's "Subtitles refused") and the caption text. A word you didn't understand: ask, never invent. Adjust `edit.json` and run again with `--force` until approved.

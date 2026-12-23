@@ -1,6 +1,7 @@
 """layout.py: the format proposed from the recording's orientation and duration, the starting preset of that format
 (portrait -> camera only, landscape -> a choice), the largest centered crop of the camera box's shape, and the CLI
-that proposes, then writes videos/<name>/preset.json once the format is given.
+that proposes, then writes videos/<name>/preset.json once the format is given. And reframe(): the vertical preset of a
+Short derived from a 16:9 video.
 
     bin/test tests.test_layout
 """
@@ -115,6 +116,182 @@ class Start(unittest.TestCase):
         self.assertEqual((P["source"]["w"], P["source"]["h"], P["source"]["camera_crop"]), (720, 1280, [720, 1280, 0, 0]))
         self.assertEqual(preset.camera_box(P), (0, 0, 1080, 1920))
         self.assertEqual(P["canvas"], preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))["canvas"])
+
+
+def hd(cam, screen, w=1920, h=1080):
+    """The youtube-horizontal preset over a w x h recording with these crops (screen None: the camera-only one)."""
+    P = preset.load(os.path.join(ROOT, layout.BASES["horizontal", "screen" if screen else "camera"]))
+    return preset.merge(P, {"source": {"w": w, "h": h, "camera_crop": cam, "slide_crop": screen}})
+
+
+class Reframe(unittest.TestCase):
+    """The Short's preset from the 16:9 parent's. The crops are written out on purpose (tests/test_fixture_crops.py):
+    where the camera window sits in the recording is what is tested. The panel is 882x850 (tiktok-vertical), so a crop
+    as tall as a 1080p screen is 1080 * 882 / 850 = 1120.7 -> 1120 wide."""
+    FULL = [1920, 1080, 0, 0]
+    CORNER = [480, 270, 1392, 762]   # presets/youtube-horizontal.json's window
+    MIDDLE = [1344, 756, 440, 290]   # a big window in the middle of the screen
+    PARENTS = {
+        "shipped": hd(CORNER, FULL),
+        "window in the middle": hd(MIDDLE, FULL),
+        "window flush with the corner": hd([480, 270, 1440, 810], FULL),
+        "window flush with the left edge": hd([640, 360, 0, 400], FULL),
+        "screen already clear of the window": hd(CORNER, [1392, 783, 0, 0]),
+        "odd pixels": hd([481, 271, 1391, 761], [1365, 767, 551, 311]),
+        "camera only, 4K": hd([3840, 2160, 0, 0], None, 3840, 2160),
+        "camera only, a crop off center": hd([1280, 720, 601, 301], None),
+    }
+
+    def crops(self, P, **kw):
+        out, notes = layout.reframe(P, **kw)
+        return out["base"], out["source"]["camera_crop"], out["source"].get("slide_crop"), "\n".join(notes)
+
+    def test_the_shipped_geometry_stacks_the_camera_over_the_screen_left_of_the_window(self):
+        base, cam, screen, notes = self.crops(self.PARENTS["shipped"])
+        self.assertEqual((base, cam), ("presets/tiktok-vertical.json", self.CORNER))
+        self.assertEqual(screen, [1120, 1080, 136, 0])  # centered in the 1392 px left of the window: (1392 - 1120) / 2
+        self.assertIn("2.25x", notes)  # 1080 / 480
+        self.assertIn("0.79x", notes)  # 882 / 1120
+        self.assertNotIn("WARNING", notes)
+
+    def test_a_window_in_the_middle_leaves_no_readable_clear_crop_and_the_notes_say_so(self):
+        # the widest clear side is the 440 px on its left: 440 / 1120 is under half. The full-height crop then goes to
+        # the left edge, where it shows 1120 - 440 = 680 px of the window (at the right edge: 1784 - 800 = 984)
+        _, cam, screen, notes = self.crops(self.PARENTS["window in the middle"])
+        self.assertEqual((cam, screen), (self.MIDDLE, [1120, 1080, 0, 0]))
+        self.assertIn("WARNING: the recording's camera window shows", notes)
+        self.assertIn("camera only", notes)
+
+    def test_a_clear_crop_of_half_the_side_is_the_least_used(self):
+        # window from x to the right edge, full height: the clear side is x wide, and half of 1120 is 560
+        for x, screen in ((560, [560, 540, 0, 270]), (558, [1120, 1080, 0, 0])):
+            self.assertEqual(self.crops(hd([1920 - x, 1080, x, 0], self.FULL))[2], screen)
+
+    def test_the_clear_crop_is_taken_on_whichever_side_of_the_window_is_larger(self):
+        # left edge, 640 wide: 1280 px free on the right, crop at 640 + (1280 - 1120) / 2
+        self.assertEqual(self.crops(self.PARENTS["window flush with the left edge"])[2], [1120, 1080, 720, 0])
+        # a full-width strip at the bottom, 300 px high: above it 780 px, 780 * 882 / 850 = 809.4 -> 810 wide
+        self.assertEqual(self.crops(hd([1920, 300, 0, 780], self.FULL))[2], [810, 780, 554, 0])
+        # the same strip at the top: under it
+        self.assertEqual(self.crops(hd([1920, 300, 0, 0], self.FULL))[2], [810, 780, 554, 300])
+
+    def test_a_screen_crop_that_leaves_the_window_out_is_kept_whole(self):
+        # 1392x783 at 0,0: even height 782, 782 * 882 / 850 = 811.4 -> 812 wide, (1392 - 812) / 2 = 290
+        _, _, screen, notes = self.crops(self.PARENTS["screen already clear of the window"])
+        self.assertEqual(screen, [812, 782, 290, 0])
+        self.assertNotIn("WARNING", notes)
+
+    def test_a_camera_only_parent_gives_the_largest_9_16_crop_of_its_camera(self):
+        base, cam, screen, notes = self.crops(self.PARENTS["camera only, 4K"])
+        self.assertEqual((base, screen), (CAMERA_ONLY, None))
+        self.assertEqual(cam, [1216, 2160, 1312, 0])  # 2160 * 9 / 16 = 1215 -> 1216, centered
+        self.assertIn("0.89x", notes)                 # 1080 / 1216
+        # 1280x720 at 601,301: even pixels inside it are 602-1880 x 302-1020, 718 * 9 / 16 = 403.9 -> 404 wide
+        self.assertEqual(self.crops(self.PARENTS["camera only, a crop off center"])[1], [404, 718, 602 + 436, 302])
+
+    def test_camera_only_from_a_screen_and_camera_parent_crops_the_window(self):
+        base, cam, screen, notes = self.crops(self.PARENTS["shipped"], camera_only=True)
+        self.assertEqual((base, cam, screen), (CAMERA_ONLY, [152, 270, 1392 + 164, 762], None))  # 270 * 9 / 16 = 151.9
+        self.assertIn("7.11x", notes)  # 1080 / 152
+        self.assertIn("upscaled", notes)
+
+    def test_every_preset_loads_as_a_short_and_passes_renders_source_check(self):
+        for name, parent in self.PARENTS.items():
+            for only in (False, True):
+                with self.subTest(name, camera_only=only), tempfile.TemporaryDirectory() as d:
+                    before = json.dumps(parent)
+                    written, _ = layout.reframe(parent, camera_only=only)
+                    self.assertEqual(json.dumps(parent), before)
+                    media.dump(written, os.path.join(d, "preset.json"))
+                    P = preset.load(os.path.join(d, "preset.json"))
+                    S, size = P["source"], (parent["source"]["w"], parent["source"]["h"])
+                    self.assertEqual((preset.kind(P), preset.has_slide(P)),
+                                     ("short", preset.has_slide(parent) and not only))
+                    self.assertEqual(render.check_source(S, size, [], **render.camera_shape(P)), [])
+                    if preset.has_slide(P):
+                        w, h, x, y = S["slide_crop"]
+                        self.assertEqual([v % 2 for v in (w, h, x, y)], [0] * 4)
+                        self.assertLessEqual(abs(w - h * 882 / 850), 2)  # the panel's shape: no stretch
+                        pw, ph, px, py = parent["source"]["slide_crop"]
+                        self.assertTrue(px <= x and py <= y and x + w <= px + pw and y + h <= py + ph)
+
+
+class FacePlaced(unittest.TestCase):
+    """A camera-only crop on the measured face. The parent's camera is 1344x756 at 440,290 of 1920x1080: the crop is
+    426 wide (756 * 9 / 16 = 425.25), its x goes from 440 to 440 + 1344 - 426 = 1358, 898 when centered. A face is whole
+    when it stays 1% of 426, 4.26 px, inside. Spans of two frames in a row are 2 s apart, from 0."""
+    PARENT = hd([1344, 756, 440, 290], None)
+    HOME, FAR = (600, 802), (1200, 1402)  # centered crops: 701 - 213 = 488 and 1301 - 213 = 1088
+
+    def placed(self, *spans, parent=PARENT, **kw):
+        """(the crop, its note) for the faces of these (left, right)."""
+        faces = layout.Faces(len(spans), tuple((2.0 * n, *s) for n, s in enumerate(spans)))
+        P, notes = layout.reframe(parent, faces=faces, **kw)
+        return P["source"]["camera_crop"], notes[0]
+
+    def test_the_crop_is_centered_on_the_face(self):
+        crop, note = self.placed(*[self.HOME] * 20)
+        self.assertEqual(crop, [426, 756, 488, 290])
+        self.assertIn("426x756 at 488,290", note)
+        self.assertIn("found in 20 of 20 frames and whole in all of them", note)
+
+    def test_one_outlier_does_not_drag_it(self):
+        # a crop at 580-594 would hold all twenty, with the face at its left edge in nineteen
+        crop, note = self.placed(*[self.HOME] * 19, (800, 1000))
+        self.assertEqual(crop[2], 488)
+        self.assertIn("cuts it in 1 of them (recording s 38.0)", note)
+        self.assertNotIn("WARNING", note)
+
+    def test_an_author_who_leans_stays_inside(self):
+        # both places fit from 982 + 4.26 - 426 = 560.3 to 600 - 4.26 = 595.7: 562 is the nearest to 488
+        crop, note = self.placed(*[self.HOME] * 12, *[(780, 982)] * 8)
+        self.assertEqual(crop[2], 562)
+        self.assertIn("whole in all", note)
+
+    def test_two_places_too_far_apart_center_it_on_one_and_warn(self):
+        crop, note = self.placed(*[self.HOME] * 10, *[self.FAR] * 10)
+        self.assertEqual(crop[2], 488)
+        self.assertIn("WARNING", note)
+        self.assertIn("cuts it in 10 of them (recording s 20.0, 22.0, 24.0, 26.0, 28.0, ...)", note)
+        self.assertEqual(self.placed(*[self.HOME] * 9, *[self.FAR] * 11)[0][2], 1088)
+
+    def test_the_warning_starts_past_a_fifth_of_the_faces(self):
+        for far, warns in ((4, False), (5, True)):
+            _, note = self.placed(*[self.HOME] * (20 - far), *[self.FAR] * far)
+            self.assertIn(f"in {far} of them", note)
+            self.assertEqual("WARNING" in note, warns)
+
+    def test_a_face_at_the_edge_of_the_crop_is_cut(self):
+        self.assertIn("whole in all", self.placed((600, 1014))[1])       # 414 wide: at 594, 6 px free on each side
+        self.assertIn("cuts it in 1 of", self.placed((600, 1018))[1])    # 418: 4 px free, under 4.26
+        crop, note = self.placed((700, 1202))                            # wider than the crop: centered all the same
+        self.assertEqual(crop[2], 951 - 213)
+        self.assertIn("cuts it in 1 of", note)
+
+    def test_it_stays_in_the_parents_camera_on_even_pixels(self):
+        self.assertEqual(self.placed((450, 650))[0][2], 440)
+        self.assertEqual(self.placed((1600, 1770))[0][2], 1358)
+        # 1280x720 at 601,301 (Reframe): a 404 wide crop, x from 602 to 1880 - 404
+        odd = hd([1280, 720, 601, 301], None)
+        self.assertEqual(self.placed((610, 700), parent=odd)[0], [404, 718, 602, 302])
+        self.assertEqual(self.placed((1780, 1870), parent=odd)[0], [404, 718, 1476, 302])
+
+    def test_not_measured_is_the_centered_crop_and_the_reason(self):
+        for faces, says in ((None, "; centered: look at frames"),
+                            (layout.Faces(why="no model"), "; centered, the face was not measured (no model): look at")):
+            P, notes = layout.reframe(self.PARENT, faces=faces)
+            self.assertEqual(P["source"]["camera_crop"], [426, 756, 898, 290])
+            self.assertIn(says, notes[0])
+
+    def test_a_taller_crop_outside_the_parents_is_only_mentioned(self):
+        P, notes = layout.reframe(self.PARENT)
+        self.assertEqual(P["source"]["camera_crop"][:2], [426, 756])
+        self.assertIn("608x1080 at 656,0, 1.78x", notes[1])  # 1080 * 9 / 16 = 607.5; 1080 / 608; centered
+        faces = layout.Faces(1, ((5.0, 1500, 1600),))        # on the face when there is one: 1550 - 304
+        self.assertIn("608x1080 at 1246,0", layout.reframe(self.PARENT, faces=faces)[1][1])
+        window = hd([480, 270, 1392, 762], [1920, 1080, 0, 0])  # around the window is the screen, not more camera
+        for parent, kw in ((hd([1920, 1080, 0, 0], None), {}), (window, {"camera_only": True})):
+            self.assertEqual(len(layout.reframe(parent, **kw)[1]), 1)
 
 
 class HasSlide(unittest.TestCase):

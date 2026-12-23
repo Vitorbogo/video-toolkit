@@ -11,7 +11,8 @@ Below the cover's edit level (edit.json "level", src/vtk/levels.py) there is no 
 a cover. A checklist item {"text": ..., <conditions>} in presets/publish.json is listed only when each condition holds:
 "step" (that step runs at the video's level), "kind" (the video's kind), "burned_captions": true (its captions are burned
 into the picture: captions.burned, edit.json "burn_captions").
-Same inputs (meta.json, thumb.json, preset, video duration) = same publish.md, byte for byte (no date).
+Same inputs (meta.json, thumb.json, preset, video duration; a derived Short: its long video's title) = same
+publish.md, byte for byte (no date).
 Exits with code 1 on any ERROR: nothing is generated and an old publish.md becomes publish.md.stale.
 WARNINGS go at the top of publish.md.
 
@@ -27,11 +28,20 @@ the next part. Craft rule: SERIES_DAYS, one part every 1 to 2 days and never
 two parts the same day (issue #94: part N builds on part N-1, which needs time to reach viewers before the next
 one goes up). An author's other cadence lives in profile/<author>/channel.md; the skill copies it into "days". pinned_comment that does not end with '?' is a WARNING.
 
+A derived Short (edit.json "derived", src/vtk/derived.py: a Short made from a long video) gets a "From the long video"
+section: post the long video first, then the Related video step picking it, by the title it has in Studio (its
+meta.json's first) and its folder's name. Its folder is only read. No folder, meta.json or title there: named by the
+folder alone, with a WARNING. A Short has one Related video: in a series too, the long video takes it and the Series
+section says so. A "derived" derived.parse refuses is an ERROR. A title that is the long video's own is a WARNING (a
+viewer and Studio's picker can't tell the two apart, but the choice is the author's). On a long video "derived" is
+ignored, with a WARNING.
+
 Subtitles: every videos/<name>/captions.<lang>.srt (src/vtk/srt.py) is listed in a "Subtitles" section, to upload as
 the video's subtitles. A long video (the video preset's "kind") without one in its spoken language is an ERROR, and
 so is an .srt older than plan.json (it may hold captions the plan no longer has). Below the captions' edit level
 there are none, and none is needed: a leftover .srt there is neither listed nor checked.
 
+A short whose final video is not as long as its plan.json gives is a WARNING: the cut changed after the render.
 A short (the video preset's "kind" "short", preset.kind) past presets/publish.json's short_max_duration_s is a WARNING:
 YouTube makes it a regular vertical video. A long video (kind "long") is not checked: it was never a Short.
 
@@ -59,10 +69,12 @@ short never reads them.
   bin/py src/vtk/publish.py --name <name>   # video: videos/<name>/final.mp4 (or --video); covers: videos/<name>/covers (or --covers)
 """
 import argparse, json, os, re, struct, sys, unicodedata
+from typing import NamedTuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vtk import captions
 from vtk import chapters
+from vtk import derived
 from vtk import ff
 from vtk import lang as lng
 from vtk import levels
@@ -141,19 +153,69 @@ def series_errors(s):
     return errors
 
 
-def series_section(s, kind="short"):
+class LongVideo(NamedTuple):
+    """The long video a derived Short comes from, as publish.md names it."""
+    folder: str        # the folder's name, never its path
+    title: str | None  # meta.json's first title, on one line; None when it can't be read
+
+
+def long_video(edit, kind):
+    """edit.json "derived" -> (LongVideo or None, errors, warnings). The warnings go into publish.md: no path in them,
+    so no exception text either."""
+    try:
+        d = derived.parse(edit)
+        if d is None: return None, [], []
+        src = workspace.Video(d.source)
+    except derived.DerivedError as e: return None, [str(e)], []
+    except ValueError as e: return None, [f"\"derived\" in edit.json: \"from\" {e}"], []
+    if kind == "long":
+        return None, [], ["\"derived\" in edit.json ignored: only a Short is derived from a long video, and this "
+                          "video's preset is a long one's"]
+    title = why = None
+    try:
+        with open(src.path("meta.json"), encoding="utf-8") as f: M = json.load(f)
+        ts = M.get("titles") if isinstance(M, dict) else None
+        if isinstance(ts, list) and ts and text(ts[0]): title = " ".join(nfc(ts[0]).split())
+        else: why = "its meta.json has no title"
+    except FileNotFoundError:
+        why = "it has no meta.json" if os.path.isdir(src.dir) else "the folder is not there"
+    except (OSError, ValueError): why = "its meta.json is unreadable"
+    warnings = [] if title else [f"the long video `{src.name}` is named by its folder only: {why}. In Studio, look for "
+                                 "the title it was posted with"]
+    return LongVideo(src.name, title), [], warnings
+
+
+def related_video_step(pick, what):
+    """The Related video step (issue #94). pick: the video, as the author finds it; what: the one that must be up."""
+    return (f"- Related video (YouTube Shorts): YouTube Studio > Content > open this Short > Related video: "
+            f"pick {pick} > Save (needs advanced features; {what} must be public or unlisted).")
+
+
+def long_video_section(src):
+    """publish.md's "From the long video" block of a derived Short. src: LongVideo."""
+    folder = f"folder `{src.folder}`"
+    made, pick = ((f"\"{src.title}\" ({folder})", f"\"{src.title}\"") if src.title else
+                  (f"the video in {folder}", f"the long video ({folder})"))
+    return (f"Made from {made}.\n\n- When: after the long video is up; the Related video step needs it.\n"
+            + related_video_step(pick, "the long video") + "\n")
+
+
+def series_section(s, kind="short", from_long=False):
     """publish.md's "Series" block. Dates are relative to the previous part (no date from today: same input, same file).
-    kind: the video's (preset.kind); the Related video step is a Short's, so a long video gets none."""
+    kind: the video's (preset.kind); the Related video step is a Short's, so a long video gets none. from_long: a
+    derived Short, whose one Related video is the long video."""
     part, of = s["part"], s["of"]
     lo, hi = s.get("days", SERIES_DAYS)
     days = f"{lo} day" if lo == hi == 1 else f"{lo} days" if lo == hi else f"{lo} to {hi} days"
     o = [f"**{s['name']}**: part {part} of {of}.\n"]
     o.append("- When: " + ("post it first; every later part waits for it." if part == 1 else
                            f"{days} after part {part - 1} is up. Never two parts the same day."))
-    if part > 1 and kind == "short":
+    if part > 1 and from_long:
+        o.append(f"- Related video: not part {part - 1}. A Short has only one, and here it is the long video (see "
+                 "\"From the long video\").")
+    elif part > 1 and kind == "short":
         prev = f"`{s['previous']}`" if s.get("previous") else f"part {part - 1}"
-        o.append(f"- Related video (YouTube Shorts): YouTube Studio > Content > open this Short > Related video: "
-                 f"pick {prev} > Save (needs advanced features; part {part - 1} must be public or unlisted).")
+        o.append(related_video_step(prev, f"part {part - 1}"))
     o.append(f"- Playlist: add it to the playlist \"{s['name']}\""
              + (" (create it with this part)." if part == 1 else ", with the other parts."))
     o.append(f"- Next: part {part + 1} of {of}. Once it is up, point the pinned comment to it." if part < of else
@@ -220,6 +282,22 @@ def youtube_description(M, stamps=()):
             + ("\n\n" + " ".join(hs) if hs else ""))
 
 
+def other_cut(dur, tl, fps):
+    """Why a final video of dur s is not the plan's timeline tl, or None: one frame, plus dur's rounding to 0.1 s."""
+    if abs(dur - tl.duration) <= 1 / fps + 0.05: return None
+    return (f"the final video lasts {dur:.1f} s but plan.json gives {tl.duration:.1f} s: rendered from another plan? "
+            "Render it again")
+
+
+def short_plan_warnings(v, dur, errors):
+    """A short's final video against its plan.json (none: not checked): the texts and covers may be of the old cut."""
+    if dur is None or not os.path.exists(v.path(workspace.PLAN)): return []
+    fps = preset.fps(v.preset())
+    try: why = other_cut(dur, timeline.Timeline(read_json(v.path(workspace.PLAN), "plan.json", errors) or [], fps), fps)
+    except timeline.TimelineError: return []
+    return [f"{why}, and check that the texts and the cover still fit the new cut"] if why else []
+
+
 def chapter_stamps(edit, plan, fps, dur, limits):
     """A long video's chapter lines for the description -> (stamps, errors, warnings). edit: edit.json; plan:
     plan.json or None (missing); fps: the video preset's; dur: final video seconds or None (not checked); limits: the
@@ -233,9 +311,8 @@ def chapter_stamps(edit, plan, fps, dur, limits):
         return [], ["plan.json is missing: the chapter timestamps are computed from it (run cuts.py)"], []
     try: tl = timeline.Timeline(plan, fps)
     except timeline.TimelineError as e: return [], [f"plan.json: {e}"], []
-    if dur is not None and abs(dur - tl.duration) > 1 / fps + 0.05:  # one frame, plus dur's rounding to 0.1 s
-        return [], [f"the final video lasts {dur:.1f} s but plan.json gives {tl.duration:.1f} s: rendered from another "
-                    "plan? Render it again: the chapter timestamps follow plan.json"], []
+    if dur is not None and (why := other_cut(dur, tl, fps)):
+        return [], [f"{why}: the chapter timestamps follow plan.json"], []
     if not isinstance(limits, dict) or not {"min_count", "min_seconds"} <= set(limits):
         return [], ["the publish preset (--preset) has no limits.youtube.chapters {\"min_count\", \"min_seconds\"}: "
                     "the chapter rules can't be checked"], []
@@ -261,7 +338,8 @@ def duration(video):
         raise ValueError(f"could not read the duration of {video}: {e}")
 
 
-def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, used=None, kind="short", stamps=()):
+def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, used=None, kind="short", stamps=(),
+             source=None):
     """Checks meta.json (already NFC) against the preset. Returns (errors, warnings).
     dur: seconds or None (not checked); thumb: thumb.json or None (missing); covers: {file in covers/: png_info} or
     None (no folder); spoken: the video's language from lang.resolve (edit.json, transcript.json, detection), or None
@@ -269,7 +347,8 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     covers/covers.json (thumb.py), which names the covers; kind: the video preset's (preset.kind):
     the Shorts length warning and the TikTok fields are a "short"'s only, a long video takes cover.compare and lists
     the 16:9 first;
-    stamps: a long video's chapter lines (chapter_stamps), counted in the description and checked like its text."""
+    stamps: a long video's chapter lines (chapter_stamps), counted in the description and checked like its text;
+    source: a derived Short's LongVideo: a title that is its own is a warning, and a series part needs no "previous"."""
     errors, warnings = [], []
     if not isinstance(M, dict):
         return ["meta.json must be a JSON object {...}"], []
@@ -338,6 +417,11 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
         elif len(t) > yt["title_visible_feed"]:
             warnings.append(f"title {i} has {len(t)} characters; the feed only shows ~{yt['title_visible_feed']}. Put the key point first.")
 
+    same = lambda t: " ".join(t.split()).casefold()
+    if source and source.title:
+        warnings += [f"title {i} is the long video's own ({source.title!r}): give the Short a title for what it says"
+                     for i, t in enumerate(M["titles"], 1) if same(t) == same(source.title)]
+
     texts = [(f"title {i}", t) for i, t in enumerate(M["titles"], 1)] + [("description", M["description"])]
     if tiktok: texts.append(("tiktok_caption", M["tiktok_caption"]))
     if stamps: texts.append(("chapters", "\n".join(stamps)))
@@ -377,7 +461,7 @@ def validate(M, P, dur=None, thumb=None, covers=None, spoken=None, cover=True, u
     if M.get("pinned_comment", "").strip() and not M["pinned_comment"].rstrip().endswith("?"):
         warnings.append("pinned_comment does not end with '?': end it with a yes/no question (one tap to answer)")
     s = M.get("series")
-    if s and s["part"] > 1 and "previous" not in s:
+    if s and s["part"] > 1 and "previous" not in s and not source:
         warnings.append(f"series part {s['part']} has no \"previous\" (part {s['part'] - 1}'s video folder): "
                         "publish.md cannot name the related video")
     tg = M.get("youtube_tags", [])
@@ -483,12 +567,13 @@ def checklist(P, level, kind="short", burned=True):
 
 
 def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, kind="short", subs=(), stamps=(),
-           burned=True):
+           burned=True, source=None):
     """Builds publish.md. Depends only on the inputs (no date, no absolute path).
     used: covers/covers.json from thumb.py (the files and actual times, including the neutral-face "auto" ones);
     level: the edit level: no cover section below the cover's; kind: the video's (preset.kind), for cover_section
     and the TikTok section (a short's only); subs: the .srt file names (subtitles()); stamps: a long video's chapter
-    lines, in the description; burned: the captions are burned into the picture (checklist())."""
+    lines, in the description; burned: the captions are burned into the picture (checklist());
+    source: a derived Short's LongVideo."""
     yt, tt = P["limits"]["youtube"], P["limits"]["tiktok"]
     clip = lambda s, n: " ".join(s[:n].split()) + ("…" if len(s) > n else "")  # on a single line
     mmss = lambda s: f"{int(round(s)) // 60}:{int(round(s)) % 60:02d}"
@@ -517,7 +602,8 @@ def render(name, M, P, dur, thumb, warnings, used=None, level=levels.DEFAULT, ki
         o.append("## Subtitles\n\n" + "\n".join(
             f"- `{f}`: upload it as the video's subtitles (YouTube Studio > Subtitles > the video's language > "
             "Upload file > With timing)." for f in subs) + "\n")
-    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"], kind))
+    if source: o.append("## From the long video\n\n" + long_video_section(source))
+    if M.get("series"): o.append("## Series\n\n" + series_section(M["series"], kind, from_long=bool(source)))
     o.append("## Hashtags: why\n\n" + M["hashtags_reason"] + "\n")
     read_as = [f"- {label}: " + " ".join(f"`{platform_form(h)}`" for h in M["hashtags"][p])
                for p, label in (("tiktok", "TikTok"), ("youtube", "YouTube"))
@@ -585,7 +671,7 @@ def main(argv=None):
     burned = True
     try: burned = captions.burned({"kind": kind}, edit)
     except ValueError as e: errors.append(str(e))
-    stamps, chapter_warnings = [], []
+    stamps, chapter_warnings, plan_warnings = [], [], []
     if kind == "long":  # a short never reads its chapters
         pp = v.path(workspace.PLAN)
         plan = read_json(pp, "plan.json", errors) if os.path.exists(pp) else None
@@ -594,6 +680,11 @@ def main(argv=None):
             except (KeyError, TypeError): limits = None  # chapter_stamps makes it an ERROR
             stamps, e2, chapter_warnings = chapter_stamps(edit, plan, preset.fps(v.preset()), dur, limits=limits)
             errors += e2
+    else:
+        try: plan_warnings = short_plan_warnings(v, dur, errors)
+        except (OSError, ValueError, SystemExit): pass  # an unreadable preset: reported above
+    source, e2, source_warnings = long_video(edit, kind)
+    errors += e2
     cj = os.path.join(covers, "covers.json")  # thumb.py's list of the covers it made
     used = read_json(cj, "covers/covers.json", errors) if not skipped and os.path.exists(cj) else None
     subs, e2 = subtitles(v, spoken, kind == "long", level)
@@ -602,9 +693,10 @@ def main(argv=None):
         M = nfc(M)
         files = ({f: png_info(os.path.join(covers, f)) for f in os.listdir(covers)
                   if os.path.isfile(os.path.join(covers, f))} if os.path.isdir(covers) else None)
-        e2, warnings = validate(M, P, dur, thumb, files, spoken, cover=not skipped, used=used, kind=kind, stamps=stamps)
+        e2, warnings = validate(M, P, dur, thumb, files, spoken, cover=not skipped, used=used, kind=kind, stamps=stamps,
+                                source=source)
         errors += e2
-        warnings += chapter_warnings
+        warnings += plan_warnings + chapter_warnings + source_warnings
         if why_unchecked and isinstance(M, dict) and M.get("lang"):
             warnings.append(f"language not checked (lang {M['lang']!r} in meta.json): {why_unchecked}")
 
@@ -617,7 +709,8 @@ def main(argv=None):
         return 1
     tmp = out + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind, subs=subs, stamps=stamps, burned=burned))
+        f.write(render(v.name, M, P, dur, thumb, warnings, used, level, kind, subs=subs, stamps=stamps, burned=burned,
+                       source=source))
     os.replace(tmp, out)
     if os.path.exists(stale): os.remove(stale)
     print(f"ok: {out}  ({len(warnings)} warning(s))")

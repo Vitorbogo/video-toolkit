@@ -237,6 +237,7 @@ def choose(plan, n, kept=(), scenes=(), pointing=()):
     """Area and length class for the join plan[n] | plan[n+1] when edit.json gives none -> (area, V wanted, why)."""
     A, B = plan[n], plan[n + 1]
     w = onset(B)
+    if w is None: return "both", SHORT_V, "sentence end"  # no word in B (a trim's leftover): nothing points or waits
     first = [x.strip(".,;:!?\"'").lower() for e in (B.get("ev") or [])[:1] for x in e[2].split()[:POINT_WORDS]]
     area, why = "both", []
     if any(A["e"] - SCENE_PAD <= t <= w + SCENE_PAD for t in scenes) and set(first) & set(pointing):

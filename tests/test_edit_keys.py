@@ -10,14 +10,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import cuts
 
-# the edit-video skill: SKILL.md and the reference it points a long video to, where a long-only key says when
-SKILL = [os.path.join(ROOT, ".claude", "skills", "edit-video", f) for f in ("SKILL.md", "long-form.md")]
+# the edit-video skill: SKILL.md and the references it points a long video and a derived Short to, where a key only
+# they use says when
+SKILL = [os.path.join(ROOT, ".claude", "skills", "edit-video", f)
+         for f in ("SKILL.md", "long-form.md", "shorts-from-long.md")]
 # keys the engine reads from its spec that never come from edit.json: cuts.decide sets "short_words" from the
 # language preset, and zoom_plan gets its own {"style", "punch_in"} (from --zoom)
 NOT_EDIT = {"short_words", "punch_in"}
 PAUSES_KEYS = ("max",)  # the keys inside "pauses" (engine.plan_spans reads only "max")
-# EDIT_KEYS keys step 4 doesn't list because another step writes them: "author" (with "level", step 1's answers)
-NOT_IN_STEP4 = {"author"}
+# EDIT_KEYS keys step 4 doesn't list because the agent doesn't write them there: "author" (with "level", step 1's
+# answers), "derived" (src/vtk/derive.py writes it)
+NOT_IN_STEP4 = {"author", "derived"}
 
 
 def source(name):
@@ -64,7 +67,8 @@ class EditKeys(unittest.TestCase):
 
     def test_every_key_is_in_the_docstring_and_the_skill(self):
         self.assertEqual(undocumented(cuts.EDIT_KEYS + PAUSES_KEYS, cuts.__doc__, self.skill), [],
-                         "edit.json key missing from the cuts.py docstring or the edit-video skill (SKILL.md, long-form.md)")
+                         "edit.json key missing from the cuts.py docstring or the edit-video skill ("
+                         "SKILL.md, long-form.md, shorts-from-long.md)")
 
     def test_step4_lists_exactly_the_edit_keys(self):
         with open(SKILL[0], encoding="utf-8") as f: listed = step4_keys(f.read())

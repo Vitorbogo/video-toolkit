@@ -26,15 +26,39 @@ it (render.py refuses another). The vertical presets keep their own rate (30). T
 not on the face: the agent still looks at frames from the whole video and moves camera_crop where the face is (the
 face moves as the author leans in and back). An existing preset.json is never overwritten without --force.
 
+Reframing (reframe(), used by src/vtk/derive.py): the vertical preset of a derived Short, from the preset of the
+16:9 video it comes from. Same recording, so every crop lies inside the parent's own:
+  - a camera-only parent: camera only, the largest 9:16 crop of its camera_crop;
+  - a screen + camera parent: the stack (camera on top, screen under). The camera keeps the parent's crop. The screen
+    is the largest crop of the panel's shape in the parent's slide_crop that leaves the recording's camera window
+    out: the stack already shows the camera, and a second one under it reads as a mistake. With camera_only=True:
+    camera only, from the camera window.
+  - MIN_CLEAR: a clear crop with less than half the side of the largest crop of that shape is not used. It holds under
+    a quarter of its area, so lines of text and code are cut mid-word, and on a 1080p recording it is upscaled past
+    ~1.6x, where strokes one or two pixels wide blur: not readable. The largest crop is then taken where it shows the
+    least of the camera window, and the notes say that the window shows (a big window in the middle of the screen
+    leaves no clear crop: camera only usually suits it better).
+Each crop is centered in the room it has, the neutral place: only frames tell where the face or the content is. A
+camera-only crop goes on the face instead when the caller measured it (faces, a Faces; face_x()):
+  - it moves sideways inside the parent's camera_crop to where it cuts the face in the fewest frames. A face is cut when
+    its landmarks reach the crop's edge (face.EDGE); they stop at the cheeks, so ears and hair can still be out;
+  - of the places within SPARE of that, it takes the nearest to the middle of the faces it holds: one frame of the
+    author leaning far out does not push the face to the edge of the crop in all the others;
+  - the note counts the frames measured and those where the face is cut, a WARNING past face.EDGE_SHARE of them.
+On a camera-only parent whose camera_crop leaves out room for a taller 9:16 crop, a note gives it, placed the same way. It is not
+taken: the parent's crop may hide something on purpose.
+
 In code: center_crop(w, h, box) -> [w, h, x, y]; propose(w, h, duration) -> (format or None, reason);
-start(w, h, fmt, camera_only=False, fps=None) -> the preset dict, or NeedsChoice.
+start(w, h, fmt, camera_only=False, fps=None) -> the preset dict, or NeedsChoice; reframe(parent, camera_only=False,
+faces=None) -> (the preset dict, notes).
 """
-import argparse, json, os, sys
+import argparse, json, math, os, statistics, sys
+from typing import NamedTuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset, video as workspace
+from vtk import face, ff, preset, shots, video as workspace
 
 FORMATS = ("vertical", "horizontal")
 BASES = {  # (format, layout) -> base preset
@@ -45,10 +69,20 @@ BASES = {  # (format, layout) -> base preset
 }
 PUBLISH = "presets/publish.json"  # limits.youtube.short_max_duration_s: the longest a Short can be
 PRESET = "preset.json"
+MIN_CLEAR = 0.5  # reframe(): the least side of a readable clear crop, over the largest crop's (reason: docstring)
+SPARE = 0.05     # face_x(): share of the faces (one at least) that may be cut to keep the crop centered on the others
+CUT_SHOWN = 5    # times of cut frames a note lists
 
 
 class NeedsChoice(Exception):
     """A landscape recording: screen + camera or camera only is the agent's choice (the message says how)."""
+
+
+class Faces(NamedTuple):
+    """Where the face is in frames of the recording (measured by derive.py)."""
+    frames: int = 0    # frames read
+    spans: tuple = ()  # (recording s, left, right) of the face in each frame that shows one, recording px
+    why: str = ""      # no spans: the reason
 
 
 def even(x):
@@ -113,6 +147,104 @@ def start(w, h, fmt, camera_only=False, fps=None):
     base = BASES[fmt, "camera"]
     box = preset.camera_box(preset.load(base))[2:]
     return {"base": base, **rate, "source": {"w": w, "h": h, "camera_crop": center_crop(w, h, box)}}
+
+
+def _crop_in(x0, y0, x1, y1, box):
+    """The largest crop of box's shape in the recording's x0-x1 by y0-y1, centered, all of it on even pixels; None
+    when nothing fits."""
+    x0, y0, x1, y1 = math.ceil(x0 / 2) * 2, math.ceil(y0 / 2) * 2, even(x1), even(y1)
+    if x1 - x0 < 2 or y1 - y0 < 2: return None
+    w, h, x, y = center_crop(x1 - x0, y1 - y0, box)
+    return [w, h, x0 + x, y0 + y] if w and h else None
+
+
+def _screen_crop(S, box):
+    """The parent's source block -> (slide_crop of box's shape, does it show the camera window?). See MIN_CLEAR."""
+    (sw, sh, x0, y0), (cw, ch, cx, cy) = S["slide_crop"], S["camera_crop"]
+    x1, y1 = x0 + sw, y0 + sh
+    full = _crop_in(x0, y0, x1, y1, box)
+    if not shots.camera_in_screen({"source": S}): return full, False
+    # the largest rectangle that avoids one window lies wholly beside, above or below it
+    sides = [(x0, y0, cx, y1), (cx + cw, y0, x1, y1), (x0, y0, x1, cy), (x0, cy + ch, x1, y1)]
+    clear = max(filter(None, (_crop_in(*r, box) for r in sides)), key=lambda c: c[0], default=None)
+    if clear and clear[0] >= MIN_CLEAR * full[0]: return clear, False
+    w, h, x, y = full
+    shown = lambda c: (max(0, min(c[0] + w, cx + cw) - max(c[0], cx)) * max(0, min(c[1] + h, cy + ch) - max(c[1], cy)))
+    lo = lambda t: math.ceil(t / 2) * 2
+    x, y = min([(x, y), (lo(x0), y), (even(x1 - w), y), (x, lo(y0)), (x, even(y1 - h))], key=shown)
+    return [w, h, x, y], True
+
+
+def _holds(x, w, a, b):
+    """Is a face from a to b whole in the crop of width w at x?"""
+    return a > x + face.EDGE * w and b < x + w - face.EDGE * w
+
+
+def face_x(spans, w, x0, x1):
+    """The x of a w-wide crop inside x0-x1 for faces [(left, right)] (rules: module docstring), on even pixels."""
+    xs = range(math.ceil(x0 / 2) * 2, even(x1) - w + 1, 2)
+    held = {x: [s for s in spans if _holds(x, w, *s)] for x in xs}
+    middle = lambda faces: statistics.median((a + b) / 2 for a, b in faces) - w / 2
+    near = middle(spans)
+    best = max(xs, key=lambda x: (len(held[x]), -abs(x - near)))
+    near = middle(held[best] or spans)
+    least = len(held[best]) - max(1, int(SPARE * len(spans)))
+    return min((x for x in xs if len(held[x]) >= least), key=lambda x: abs(x - near))
+
+
+def _face_note(faces, crop):
+    """How a camera-only crop was placed, for its note."""
+    look = "look at frames and move its x where the face is"
+    if not faces: return f"centered: {look}"
+    if not faces.spans: return f"centered, the face was not measured ({faces.why}): {look}"
+    n, cut = len(faces.spans), [t for t, a, b in faces.spans if not _holds(crop[2], crop[0], a, b)]
+    placed = f"placed on the face, found in {n} of {faces.frames} frames"
+    if not cut: return f"{placed} and whole in all of them"
+    at = ", ".join(f"{t:.1f}" for t in cut[:CUT_SHOWN]) + (", ..." if len(cut) > CUT_SHOWN else "")
+    line = f"{placed}; the crop's edge cuts it in {len(cut)} of them (recording s {at}): look at those"
+    if len(cut) <= face.EDGE_SHARE * n: return line
+    return f"WARNING: {line}, no place for a crop this wide holds it in many more"
+
+
+def reframe(parent, camera_only=False, faces=None):
+    """The merged preset of a 16:9 video -> (the starting preset.json of a Short derived from it, notes for the author:
+    each crop and its scale, canvas px per recording px). faces: a Faces, for a camera-only Short (None: nobody looked).
+    Rules: module docstring. Pure."""
+    S = parent["source"]
+    layout = "screen" if preset.has_slide(parent) and not camera_only else "camera"
+    base = BASES["vertical", layout]
+    child = preset.load(os.path.join(ROOT, base))
+    box = preset.camera_box(child)[2:]
+    source, notes = {k: S[k] for k in ("w", "h") if k in S}, []
+
+    def note(what, crop, width):
+        k = width / crop[0]
+        notes.append(f"{what}: {crop[0]}x{crop[1]} at {crop[2]},{crop[3]} of the recording, {k:.2f}x on the canvas"
+                     + (" (upscaled: check its sharpness on a full-size frame)" if k > 1 else ""))
+
+    if layout == "camera":
+        cw, ch, x, y = S["camera_crop"]
+        crop = source["camera_crop"] = _crop_in(x, y, x + cw, y + ch, box)
+        if faces and faces.spans: crop[2] = face_x([s[1:] for s in faces.spans], crop[0], x, x + cw)
+        note("camera only", crop, box[0])
+        notes[-1] += "; " + _face_note(faces, crop)
+        full = None if preset.has_slide(parent) else _crop_in(0, 0, S["w"], S["h"], box)
+        if full and full[0] > crop[0]:
+            if faces and faces.spans: full[2] = face_x([s[1:] for s in faces.spans], full[0], 0, S["w"])
+            notes.append(f"a taller crop is possible outside the long video's camera_crop: {full[0]}x{full[1]} at "
+                         f"{full[2]},{full[3]}, "
+                         f"{box[0] / full[0]:.2f}x on the canvas (looser and sharper). Not taken: the long video may "
+                         "leave that part out on purpose, ask the author")
+        return {"base": base, "source": source}, notes
+    source["camera_crop"] = list(S["camera_crop"])
+    note("camera (top)", source["camera_crop"], box[0])
+    panel = child["layout"]["slide"]
+    source["slide_crop"], window = _screen_crop(S, (panel["w"], panel["h"]))
+    note("screen (under it)", source["slide_crop"], panel["w"])
+    notes[-1] += ("; WARNING: the recording's camera window shows in it (no clear crop of the screen is big enough to "
+                  "read): consider camera only" if window else
+                  "; the camera window is out of it: look at frames and move it where the content is")
+    return {"base": base, "source": source}, notes
 
 
 def main(argv=None):
