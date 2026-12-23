@@ -286,6 +286,30 @@ class Init(unittest.TestCase):
         if make: os.makedirs(name if os.path.isabs(name) else os.path.join(self.tmp.name, name), exist_ok=True)
         return illustration.init(name, "cards", "default", duration, **kw)
 
+    def test_duration_keeps_the_content(self):
+        """The cuts changed after the illustration was written, for a style of each kind."""
+        for style, variant, edited in (("cards", "default", "index.html"), ("screens", "chat", "content.js")):
+            with self.subTest(style=style):
+                p = os.path.join(self.tmp.name, style, "illustration")
+                os.makedirs(os.path.dirname(p))
+                self.scaffold(project=p, style=style, variant=variant, duration=12.5)
+                with open(os.path.join(p, edited), "a", encoding="utf-8") as f:
+                    f.write("\n<!-- the video's own content -->\n")
+                before = {f: read(os.path.join(p, f)) for f in {"index.html", edited}}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    illustration.main(["duration", "--name", style, "--duration", "14.25"])
+                self.assertIn('data-duration="12.5"', before["index.html"])
+                for f, text in before.items():
+                    self.assertEqual(read(os.path.join(p, f)), text.replace('data-duration="12.5"', 'data-duration="14.25"'), f)
+
+    def test_duration_needs_a_project_and_a_length(self):
+        self.init()
+        os.makedirs(os.path.join(self.tmp.name, "empty"))
+        for name, d, message in (("empty", "3", "run `init` first"), ("vid", "0", "greater than 0"), ("typo", "3", "typo")):
+            with self.subTest(name), self.assertRaises(SystemExit) as c:
+                illustration.main(["duration", "--name", name, "--duration", d])
+            self.assertIn(message, str(c.exception))
+
     def test_init_writes_style_json(self):
         p = self.init()
         self.assertEqual(p, os.path.join(self.tmp.name, "vid", "illustration"))
@@ -415,6 +439,31 @@ class Board(unittest.TestCase):
         self.assertIn("--board: #161616", css)
         self.assertIn("--board-ink: #F5F5F5", css)
         self.assertIn('data-variant="black"', html)
+
+
+class AccentInk(unittest.TestCase):
+    """The text on the accent, for a style drawn by a bundled script (screens): a sent bubble's."""
+    def ink(self, ground, style="screens", **colors):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            v = illustration.accent_vars(brand.merge(brand.load(None), {"colors": colors}), ground, style)
+        return v, err.getvalue()
+
+    def test_the_default_brand(self):
+        self.assertEqual(self.ink("#141B2D"), ({"accent-ink": "#141B2D"}, ""))
+
+    def test_a_light_brand_takes_its_surface(self):
+        """On #2B66F5: the white surface 4.9:1, the grey ground 4.3:1, the ink 3.2:1."""
+        v, err = self.ink("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#2B66F5")
+        self.assertEqual((v, err), ({"accent-ink": "#FFFFFF"}, ""))
+
+    def test_an_accent_nothing_reads_on_is_a_warning(self):
+        v, err = self.ink("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#5B84E0")
+        self.assertEqual(list(v), ["accent-ink"])
+        self.assertRegex(err, r"warning: screens: text on the accent #5B84E0 reaches [34]\.\d\d:1 at best")
+
+    def test_other_styles_have_none(self):
+        self.assertEqual(self.ink("#141B2D", style="cards"), ({}, ""))
 
 
 class Panel(unittest.TestCase):

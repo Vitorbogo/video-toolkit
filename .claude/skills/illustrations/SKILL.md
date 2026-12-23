@@ -66,7 +66,7 @@ is fine. A `rejected` style or variant is never proposed.
    `assets/brand.css`, the fonts and the style's assets, and records the choice in `illustration/style.json`. A style
    drawn from data (`screens`) also gets `content.js` and a script bundled into `assets/page.js`; the first one on a
    machine downloads its packages (needs internet that once). An
-   unknown style or variant stops it with the list of valid ones, and so does a camera-only preset (no panel). A contrast warning (whiteboard): say it to the author and follow
+   unknown style or variant stops it with the list of valid ones, and so does a camera-only preset (no panel). A contrast warning (whiteboard, `screens`): say it to the author and follow
    the style's gotcha. Redoing the project from scratch: `--force` (it replaces the old one, only once the new one
    is fully built: a failed check or HyperFrames error leaves the old one untouched).
 3. **Write the animation.** With a `content.js` in the project (`screens`), that is the only file to edit: the
@@ -87,8 +87,8 @@ is fine. A `rejected` style or variant is never proposed.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video). Then
    `bin/py src/vtk/illustration.py check --name <name>`: it reads `videos/<name>/illustration.mp4` every
    `illustration.VIDEO_STEP` s against the video's preset and refuses it when it is blank, the wrong size, or has
-   anything but the ground in the camera's reserved area (16:9). A refusal names the instants: fix `index.html`,
-   render again and re-run it until it prints `ok`, before step 6.
+   anything but the ground in the camera's reserved area (16:9). A refusal names the instants: fix `index.html` (or
+   `content.js`), render again and re-run it until it prints `ok`, before step 6.
 6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
    video preset stays on `presets/tiktok-vertical.json` (16:9: `presets/youtube-horizontal.json`) and measures
    `camera_crop` around the face (a `camera-vertical` or `camera-horizontal` preset has no slide panel, so `init` and
@@ -96,7 +96,7 @@ is fine. A `rejected` style or variant is never proposed.
    with `--panel`, but must fit in the frame. 👀 The preview goes to review as always.
 
 **Resuming.** Read `videos/<name>/illustration/style.json` (`style`, `variant`) and that style's `style.md` before
-touching `index.html`. No `style.json` (made before the catalog): it is `cards` `default`. A project scaffolded
+touching `content.js` (a project that has one) or `index.html`. No `style.json` (made before the catalog): it is `cards` `default`. A project scaffolded
 before the sized panel (its `assets/brand.css` has no `--panel-*`/`--content-*`) keeps its literal 882×850 sizes:
 it still works on the vertical panel as it is; for a 16:9 video, re-scaffold it with `init --force` and move the
 animation over.
@@ -108,7 +108,9 @@ animation over.
 - **Sound effect with it.** If the illustration has a strong moment (something appears, someone shouts), pair it
   with the `sound-effects` skill at the same time, keeping the gap between effects `sfx.py check` asks for.
 - **The illustration follows the final video.** If the cuts change later (`cuts.py --force`), the times change: run
-  `marks` again and adjust the timeline before rendering.
+  `marks` again, give the project the new length with
+  `bin/py src/vtk/illustration.py duration --name <name> --duration <D>` (never `init --force`, which rewrites the
+  content), and move the times in the timeline, or in `content.js`, before rendering.
 - **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).
