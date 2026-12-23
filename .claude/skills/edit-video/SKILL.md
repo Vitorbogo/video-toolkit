@@ -1,6 +1,6 @@
 ---
 name: edit-video
-description: The agent's playbook for editing a video-toolkit video, from the recording (.mov) to publish.md, for videos spoken in Portuguese or English. Use when a new recording arrives or the user asks to cut, caption, render, preview, fix the audio, make a cover, make Shorts from a long video or resume an edit (PT: editar vídeo, gravação nova, cortar, legendar, renderizar, prévia, áudio, capa, tirar Shorts de um vídeo longo, retomar a edição).
+description: "The agent's playbook for editing a video-toolkit video, from the recording (.mov) to publish.md, for videos spoken in Portuguese or English. Use when a new recording arrives or the user asks to cut, caption, render, preview, fix the audio, make a cover, make Shorts from a long video or resume an edit (PT: editar vídeo, gravação nova, cortar, legendar, renderizar, prévia, áudio, capa, tirar Shorts de um vídeo longo, retomar a edição)."
 ---
 
 # Edit a video (recording → publish.md)

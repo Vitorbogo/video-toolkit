@@ -1,6 +1,6 @@
 ---
 name: sound-effects
-description: Decides where sound effects (whoosh, pops, click) go in a video-toolkit video and writes videos/<name>/sfx.json. Use after reviewing plan.json with the author, before postaudio.py, or when the user asks for sound effects, whoosh, pop or click (PT: efeitos sonoros, efeito sonoro, whoosh, pop, clique).
+description: "Decides where sound effects (whoosh, pops, click) go in a video-toolkit video and writes videos/<name>/sfx.json. Use after reviewing plan.json with the author, before postaudio.py, or when the user asks for sound effects, whoosh, pop or click (PT: efeitos sonoros, efeito sonoro, whoosh, pop, clique)."
 ---
 
 # Sound effects
