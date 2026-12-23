@@ -1,6 +1,6 @@
 ---
 name: illustrations
-description: Creates animated illustrations (HTML + GSAP, rendered with HyperFrames) that go in place of the slide in a video-toolkit video. Use when the video lacks visual content (camera only, slide static for too long, a concept hard to picture), when the user asks for an illustration, animation, drawing or "something on screen", or when resuming a video that has videos/<name>/illustration/ (PT: ilustração, animação, desenho, "algo na tela").
+description: 'Creates animated illustrations (HTML + GSAP, rendered with HyperFrames) that go in place of the slide in a video-toolkit video. Use when the video lacks visual content (camera only, slide static for too long, a concept hard to picture), when the user asks for an illustration, animation, drawing or "something on screen", or when resuming a video that has videos/<name>/illustration/ (PT: ilustração, animação, desenho, "algo na tela").'
 ---
 
 # Animated illustrations

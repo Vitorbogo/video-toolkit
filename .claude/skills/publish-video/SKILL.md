@@ -1,6 +1,6 @@
 ---
 name: publish-video
-description: Writes the titles, description, TikTok caption, hashtags and cover recommendation of a video-toolkit video (videos/<name>/meta.json), in the video's spoken language, and generates publish.md. Use when a video's plan.json has been reviewed, when the final video/covers are generated, or when the user asks for a title, description, hashtags or "everything to post", and when the author pastes a published video's numbers (PT: título, descrição, legenda, hashtags, publicar, "tudo para postar", visualizações, retenção).
+description: 'Writes the titles, description, TikTok caption, hashtags and cover recommendation of a video-toolkit video (videos/<name>/meta.json), in the video''s spoken language, and generates publish.md. Use when a video''s plan.json has been reviewed, when the final video/covers are generated, or when the user asks for a title, description, hashtags or "everything to post", and when the author pastes a published video''s numbers (PT: título, descrição, legenda, hashtags, publicar, "tudo para postar", visualizações, retenção).'
 ---
 
 # Publishing metadata
