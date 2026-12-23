@@ -119,6 +119,13 @@ _Avoid_: cut (alone), transition
 **Lead**:
 How much later than the join the picture switches, in whole frames. Negative is an L-cut.
 
+**Joins sheet**:
+The frames on each side of every join of a rendered preview, on numbered image pages (`src/vtk/sheets.py`). The agent looks at it before Review 2.
+_Avoid_: cut sheet, contact sheet (the illustration styles' and the covers')
+
+**Overview**:
+One frame per piece of a rendered preview, on the same kind of pages. It misses whatever a piece shows only briefly.
+
 **Borrowed footage**:
 Recording the picture shows that no piece's sound covers: what a J-cut or an L-cut uses.
 
