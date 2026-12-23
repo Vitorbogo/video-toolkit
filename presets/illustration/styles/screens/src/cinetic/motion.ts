@@ -2,7 +2,7 @@
 // https://github.com/Leonxlnx/cinetic
 // skills/cinetic/kit/src/kit/motion.ts at 3f7836b6b7b49f09c4b9768d8930b1ca8004164b
 // Changed: only the helpers in use here; the clock and the spring come from ../frame.
-import { bezier, spring, type SpringConfig } from '../frame';
+import { bezier, spring, type SpringConfig } from '../frame.ts';
 
 export type Ease = (t: number) => number;
 

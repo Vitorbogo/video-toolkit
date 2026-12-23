@@ -20,6 +20,12 @@ def read(*p):
         return f.read()
 
 
+def written_text(tsx):
+    """The words between a component's tags, comments left out."""
+    code = re.sub(r"(?s:/\*.*?\*/)|(?m://.*$)", "", tsx)
+    return re.findall(r"(?<!=)>\s*([A-Za-z][A-Za-z .,!?]+)\s*</", code)
+
+
 class Catalog(unittest.TestCase):
     def each(self):
         names = illustration.styles()
@@ -160,8 +166,11 @@ class Catalog(unittest.TestCase):
         """A word written in a component would be in one language for every video: it comes from content.js."""
         for s, p, text in self.sources():
             if p.endswith(".tsx"):
-                code = re.sub(r"(?s)/\*.*?\*/|(?m://.*$)", "", text)
-                self.assertEqual(re.findall(r"(?<!=)>\s*([A-Za-z][A-Za-z .,!?]+)\s*</", code), [], p)
+                self.assertEqual(written_text(text), [], p)
+
+    def test_text_in_a_component_is_found(self):
+        self.assertEqual(written_text("// a\nconst a = <b>Message</b>; /* <i>no</i>\n */ // <i>no</i>\n"), ["Message"])
+        self.assertEqual(written_text("const f = (a) => <div>{a}</div>;"), [])
 
     def test_each_variant_has_its_content(self):
         for s in {s for s, _, _ in self.sources()}:

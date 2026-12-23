@@ -4,9 +4,10 @@
 // at 3f7836b6b7b49f09c4b9768d8930b1ca8004164b
 // Changed: flat (no shadow, no lit top edge); the Look holds only the brand's colours; no playback speed.
 import React from 'react';
-import { bezier, useFrame } from '../frame';
+import { useFrame } from '../clock';
+import { bezier } from '../frame';
 import { at, ease } from './motion';
-import { mixColor } from './type';
+import { chars, mixColor } from './type';
 
 /** What the components draw with: #RRGGBB colours and a font family (../look.ts fills it from the brand). */
 export type Look = {
@@ -52,7 +53,7 @@ export const InkTyped: React.FC<{ text: string; times: number[]; color: string; 
   const frame = useFrame();
   return (
     <>
-      {Array.from(text, (c, i) => (frame >= times[i] ? <span key={i} style={{ color: mixColor(born, color, at(frame, times[i], 6, ease.linear)) }}>{c}</span> : null))}
+      {chars(text).map((c, i) => (frame >= times[i] ? <span key={i} style={{ color: mixColor(born, color, at(frame, times[i], 6, ease.linear)) }}>{c}</span> : null))}
     </>
   );
 };

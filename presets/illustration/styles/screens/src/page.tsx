@@ -4,11 +4,14 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { chat } from './chat';
-import { FrameCtx, frames } from './frame';
+import { FrameCtx } from './clock';
+import { frames } from './frame';
 import { brandLook } from './look';
-import { MIN_TEXT, type Screen } from './stage';
+import { checkSizes, contentOf, type Measure, MIN_TEXT, type Screen } from './stage';
 
 const SCREENS: Record<string, Screen> = { chat };
+/** Free space (px) above and below a window on a panel without a camera over it. */
+const MARGIN = 30;
 
 const root = document.getElementById('root')!;
 const mount = document.getElementById('screen')!;
@@ -18,24 +21,39 @@ let now = 0;
 
 const draw = (t: number) => flushSync(() => react.render(<FrameCtx.Provider value={frames(t)}>{view}</FrameCtx.Provider>));
 
-/** Every text on screen is at least MIN_TEXT, as the browser sets it. */
-const checkText = (t: number) => {
+/** Every text on screen, as the browser sets it. */
+const shown = () => {
+  const out: { text: string; size: number }[] = [];
   const walk = document.createTreeWalker(mount, NodeFilter.SHOW_TEXT);
-  while (walk.nextNode()) {
-    const size = parseFloat(getComputedStyle(walk.currentNode.parentElement!).fontSize);
-    if (size < MIN_TEXT) throw new Error(`screens: "${walk.currentNode.textContent}" is ${size} px at ${t} s, under the ${MIN_TEXT} px a phone needs`);
-  }
+  while (walk.nextNode()) out.push({ text: walk.currentNode.textContent!, size: parseFloat(getComputedStyle(walk.currentNode.parentElement!).fontSize) });
+  return out;
+};
+
+const ruler = (font: string): Measure => {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  return (text, size) => {
+    ctx.font = `700 ${size}px ${font}`;
+    return ctx.measureText(text).width;
+  };
+};
+
+/** The camera's own space to the panel's edge, so a tall window lines up with it; MARGIN without a camera. */
+const margin = () => {
+  const px = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+  const [y, h] = [px('--reserve-y'), px('--reserve-h')];
+  return h ? Math.max(MARGIN, Math.min(y, px('--panel-h') - y - h)) : MARGIN;
 };
 
 const setUp = async () => {
   await Promise.all(['brand-text', 'brand-title'].map((f) => document.fonts.load(`700 ${MIN_TEXT}px "${f}"`)));
-  const screen = SCREENS[root.dataset.variant!]((window as any).CONTENT, {
-    L: brandLook(), w: mount.clientWidth, h: mount.clientHeight, duration: Number(root.dataset.duration),
+  const L = brandLook();
+  const screen = SCREENS[root.dataset.variant!](contentOf(window as { CONTENT?: unknown }), {
+    L, w: mount.clientWidth, h: mount.clientHeight, margin: margin(), duration: Number(root.dataset.duration), measure: ruler(L.font),
   });
   view = screen.view;
   for (const t of screen.instants) {
     draw(t);
-    checkText(t);
+    checkSizes(shown(), t);
   }
   draw(now);
 };

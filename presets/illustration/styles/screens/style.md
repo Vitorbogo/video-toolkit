@@ -28,14 +28,16 @@ React component; the video's content is data in `content.js`.
 - `assets/page.js`: the components, bundled by `init` from this style's `src/`. Not edited; it holds no content, so a
   change to `content.js` needs only a new `snapshot` or `render`.
 - Text is 40 px or more: 44 px for messages on the vertical, 54 px on 16:9, 40 px for the secondary lines.
-- Colors: `surface` window, `line` borders, `accent` for the author's own messages (its text in `ground` or `ink`,
-  whichever reads better), `surface` mixed with `ink` for the other side's, `success` for the presence dot.
+- Colors: `surface` window, `line` borders, `accent` for the author's own messages (its text in `ground`, `surface` or
+  `ink`, whichever reads best: `init` picks it and warns when none reaches 4.5:1; say it to the author, only another
+  accent fixes it), `surface` mixed with `muted` for the other side's, `success` for the presence dot.
 
 ## Motion
 
 - A message lands on its `at`. A sent one is typed in the composer just before and travels from there to its place; a
   received one is announced by bouncing dots that widen into it, readable within ~0.3 s.
-- The thread fills from the top and scrolls only once it is full; the window is no taller than the thread needs.
+- The thread fills from the top and scrolls only once it is full; the window is no taller than the thread needs. It
+  comes to rest with every message whole, so one that no longer fits goes completely and leaves room below.
 - `enter` brings the window in on the word that introduces it; `leave` takes it away. Nothing else moves.
 
 ## Variants
@@ -52,7 +54,10 @@ React component; the video's content is data in `content.js`.
 ## Gotchas
 
 - Content that can't be shown stops `snapshot` and `render` with a `content.js: ...` message saying what to change: an
-  unknown field, a name too long for the header, a message over three lines, one too close to what comes before it.
+  unknown field, a name too long for the header, a message over three lines, one too close to what comes before it, one
+  with too little time to be read before the end or `leave`.
+- A closing message on the video's last word is refused for that reason: put its `at` earlier, on the sentence's first
+  words.
 - `at` is when the message can be read, not when its typing starts: that is worked out backwards from it, as far back
   as the message above allows. Two messages on close words: join them, or move the first earlier.
 - Messages that set the scene go in with `at` at or before `enter`: they are there when the window shows, and an empty

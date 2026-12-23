@@ -1,7 +1,8 @@
 """Opt-in: the real `hyperframes lint` and `illustration.py check` on every style x variant, at the vertical panel
 (882x850) and the 16:9 canvas (1920x1080) (needs Node and network for npx), and the GSAP version our styles load
 matches the one HyperFrames vendors. For a style drawn by a bundled script: the same frames whatever the order they
-are asked for in, and content it can't show stopping the run.
+are asked for in, and content it can't show stopping the run; for the chat, the accent of a sent bubble from its first
+frame on. (Its timing, layout and every other refusal: tests/test_screens_chat.py, without a browser.)
 
     VTK_HF_TESTS=1 bin/test tests.test_styles_lint -v
 """
@@ -80,6 +81,39 @@ class StylesLint(unittest.TestCase):
                     r = self.snapshot(project, [1], os.path.join(tmp, name, "shots"))
                     self.assertNotEqual(r.returncode, 0)
                     self.assertIn('unknown key "nope"', r.stdout + r.stderr)
+
+    def test_text_under_40_px_stops_the_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, project in self.bundled(tmp):
+                with open(os.path.join(project, "content.js"), "a", encoding="utf-8") as f:
+                    f.write("\ndocument.head.insertAdjacentHTML('beforeend', '<style>#screen div { font-size: 39px !important }</style>');\n")
+                with self.subTest(name=name):
+                    r = self.snapshot(project, [1], os.path.join(tmp, name, "shots"))
+                    self.assertNotEqual(r.returncode, 0)
+                    self.assertIn("is 39 px at", r.stdout + r.stderr)
+
+    def test_a_sent_bubble_is_the_accent_from_its_first_frame(self):
+        """content/chat.js's fourth message, one line sent at 7.6 s: no blend towards the accent on the way."""
+        from PIL import Image
+        import numpy as np
+        b = brand.load("/nonexistent.json")
+        accent = np.array([int(b["colors"]["accent"][i:i + 2], 16) for i in (1, 3, 5)])
+        times = [round(7.6 + k / 30 + 0.001, 3) for k in range(-1, 15)]
+        with tempfile.TemporaryDirectory() as tmp:
+            project = os.path.join(tmp, "illustration")
+            illustration.scaffold(project, "screens", "chat", 12, b, "#141B2D", illustration.panel_of(preset.load(PRESETS[0])))
+            out = os.path.join(tmp, "shots")
+            r = self.snapshot(project, times, out)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            area = []
+            for t in times:
+                path, = glob.glob(os.path.join(out, f"frame-*-at-{t:g}s.png"))
+                a = np.asarray(Image.open(path).convert("RGB")).astype(int)
+                # below the thread's first two thirds: the message above it, also in the accent, has left that part
+                area.append(int((abs(a - accent).max(-1) <= 3)[a.shape[0] // 2:].sum()))
+        self.assertGreater(area[-1], 15000)
+        for t, n in zip(times[1:], area[1:]):
+            self.assertGreater(n, 0.9 * area[-1], f"{t}s: {n} px of accent, {area[-1]} once landed")
 
     def test_gsap_matches_hyperframes(self):
         hf_version = illustration.HF[1].split("@", 1)[1]

@@ -1,13 +1,7 @@
-// The clock the components read, in place of the video library cinetic was written for: the frame of the instant
-// being drawn, and a spring. Each is a pure function of the time asked for, so any order of instants gives the same
-// frames.
-import { createContext, useContext } from 'react';
-
+// Time and curves, in place of the video library cinetic was written for: pure functions of the time asked for, so any
+// order of instants gives the same frames. Nothing here, nor in what the plan of a variant imports, needs React or a
+// browser: Node runs those files as they are (tests/test_screens_chat.py), hence the `.ts` in their imports.
 export const FPS = 30;
-
-/** The instant being drawn, in frames at FPS (fractional when HyperFrames renders at another rate). */
-export const FrameCtx = createContext(0);
-export const useFrame = () => useContext(FrameCtx);
 
 /** Seconds to frames, rounded past the float error that would put 1.2 s at frame 35.999. */
 export const frames = (t: number) => Math.round(t * FPS * 1000) / 1000;
