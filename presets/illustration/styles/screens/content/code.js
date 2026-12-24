@@ -25,9 +25,11 @@ function isActive(session) {
     // through: the last of several lines, the first with that text from `mark` down
     { at: 1.8, mark: "return age" },
     { at: 3.8, mark: "0.25 * HOUR" },
-    // remove and add: a change, shown as a diff at `at` (either one can go alone; add takes `after`, as type does)
+    // remove and add: a change, shown as a diff at `at` (either one can go alone; add takes `after` or `before`,
+    // as type does)
     { at: 6, remove: "0.25 * HOUR", add: "const MAX_AGE = 8 * HOUR;" },
-    // type: new lines, typed just before `at` and all there on it; after: the line they go under (default: the last)
+    // type: new lines, typed just before `at` and all there on it; after: the line they go under (default: the last),
+    // or before: the line they go above, for an import on top of the first one
     { at: 9.6, type: "// 8 hours: one working day", after: "const HOUR" },
   ],
 };

@@ -7,7 +7,7 @@ import React from 'react';
 import { useFrame } from '../clock';
 import { codeColors } from '../colors';
 import { Icon } from '../icons';
-import type { TerminalPlan } from '../terminal-plan';
+import { SHOW, type TerminalPlan } from '../terminal-plan';
 import { presence } from '../window';
 import { at, ease, mix } from './motion';
 import { CODE_STROKE, CODE_WEIGHT, type Look, surfaceStyle } from './shared';
@@ -36,7 +36,7 @@ export const Terminal: React.FC<{ L: Look; plan: TerminalPlan }> = ({ L, plan })
       <div style={{ position: 'absolute', left: 0, right: 0, top: win.headH + m.padY, fontFamily: L.code, fontWeight: CODE_WEIGHT, fontVariantLigatures: 'none', fontSize: m.s, lineHeight: `${m.lineH}px`, whiteSpace: 'pre' }}>
         {lines.map((l, i) => {
           if (l.kind === 'run') {
-            if (frame < l.prompt) return null;
+            if (frame < l.shows) return null;
             const typed = l.rows.map((r, k) => (l.times.length ? chars(r).slice(0, l.times[k].filter((t) => frame >= t).length).join('') : r));
             const now = Math.max(0, typed.findLastIndex((r) => r));
             return l.rows.map((_, k) => (
@@ -49,8 +49,8 @@ export const Terminal: React.FC<{ L: Look; plan: TerminalPlan }> = ({ L, plan })
               </div>
             ));
           }
-          const p = at(frame, l.f - 4, 4, ease.linear);
-          const rise = mix(at(frame, l.f - 4, 6), 8, 0);
+          const p = at(frame, l.shows, SHOW, ease.linear);
+          const rise = mix(at(frame, l.shows, SHOW + 2), 8, 0);
           // none once settled: even at 0 px it leaves the text a shade off, or not, by the frames drawn before
           const moving: React.CSSProperties = rise > 0 ? { opacity: p, transform: `translateY(${rise}px)` } : {};
           return p > 0 && l.rows.map((r, k) => (

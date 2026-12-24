@@ -53,25 +53,16 @@ const greedy = (words: string[], width: (text: string) => number, max: number) =
   return lines;
 };
 
-const wordsOf = (text: string, width: (text: string) => number, max: number) => {
-  const words = text.split(' ');
-  const widest = Math.max(...words.map(width));
-  if (widest > max) refuse(`"${text}" has a word wider than its line: shorten it`);
-  return { words, widest };
-};
-
-/** `text` broken at its spaces, each line filled before the next one starts, as a terminal does. Refused when one word
- * alone is wider than `max`. */
-export const fill = (text: string, size: number, measure: Measure, max: number) => {
-  const width = (line: string) => measure(line, size);
-  return greedy(wordsOf(text, width, max).words, width, max);
-};
+/** `text` broken at its spaces, each line filled before the next one starts, as a terminal does. */
+export const fill = (text: string, size: number, measure: Measure, max: number) => greedy(text.split(' '), (line) => measure(line, size), max);
 
 /** `text` broken at its spaces into as few lines as fit in `max`, evened out so the last one is not a lone word.
  * Refused when one word alone is wider. */
 export const wrap = (text: string, size: number, measure: Measure, max: number) => {
   const width = (line: string) => measure(line, size);
-  const { words, widest } = wordsOf(text, width, max);
+  const words = text.split(' ');
+  const widest = Math.max(...words.map(width));
+  if (widest > max) refuse(`"${text}" has a word wider than its line: shorten it`);
   let lines = greedy(words, width, max);
   for (let w = max - size / 4; w >= widest; w -= size / 4) {
     const tighter = greedy(words, width, w);

@@ -1,6 +1,6 @@
 // The `code` variant's window.CONTENT (content/code.js documents it) checked, timed and laid out. What would not fit,
 // or not stay long enough to be read, is refused: nothing scrolls and nothing is cut.
-import { before, HOLD, reading, sec, seconds, stay } from './checks.ts';
+import { HOLD, type Landing, landsAt, readable, schedule, sec, span, stay } from './checks.ts';
 import { FPS, frames } from './frame.ts';
 import { type Box, fields, MIN_TEXT, refuse } from './stage.ts';
 import { typeLines, typingLead } from './typing.ts';
@@ -44,7 +44,8 @@ export const planCode = (content: unknown, box: Box) => {
   const file = c.file.trim();
   const first = c.firstLine ?? 1;
   if (!Number.isInteger(first) || first < 1) refuse('"firstLine" must be a line number, 1 or more');
-  const { enter, leave, end, until, later } = stay(c, duration);
+  const stays = stay(c, duration);
+  const { enter, leave, end } = stays;
   if (!Array.isArray(c.steps)) refuse('"steps" must be a list (empty for code that only stays on screen)');
 
   const rows: Row[] = (c.code === undefined ? [] : block(c, 'code', '')).map((text) => ({ text, open: THERE, counts: THERE, begun: THERE }));
@@ -66,24 +67,26 @@ export const planCode = (content: unknown, box: Box) => {
     return found[(o.nth ?? 1) - 1];
   };
 
-  let free = enter > 0 ? frames(enter) + 12 : 0;
+  // what is there from the start is read first
+  const landings: Landing[] = rows.length ? [{ t: 0, lines: rows.length, lead: 0, gap: 0, still: true }] : [];
+  const there = landings.length;
   let lit = false;
   const marks: { rows: Row[]; f: number; until: number }[] = [];
   const instants: number[] = [];
-  const read = reading();
   let most = rows.length;
   (c.steps as unknown[]).forEach((raw, i) => {
     const name = `step ${i + 1}`;
     const where = `${name}: `;
-    const o = fields(raw, name, ['at'], ['type', 'after', 'mark', 'through', 'remove', 'add', 'nth']);
+    const o = fields(raw, name, ['at'], ['type', 'after', 'before', 'mark', 'through', 'remove', 'add', 'nth']);
     const kinds = [o.type !== undefined, o.mark !== undefined, o.remove !== undefined || o.add !== undefined];
     if (kinds.filter(Boolean).length !== 1) refuse(`${where}needs one of "type", "mark", or "remove" and "add"`);
-    const t = seconds(o, 'at', where)!;
-    if (t > duration) refuse(`${where}"at" ${t} is past the illustration's end (${duration} s)`);
-    if (o.after !== undefined && (o.mark !== undefined || o.remove !== undefined)) refuse(`${where}"after" says where "type" or "add" puts new lines; with "remove" they take its place`);
+    const t = landsAt(o, where, duration, leave);
+    const place = (['after', 'before'] as const).filter((k) => o[k] !== undefined);
+    if (place.length > 1) refuse(`${where}"after" or "before", not both`);
+    if (place.length && (o.mark !== undefined || o.remove !== undefined)) refuse(`${where}"${place[0]}" says where "type" or "add" puts new lines; with "remove" they take its place`);
     if (o.through !== undefined && o.mark === undefined && o.remove === undefined) refuse(`${where}"through" goes with "mark" or "remove": the last of several lines`);
     if (o.nth !== undefined && !(Number.isInteger(o.nth) && o.nth >= 1)) refuse(`${where}"nth" must be 1 or more: which of the lines alike, from the top`);
-    if (o.nth !== undefined && o.mark === undefined && o.remove === undefined && o.after === undefined) refuse(`${where}"nth" goes with "mark", "remove" or "after": which of the lines alike`);
+    if (o.nth !== undefined && o.mark === undefined && o.remove === undefined && !place.length) refuse(`${where}"nth" goes with "mark", "remove", "after" or "before": which of the lines alike`);
 
     const f = frames(t);
     const range = (k: string) => {
@@ -94,31 +97,39 @@ export const planCode = (content: unknown, box: Box) => {
     const lines = o.type !== undefined ? block(o, 'type', where) : o.add !== undefined ? block(o, 'add', where) : [];
     const typing = o.type !== undefined ? typingLead(lines, i + 1) : { least: 0, natural: 0 };
     const opening = lines.length ? OPEN : 0;
-    const early = free + opening + typing.least;
-    if (before(f, early)) refuse(`${where}"at" ${t} is too close to ${lit ? `the highlight before it, which stays ${HOLD / FPS} s at least` : 'what comes before it'}: ${sec(early, Math.ceil)} at the earliest`);
-    const { done, from } = read(i, f, lines.length);
-    if (before(end, done)) refuse(from === i
-      ? `${where}"at" ${t} is less than ${sec(done - f, Math.ceil)} s before ${until}, too late to be read: ${sec(end - done + f)} at the latest${later}`
-      : `${where}"at" ${t} is too late to be read before ${until}, with the lines of step ${from + 1} still being read: move both ${sec(done - end, Math.ceil)} s earlier${later}`);
+    const lead = opening + typing.least;
+    landings.push({ t, lines: lines.length, lead, gap: (lit ? HOLD : BEAT) + lead });
+    const { earliest } = schedule(enter, landings)[there + i];
+    if (f < earliest) {
+      const both = lit && o.mark !== undefined ? ', or one highlight over both, with "through"' : '';
+      refuse(`${where}"at" ${t} is too close to ${lit ? `the highlight before it, which stays ${HOLD / FPS} s at least` : 'what comes before it'}: ${sec(earliest, Math.ceil)} at the earliest${both}`);
+    }
+    const free = earliest - lead;
     const start = Math.max(free, f - opening - typing.natural);
     for (const m of marks) m.until = Math.min(m.until, start);
 
     if (o.mark !== undefined) marks.push({ rows: range('mark'), f, until: Infinity });
     else {
       const gone = o.remove === undefined ? [] : range('remove');
-      const after = gone.length ? gone[gone.length - 1] : o.after === undefined ? rows[rows.length - 1] : find(o, 'after', where);
+      const spot = o.before !== undefined ? rows.indexOf(find(o, 'before', where))
+        : gone.length ? rows.indexOf(gone[gone.length - 1]) + 1
+        : o.after !== undefined ? rows.indexOf(find(o, 'after', where)) + 1 : rows.length;
       const live = rows.filter((r) => r.removed === undefined);
       for (const r of gone) Object.assign(r, { removed: f, was: first + live.indexOf(r) });
       const typed = o.type === undefined ? undefined : typeLines(lines, i + 1, start + opening, f - 2);
-      rows.splice(after ? rows.indexOf(after) + 1 : 0, 0, ...lines.map((text, k) => (typed
+      rows.splice(spot, 0, ...lines.map((text, k) => (typed
         ? { text, open: start, counts: typed[k].begun, begun: typed[k].begun, times: typed[k].times }
         : { text, open: start, counts: f, begun: f, added: f })));
     }
     most = Math.max(most, rows.filter((r) => r.removed === undefined).length);
     lit = o.mark !== undefined;
-    free = f + (lit ? HOLD : BEAT);
     instants.push((f + 1) / FPS, f / FPS + 0.5);
   });
+
+  readable(stays, landings, (a, b) => {
+    if (a >= there) return span('step', a - there, b - there);
+    return `the code already there${b ? ` and ${span('step', 0, b - there)}` : ''}`;
+  }, 'line');
 
   const win = windowAt(box);
   const digits = String(first + most - 1).length; // the highest number shown

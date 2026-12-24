@@ -63,8 +63,8 @@ a copy of a real product. The window is a React component; the video's content i
   step starts, 1 s at least (what is typed after it is typed faster, or refused); on an added or a removed line it is
   only the bar at the edge, and the line keeps its own color; a change makes room first, and on its `at` the old line
   is marked removed and the new one is under it.
-- `terminal`: a command is typed just before its `at`, when it is entered; an output line is there on its `at`. The
-  prompt comes back after the last output before the next command.
+- `terminal`: a command is typed just before its `at`, when it is entered; an output line is there on its `at`, or
+  within 0.15 s when that is its command's. The prompt comes back after the last output before the next command.
 - `enter` brings the window in on the word that introduces it; `leave` takes it away. The window keeps one size.
   Nothing else moves.
 
@@ -94,8 +94,9 @@ a copy of a real product. The window is a React component; the video's content i
   as the message above allows. Two messages on close words: join them, or move the first earlier.
 - A step of `code` names its line by a part of its text at that moment: after a change, the new line's text. Of several
   alike (`}`, a repeated `save();`), `nth: 2` is the second from the top; `through` takes the first from its start down.
-- `terminal` lines on close words, or on the same one, are read one after another: 1 s for the first row and 0.33 s for
-  each one more, all before the end or `leave`.
+- Lines on close words, or on the same one, are read one after another, the code there from the start included: 1 s for
+  the first and 0.33 s for each one more, all before the end or `leave`.
+- A new line of `code` on top of the first one (an import): `before` it, instead of `after`.
 - The comments in `content.js` say how to write a backtick or a `${` inside the code.
 - Messages that set the scene go in with `at` at or before `enter`: they are there when the window shows, and an empty
   thread is not left waiting for the first word.

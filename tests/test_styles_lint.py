@@ -181,6 +181,13 @@ class StylesLint(unittest.TestCase):
             area = self.ink(self.row(a, p, i, m["pad"] - 4, m["cell"] + 8)).sum()
             self.assertGreater(area / (drawn / 24 * size), 0.1 * m["s"], i)
 
+    def test_the_terminal_prints_nothing_while_its_command_is_typed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, p = self.shot(tmp, "terminal", {"title": "a", "lines": [{"at": 2, "run": "aaaa"}, {"at": 2, "print": "aaaa"}]}, 1.9)
+        command, output = [self.row(a, p, i, p["m"]["pad"], 6 * p["m"]["cell"]) for i in (0, 1)]
+        self.assertGreater(command.std(), 5)
+        self.assertEqual(output.std(), 0)
+
     def test_gsap_matches_hyperframes(self):
         hf_version = illustration.HF[1].split("@", 1)[1]
         pkgs = []

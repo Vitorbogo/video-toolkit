@@ -1,7 +1,8 @@
 // The `terminal` variant's window.CONTENT (content/terminal.js documents it) checked, timed and laid out. What would
 // not fit, or not stay long enough to be read, is refused: nothing scrolls and nothing is cut.
-import { before, reading, sec, seconds, stay } from './checks.ts';
-import { FPS, frames } from './frame.ts';
+import { type Landing, landsAt, readable, schedule, sec, span, stay } from './checks.ts';
+import { chars } from './cinetic/type.ts';
+import { FPS } from './frame.ts';
 import { type Box, fields, fill, MIN_TEXT, refuse } from './stage.ts';
 import { typeLines, typingLead } from './typing.ts';
 import { grid, inOut, largest, windowAt } from './window.ts';
@@ -11,6 +12,8 @@ export type LineKind = (typeof KINDS)[number];
 /** Frames from the last output to the prompt coming back, and from there to the next command starting. */
 const BACK = 8;
 const READY = 4;
+/** Frames an output takes to show, up to its own frame; from its command's, when that is closer. */
+export const SHOW = 4;
 /** Rows one line may take when it is too long for the window. */
 const MAX_WRAP = 2;
 const THERE = -1000;
@@ -21,8 +24,9 @@ export type Entry = {
   rows: string[];
   /** The frame it is there: entered, or printed. */
   f: number;
-  /** A command: the frame its prompt shows, and of each character. */
-  prompt: number;
+  /** The frame it starts to show: a command's prompt, or an output on its way in. */
+  shows: number;
+  /** A command: the frame of each character. */
   times: number[][];
   /** Rows above it. */
   row: number;
@@ -34,7 +38,8 @@ export const planTerminal = (content: unknown, box: Box) => {
   for (const k of ['title', 'prompt']) if (c[k] !== undefined && (typeof c[k] !== 'string' || !c[k].trim())) refuse(`"${k}" must be a text`);
   const title = c.title.trim();
   const prompt = (c.prompt ?? '$').trim();
-  const { enter, leave, end, until, later } = stay(c, duration);
+  const stays = stay(c, duration);
+  const { enter, leave, end } = stays;
   if (!Array.isArray(c.lines) || !c.lines.length) refuse('"lines" needs at least one line');
 
   const raw = (c.lines as unknown[]).map((line, i) => {
@@ -55,9 +60,7 @@ export const planTerminal = (content: unknown, box: Box) => {
       texts[0] = texts[0].replace(/^\s*[✓✔✗✘×]\s*/, '');
       if (!texts[0]) refuse(`${where}"${kind}" must be a text: the window draws the mark`);
     }
-    const t = seconds(o, 'at', where)!;
-    if (t > duration) refuse(`${where}"at" ${t} is past the illustration's end (${duration} s)`);
-    return { where, kind, texts, t };
+    return { where, kind, texts, t: landsAt(o, where, duration, leave) };
   });
 
   // the largest size at which no line wraps; at the smallest, a long one takes a second row
@@ -77,51 +80,43 @@ export const planTerminal = (content: unknown, box: Box) => {
     const max = room(s, l.kind);
     if (code(x, s) <= max) return [x];
     const indent = x.slice(0, x.length - x.trimStart().length);
-    const rows = fill(x.trimStart(), s, code, max - code(indent, s)).map((r) => indent + r);
+    const left = max - code(indent, s);
+    const wide = x.trimStart().split(' ').find((w) => code(w, s) > left);
+    if (wide) refuse(`${l.where}"${wide}" is ${chars(wide).length} characters in one word, ${Math.floor(left / m.cell)} fit: shorten it`);
+    const rows = fill(x.trimStart(), s, code, left).map((r) => indent + r);
     if (rows.length > MAX_WRAP) refuse(`${l.where}"${x.trim()}" takes ${rows.length} rows, ${MAX_WRAP} at most (${Math.floor(max / m.cell)} characters each): shorten it`);
     return rows;
   });
 
-  let free = enter > 0 ? frames(enter) + 12 : 0;
+  const texts = raw.map(folded);
+  const landings = raw.map(({ kind, t }, i): Landing => {
+    const lead = kind === 'run' ? typingLead(texts[i], i + 1).least : 0;
+    return { t, lines: texts[i].length, lead, gap: kind === 'run' ? BACK + READY + lead : 0, still: true };
+  });
   let row = 0;
-  const read = reading();
-  const queues: (ReturnType<typeof read> & { i: number })[] = [];
+  let entered = THERE; // the last command's frame
   const lines: Entry[] = [];
-  raw.forEach((l, i) => {
-    const { where, kind, t } = l;
-    const rows = folded(l);
+  schedule(enter, landings).forEach(({ there, f: at, earliest }, i) => {
+    const { where, kind, t } = raw[i];
+    const rows = texts[i];
     const prev = lines[i - 1];
-    const there = t <= enter;
-    let f = frames(t);
+    const f = there ? THERE : at;
     let shows = THERE;
     let times: number[][] = [];
-    if (there) {
-      if (prev && prev.f !== THERE) refuse(`${where}"at" ${t} is before the line above it`);
-      f = THERE;
-    } else {
-      if (kind === 'run') {
-        const { least, natural } = typingLead(rows, i + 1);
-        // the prompt is there from the start, or comes back once the last command is done
-        if (prev) shows = prev.f === THERE ? THERE : prev.f + BACK;
-        const from = Math.max(free, shows + READY);
-        if (before(f, from + least)) refuse(`${where}"at" ${t} is too close to what comes before it: ${sec(from + least, Math.ceil)} at the earliest`);
-        times = typeLines(rows, i + 1, Math.max(from, f - natural), f - 2).map((x) => x.times);
-      } else if (before(f, prev && prev.f !== THERE ? prev.f : free)) refuse(`${where}"at" ${t} is ${prev && prev.f !== THERE ? 'before the line above it' : `too close to "enter": ${sec(free, Math.ceil)} at the earliest`}`);
+    if (at < earliest) {
+      if (kind !== 'run' && prev && prev.f !== THERE) refuse(`${where}"at" ${t} is before the line above it`);
+      refuse(`${where}"at" ${t} is too close to ${kind === 'run' ? 'what comes before it' : '"enter"'}: ${sec(earliest, Math.ceil)} at the earliest`);
     }
-    queues.push({ ...read(i, there ? frames(enter) : f, rows.length), i });
-    lines.push({ kind, rows, f, prompt: shows, times, row });
+    if (kind === 'run') {
+      // the prompt is there from the start, or comes back once the last command is done
+      if (prev && prev.f !== THERE) shows = prev.f + BACK;
+      if (!there) times = typeLines(rows, i + 1, Math.max(earliest - landings[i].lead, f - typingLead(rows, i + 1).natural), f - 2).map((x) => x.times);
+      entered = f;
+    } else if (!there) shows = Math.max(f - SHOW, entered);
+    lines.push({ kind, rows, f, shows, times, row });
     row += rows.length;
   });
-  const late = queues.find((q) => before(end, q.done));
-  if (late) {
-    // the whole queue at once, not its first line too many
-    const { i, from, lines: n, done } = queues.findLast((q) => q.from === late.from)!;
-    const there = lines[from].f === THERE;
-    const [since, what] = there ? [frames(enter), '"enter"'] : [lines[from].f, `line ${from + 1}`];
-    const latest = end - done + since;
-    if (from === i && !there) refuse(`${raw[i].where}"at" ${raw[i].t} is less than ${sec(done - since, Math.ceil)} s before ${until}, too late to be read: ${sec(latest)} at the latest${later}`);
-    refuse(`lines ${from + 1} to ${i + 1} take ${sec(done - since, Math.ceil)} s to read one after another (${n} rows), with ${sec(end - since)} s left before ${until}: ${latest < 0 ? '' : `${what} at ${sec(latest)} at the latest, with the rest close behind it, or `}fewer rows${later}`);
-  }
+  readable(stays, landings, (a, b) => span('line', a, b), 'row');
   if (row > m.rows) refuse(`${row} rows, ${m.rows} fit: keep the lines the video talks about`);
   if (measure(title, win.ui) > win.inner - win.headPad * 2 - win.ui * 3.6) refuse(`"title" ("${title}") is too wide for the header: shorten it`);
 

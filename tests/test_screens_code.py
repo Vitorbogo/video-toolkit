@@ -5,7 +5,7 @@ looks once drawn is the opt-in tests/test_styles_lint.py's.
 
     bin/test tests.test_screens_code
 """
-import json, os, re, sys, unittest
+import json, os, random, re, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -53,21 +53,36 @@ CODE_REFUSED = [
     ("more than there are", code({"at": 2, "mark": "=", "nth": 4}), '"nth" is 4, and 3 lines have "=" at that point'),
     ("the second of one", code({"at": 2, "mark": "two", "nth": 2}), '"nth" is 2, and only one line has "two"'),
     ("nth as a text", code({"at": 2, "mark": "=", "nth": "2"}), 'step 1: "nth" must be 1 or more'),
-    ("nth of nothing", code({"at": 5, "type": "x", "nth": 2}), 'step 1: "nth" goes with "mark", "remove" or "after"'),
+    ("nth of nothing", code({"at": 5, "type": "x", "nth": 2}), 'step 1: "nth" goes with "mark", "remove", "after" or "before"'),
     ("a line already removed", code({"at": 2, "remove": "two"}, {"at": 4, "mark": "two"}), 'step 2: no line has "two"'),
     ("a line not there yet", code({"at": 2, "mark": "four"}, {"at": 5, "type": "four = 4;"}), 'step 1: no line has "four"'),
     ("through goes up", code({"at": 2, "mark": "two", "through": "one"}), 'step 1: no line from "two = 2;" on has "one" at that point'),
     ("after with a mark", code({"at": 2, "mark": "two", "after": "one"}), '"after" says where'),
     ("after with a change", code({"at": 2, "remove": "two", "add": "x", "after": "one"}), '"after" says where'),
+    ("before with a mark", code({"at": 2, "mark": "two", "before": "one"}), '"before" says where'),
+    ("before and after", code({"at": 5, "type": "x", "before": "one", "after": "one"}), 'step 1: "after" or "before", not both'),
+    ("before no line", code({"at": 5, "type": "x", "before": "four"}), 'step 1: no line has "four"'),
     ("through with typing", code({"at": 5, "type": "x", "through": "one"}), '"through" goes with'),
     ("empty text", code({"at": 5, "type": " \n "}), 'step 1: "type" must be a text'),
     ("too close to the start", code({"at": .1, "type": "four = 4;"}), 'step 1: "at" 0.1 is too close to what comes before it: 0.47 at the earliest'),
     ("28 characters typed faster than can be followed", code({"at": .5, "type": "x" * 28}), "0.6 at the earliest"),
     ("too close to the step above", code({"at": 2, "add": "a"}, {"at": 2.3, "mark": "two"}), 'step 2: "at" 2.3 is too close to what comes before it: 2.5 at the earliest'),
-    ("a highlight gone at once", code({"at": 2, "mark": "one"}, {"at": 2.9, "mark": "two"}), 'step 2: "at" 2.9 is too close to the highlight before it, which stays 1 s at least: 3 at the earliest'),
+    ("a highlight gone at once", code({"at": 2, "mark": "one"}, {"at": 2.9, "mark": "two"}), 'step 2: "at" 2.9 is too close to the highlight before it, which stays 1 s at least: 3 at the earliest, or one highlight over both, with "through"'),
     ("a highlight gone for the typing", code({"at": 2, "mark": "one"}, {"at": 3.4, "type": "x"}), "which stays 1 s at least: 3.47 at the earliest"),
     ("during the entrance", code({"at": 2.3, "mark": "one"}, enter=2), "too close to what comes before it: 2.4 at the earliest"),
-    ("lines on close words", code({"at": 17.9, "add": "a\nb\nc\nd"}, {"at": 18.7, "add": "e"}), 'step 2: "at" 18.7 is too late to be read before the illustration ends (20 s), with the lines of step 1 still being read'),
+    ("lines on close words", code({"at": 17.9, "add": "a\nb\nc\nd"}, {"at": 18.7, "add": "e"}), 'steps 1 to 2 take 2.34 s to read one after another (5 lines), with 2.1 s left before the illustration ends (20 s): move steps 1 to 2 0.24 s earlier, or fewer lines'),
+    ("three steps in the queue", code({"at": 5, "add": rows(6)}, {"at": 5.8, "add": "a"}, {"at": 6.6, "add": "b"}, code="one", leave=8),
+     'steps 1 to 3 take 3.34 s to read one after another (8 lines), with 3 s left before "leave" (8): move steps 1 to 3 0.34 s earlier, or fewer lines, or a later "leave"'),
+    ("no room to move the queue", code({"at": .5, "add": rows(6)}, {"at": 1.3, "add": "a"}, code="one", leave=3),
+     'with 2.5 s left before "leave" (3): fewer lines, or a later "leave"'),
+    ("the code there at enter", code(code=rows(11), enter=5, leave=6.1),
+     'the code already there takes 4.34 s to read (11 lines), with 1.1 s left before "leave" (6.1): "enter" at 1.76 at the latest, or fewer lines, or a later "leave"'),
+    ("the code there from the start", code(code=rows(11), leave=4.3), 'with 4.3 s left before "leave" (4.3): fewer lines, or a later "leave"'),
+    ("a step over code still being read", code({"at": 2, "add": "a"}, code=rows(10), leave=4.2),
+     'the code already there and step 1 take 4.34 s to read one after another (11 lines), with 4.2 s left before "leave" (4.2): fewer lines'),
+    ("a step after leave", code({"at": 6, "mark": "one"}, leave=5), 'step 1: "at" 6 is not before "leave" (5)'),
+    ("a step that can go nowhere", code({"at": .4, "add": "a"}, code="one", leave=1.2), 'too late to be read: a later "leave"'),
+    ("no time at all", code(leave=.5), '"enter" 0 is less than 1 s before "leave" (0.5), too late to be read: a later "leave"'),
     ("a backtick of its own", "window.CONTENT = { file: 'a.ts', steps: [], code: `a = `b`; ${c}` };", "an unescaped backtick or ${ in the code"),
     ("a template's name", "window.CONTENT = { file: 'a.ts', steps: [], code: `a ${user}` };", "write \\` and \\${"),
     ("out of order", code({"at": 5, "mark": "one"}, {"at": 2, "mark": "two"}), "too close to the highlight before it"),
@@ -101,11 +116,14 @@ TERM_REFUSED = [
     ("no time to read it", term({"at": 19.5, "print": "a"}), "too late to be read: 19 at the latest"),
     ("gone with the window", term({"at": 5, "print": "a"}, leave=5.5), '4.5 at the latest, or a later "leave"'),
     ("no time to read two rows", term({"at": 18.8, "print": "a\nb"}), "less than 1.34 s before the illustration ends (20 s), too late to be read: 18.66 at the latest"),
-    ("no time to read nine lines", term(*[{"at": 19, "print": "a"}] * 9), "lines 1 to 9 take 3.67 s to read one after another (9 rows), with 1 s left before the illustration ends (20 s): line 1 at 16.33 at the latest"),
+    ("no time to read nine lines", term(*[{"at": 19, "print": "a"}] * 9), "lines 1 to 9 take 3.67 s to read one after another (9 rows), with 1 s left before the illustration ends (20 s): move lines 1 to 9 2.67 s earlier, or fewer rows"),
+    ("nine lines with no time for them", term(*[{"at": 3, "print": "a"}] * 9, leave=3.5), 'with 0.5 s left before "leave" (3.5): fewer rows, or a later "leave"'),
+    ("a line after leave", term({"at": 1, "print": "a"}, {"at": 6, "print": "b"}, leave=5), 'line 2: "at" 6 is not before "leave" (5)'),
+    ("there on the word that opens it", term(*[{"at": 18, "print": "a"}] * 9, enter=18), 'move "enter" and lines 1 to 9 1.67 s earlier'),
     ("lines on close words", term({"at": 18, "print": "a\nb\nc"}, {"at": 18.4, "print": "d"}, {"at": 18.8, "ok": "e"}, {"at": 19, "ok": "f"}), "lines 1 to 4 take 2.67 s to read one after another (6 rows), with 2 s left"),
     ("too much there at once", term(*[{"at": 0, "print": "a"}] * 9, enter=18), '"enter" at 16.33 at the latest'),
     ("over two rows", term({"at": 5, "print": "word " * 14}), "takes 3 rows, 2 at most (28 characters each)"),
-    ("a word too wide", term({"at": 5, "print": "x" * 29}), "a word wider than its line"),
+    ("a word too wide", term({"at": 5, "print": "ok"}, {"at": 6, "print": "  see " + "x" * 27}), 'line 2: "' + "x" * 27 + '" is 27 characters in one word, 26 fit: shorten it'),
     ("too many rows", term({"at": 5, "print": rows(12)}), "12 rows, 11 fit"),
     ("a prompt too wide", term({"at": 5, "run": "ls"}, prompt="~/projects/login-service $"), '"prompt"'),
     ("a title too wide", term({"at": 5, "run": "ls"}, title="the login service of the shop"), '"title"'),
@@ -143,6 +161,63 @@ class Refused(unittest.TestCase):
             term(*[{"at": 16.33, "print": "a"}] * 9), term(*[{"at": 0, "print": "a"}] * 9, enter=16.33),
             term({"at": 1, "run": "ls"}, {"at": 1.57, "print": "a"}, {"at": 2.17, "run": "ls"})])
 
+    def test_ordinary_talk_over_code_that_stays_is_accepted(self):
+        self.accepted("code", [
+            code({"at": 1, "mark": "x1", "through": "x9"}, code=rows(11), leave=4.34),
+            code({"at": .5, "mark": "x1"}, {"at": 2, "mark": "x5"}, {"at": 3.4, "mark": "x9"}, code=rows(11), leave=4.4),
+            code({"at": 2, "remove": "x3", "add": "y"}, code=rows(10), leave=4.4)])
+
+    def test_the_moves_it_names_are_accepted(self):
+        """Any time or move named for what is read too late, over contents made at random, works as it is written."""
+        rnd, cases = random.Random(175), []
+        for n in range(3000):
+            variant = ("code", "terminal")[n % 2]
+            enter = rnd.choice([0, 0, round(rnd.uniform(.1, 4), 2)])
+            t, items = enter + rnd.choice([0, .4, .7, 1.5]), []
+            for _ in range(rnd.randint(0 if variant == "code" else 1, 4)):
+                k = rnd.choice(["mark", "add", "type"] if variant == "code" else ["run", "print", "ok"])
+                text = "one" if k == "mark" else "ls" if k == "run" else rows(rnd.randint(1, 3), "y")
+                items.append({"at": round(t, 2), k: text})
+                t += rnd.uniform(0, 1.6)
+            c = {"enter": enter} if enter else {}
+            if rnd.random() < .5:
+                c["leave"] = round(max(enter + 1, t + rnd.uniform(-.5, 1.5)), 2)
+            c.update({"file": "a.ts", "code": "one\n" + rows(rnd.randint(1, 9)), "steps": items} if variant == "code"
+                     else {"title": "shell", "lines": items})
+            cases.append((variant, c, round(max(enter + 1, c.get("leave", 0), t) + rnd.uniform(.1, 1.5), 2)))
+        # tall enough for every line: only the times can be wrong
+        ask = lambda cases: run([{"variant": v, "content": "window.CONTENT = " + json.dumps(c), "box": {**VERTICAL, "h": 2000, "duration": d},
+                                  "check": True} for v, c, d in cases])
+        moved, kinds = [], {"steps": 0, "latest": 0, "enter": 0, "both": 0, "none": 0}
+        for (v, c, d), r in zip(cases, ask(cases), strict=True):
+            why = r.get("refused", "")
+            self.assertNotRegex(why, r"(^|\s)-\d")
+            if not re.search("to read|to be read", why):
+                self.assertRegex(why, "^$|too close|is not before")
+                continue
+            items = c["steps" if v == "code" else "lines"]
+            group = re.search(r'move ("enter" and )?(?:step|line)s? (\d+)(?: to (\d+))? ([\d.]+) s earlier', why)
+            latest = re.search(r'("enter" at )?([\d.]+) at the latest', why)
+            if group:
+                first, last, by = int(group[2]), int(group[3] or group[2]), float(group[4])
+                items = [{**x, "at": round(x["at"] - by, 2)} if first <= i <= last else x for i, x in enumerate(items, 1)]
+                c = {**c, **({"enter": round(c["enter"] - by, 2)} if group[1] else {})}
+                kinds["both" if group[1] else "steps"] += 1
+            elif latest and latest[1]:
+                c = {**c, "enter": float(latest[2])}
+                kinds["enter"] += 1
+            elif latest:
+                items = items[:-1] + [{**items[-1], "at": float(latest[2])}]
+                kinds["latest"] += 1
+            else:
+                self.assertRegex(why, 'fewer|a longer illustration|a later "leave"')
+                kinds["none"] += 1
+                continue
+            moved.append((v, {**c, "steps" if v == "code" else "lines": items}, d, why))
+        self.assertGreater(min(kinds.values()), 20, kinds)
+        for (v, c, d, why), r in zip(moved, ask([m[:3] for m in moved]), strict=True):
+            self.assertNotIn("refused", r, (why, c, d))
+
     def test_what_style_md_says_fits_does_and_not_one_more(self):
         with open(os.path.join(screens_node.STYLE, "style.md"), encoding="utf-8") as f:
             table = {k: [int(x) for x in re.findall(r"\d+", line)]
@@ -163,7 +238,7 @@ class Refused(unittest.TestCase):
             ok, more, wide = plans("terminal", [term({"at": 5, "print": t}) for t in (out, out + "\nz", "x" * (w + 1))], box)
             self.assertEqual(ok["plan"]["m"]["s"], 40)
             self.assertIn(f"{n + 1} rows", more["refused"])
-            self.assertIn("wider than its line", wide["refused"])
+            self.assertIn(f"{w} fit", wide["refused"])
             ok, wide = plans("terminal", [term({"at": 9, "run": "x" * k}) for k in (cmd, cmd + 1)], box)
             self.assertEqual(len(ok["plan"]["lines"][0]["rows"]), 1)
             self.assertIn("refused", wide)
@@ -182,6 +257,15 @@ class Refused(unittest.TestCase):
         self.assertEqual([(k["from"], k["to"]) for k in p["marks"]], [(3, 5), (0, 2), (4, 4)])
         self.assertEqual([(k["from"], k["to"]) for k in q["marks"]], [(4, 4)])
         self.assertEqual(q["rows"][6]["text"], "// end")
+
+    def test_a_line_goes_above_the_first_one(self):
+        two = "save();\nsave();"
+        p, q, r = self.accepted("code", [
+            code({"at": 5, "type": "import a;", "before": "one"}), code({"at": 5, "add": "x", "before": "save();", "nth": 2}, code=two),
+            code({"at": 2, "remove": "one"}, {"at": 5, "add": "x", "before": "two"})])
+        self.assertEqual([x["text"] for x in p["rows"]], ["import a;", "one = 1;", "two = 2;", "three = 3;"])
+        self.assertEqual([x["text"] for x in q["rows"]], ["save();", "x", "save();"])
+        self.assertEqual([x["text"] for x in r["rows"]], ["one = 1;", "x", "two = 2;", "three = 3;"])
 
     def test_the_gutter_is_as_wide_as_the_highest_number(self):
         """Nine lines and a change: ten rows, and no number over 9."""
@@ -377,12 +461,20 @@ class Motion(unittest.TestCase):
                 if x["kind"] != "run":
                     continue
                 n += 1
-                self.assertGreaterEqual(x["times"][0][0], x["prompt"] + 4)
+                self.assertGreaterEqual(x["times"][0][0], x["shows"] + 4)
                 self.assertLess(x["times"][-1][-1], x["f"])
                 if prev:
-                    self.assertGreater(x["prompt"], prev["f"])
+                    self.assertGreater(x["shows"], prev["f"])
             self.assertEqual(r["plan"]["back"]["row"], sum(len(x["rows"]) for x in lines))
         self.assertEqual(n, 4)
+
+
+    def test_an_output_shows_from_its_command_on(self):
+        """On its command's own `at` too: nothing is printed while the command is still being typed."""
+        r, = run([{"variant": "terminal", "box": VERTICAL, "content": term(
+            {"at": 2, "run": "ls"}, {"at": 2, "print": "a"}, {"at": 2.05, "print": "b"}, {"at": 5, "ok": "c"})}])
+        self.assertEqual([x["shows"] for x in r["plan"]["lines"][1:]], [60, 60, 146])
+        self.assertLess(r["plan"]["lines"][0]["times"][-1][-1], 60)
 
 
 @unittest.skipUnless(node_reads_types(), NEEDS)

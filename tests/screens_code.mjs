@@ -27,12 +27,14 @@ const contrasts = (L) => {
   return out;
 };
 
-answer(({ variant, content, box, lines, file, brand, window }) => {
+// `check`: only whether the content is refused
+answer(({ variant, content, box, lines, file, brand, window, check }) => {
   if (window) return window.frames.map((f) => presence(window.enter, window.leave, f, 40));
   if (lines) return tokenize(lines, file);
   if (brand) return contrasts(brand);
   const stage = { ...box, measure, code: measure };
-  if (variant === 'terminal') return { plan: planTerminal(load(content, variant), stage) };
-  const plan = planCode(load(content, variant), stage);
+  const plan = (variant === 'terminal' ? planTerminal : planCode)(load(content, variant), stage);
+  if (check) return {};
+  if (variant === 'terminal') return { plan };
   return { plan, frames: Array.from({ length: Math.round(box.duration * 30) }, (_, f) => codeFrame(plan, f)) };
 });
