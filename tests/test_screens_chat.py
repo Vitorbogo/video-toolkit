@@ -170,16 +170,17 @@ class Motion(unittest.TestCase):
     def setUpClass(cls):
         with open(EXAMPLE, encoding="utf-8") as f:
             example = f.read()
-        long = content(them(0, "Hello! How can I help you today?"), me(3, THREE_LINES), me(4.5, "Is that fine?"),
-                       them(6, "It went down this morning and is running again now"), me(8, "Great"),
-                       them(9.5, "It is back"), them(11, "Shall I send a report at six?"), me(13, "Yes, please!"),
-                       day="Today", read="Read")
-        cases = [(js, box) for js in (example, long) for box in (VERTICAL, WIDE)]
+        long = lambda mine, theirs: content(
+            them(0, "Hello! How can I help you today?"), me(3, mine), me(4.5, "Is that fine?"), them(6, theirs), me(8, "Great"),
+            them(9.5, "It is back"), them(11, "Shall I send a report at six?"), me(13, "Yes, please!"), day="Today", read="Read")
+        down = "It went down this morning and is running again now"
+        cases = [(example, VERTICAL), (example, WIDE), (long(THREE_LINES, down), VERTICAL), (long(THREE_WIDE, down + ", with every message sent"), WIDE)]
         cls.runs = run([{"content": js, "box": box} for js, box in cases])
         for r in cls.runs:
             assert "plan" in r, r
-        lines = {(m["me"], len(m["lines"])) for m in cls.runs[2]["plan"]["msgs"]}
-        assert {(True, 1), (True, 3), (False, 3)} <= lines, lines  # the fixture is what its description says
+        for r in cls.runs[2:]:  # the fixture is what its description says
+            lines = {(m["me"], len(m["lines"])) for m in r["plan"]["msgs"]}
+            assert {(True, 1), (True, 3), (False, 3)} <= lines, lines
 
     def each(self, kind):
         """(plan, message, its frames as (frames since it was sent or arrived, box))."""
