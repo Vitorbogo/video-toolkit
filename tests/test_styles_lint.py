@@ -185,8 +185,8 @@ class StylesLint(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             a, p = self.shot(tmp, "terminal", {"title": "a", "lines": [{"at": 2, "run": "aaaa"}, {"at": 2, "print": "aaaa"}]}, 1.9)
         command, output = [self.row(a, p, i, p["m"]["pad"], 6 * p["m"]["cell"]) for i in (0, 1)]
-        self.assertGreater(command.std(), 5)
-        self.assertEqual(output.std(), 0)
+        self.assertGreater(command.std((0, 1)).max(), 5)
+        self.assertEqual(output.std((0, 1)).max(), 0)
 
     def test_gsap_matches_hyperframes(self):
         hf_version = illustration.HF[1].split("@", 1)[1]
