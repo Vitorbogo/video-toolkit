@@ -23,8 +23,9 @@ function isActive(session) {
   steps: [
     // mark: highlights that line at `at`, until the next step
     // through: the last of several lines, the first with that text from `mark` down
+    // tone: "bad" in red, for the line that is wrong; "good" in green, for one that is right (default: it only points)
     { at: 1.8, mark: "return age" },
-    { at: 3.8, mark: "0.25 * HOUR" },
+    { at: 3.8, mark: "0.25 * HOUR", tone: "bad" },
     // remove and add: a change, shown as a diff at `at` (either one can go alone; add takes `after` or `before`,
     // as type does)
     { at: 6, remove: "0.25 * HOUR", add: "const MAX_AGE = 8 * HOUR;" },

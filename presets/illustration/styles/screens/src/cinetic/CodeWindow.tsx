@@ -72,12 +72,13 @@ export const CodeWindow: React.FC<{ L: Look; plan: CodePlan }> = ({ L, plan }) =
         {marks.map((k, i) => {
           const { width, opacity } = markAt(k, frame);
           const top = lines[k.from].top;
+          const [ground, bar] = k.tone === 'bad' ? [C.removed, L.danger] : k.tone === 'good' ? [C.added, L.success] : [C.band, L.accent];
           return width > 0 && opacity > 0 && (
             <div key={i} style={{ ...line, top, height: lines[k.to].top + lines[k.to].height - top, opacity }}>
               {fillsOf(k, lines).map((b) => (
-                <div key={b.top} style={{ ...line, top: b.top - top, height: b.height, background: C.band, opacity: b.opacity, transformOrigin: '0 50%', transform: `scaleX(${width})` }} />
+                <div key={b.top} style={{ ...line, top: b.top - top, height: b.height, background: ground, opacity: b.opacity, transformOrigin: '0 50%', transform: `scaleX(${width})` }} />
               ))}
-              <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: m.s * 0.16, background: L.accent }} />
+              <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: m.s * 0.16, background: bar }} />
             </div>
           );
         })}

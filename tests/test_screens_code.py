@@ -54,6 +54,8 @@ CODE_REFUSED = [
     ("the second of one", code({"at": 2, "mark": "two", "nth": 2}), '"nth" is 2, and only one line has "two"'),
     ("nth as a text", code({"at": 2, "mark": "=", "nth": "2"}), 'step 1: "nth" must be 1 or more'),
     ("nth of nothing", code({"at": 5, "type": "x", "nth": 2}), 'step 1: "nth" goes with "mark", "remove", "after" or "before"'),
+    ("no such tone", code({"at": 2, "mark": "two", "tone": "red"}), 'step 1: "tone" must be "bad" or "good"'),
+    ("a tone on a change", code({"at": 2, "remove": "two", "tone": "bad"}), 'step 1: "tone" goes with "mark"'),
     ("a line already removed", code({"at": 2, "remove": "two"}, {"at": 4, "mark": "two"}), 'step 2: no line has "two"'),
     ("a line not there yet", code({"at": 2, "mark": "four"}, {"at": 5, "type": "four = 4;"}), 'step 1: no line has "four"'),
     ("through goes up", code({"at": 2, "mark": "two", "through": "one"}), 'step 1: no line from "two = 2;" on has "one" at that point'),

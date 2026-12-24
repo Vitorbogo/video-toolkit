@@ -25,8 +25,11 @@ export type Row = {
   /** Removed: the number it had, and keeps. */
   was?: number;
 };
+/** What a highlight says of its lines: these are wrong, or right. Without one it only points at them. */
+const TONES = ['bad', 'good'] as const;
+export type Tone = (typeof TONES)[number];
 /** Lines `from` to `to` (indexes) highlighted from `f` until the next step starts. */
-export type Mark = { from: number; to: number; f: number; until: number };
+export type Mark = { from: number; to: number; f: number; until: number; tone?: Tone };
 
 const THERE = -1000;
 const block = (o: Record<string, any>, k: string, where: string): string[] => {
@@ -71,13 +74,13 @@ export const planCode = (content: unknown, box: Box) => {
   const landings: Landing[] = rows.length ? [{ t: 0, lines: rows.length, lead: 0, gap: 0, still: true }] : [];
   const there = landings.length;
   let lit = false;
-  const marks: { rows: Row[]; f: number; until: number }[] = [];
+  const marks: { rows: Row[]; f: number; until: number; tone?: Tone }[] = [];
   const instants: number[] = [];
   let most = rows.length;
   (c.steps as unknown[]).forEach((raw, i) => {
     const name = `step ${i + 1}`;
     const where = `${name}: `;
-    const o = fields(raw, name, ['at'], ['type', 'after', 'before', 'mark', 'through', 'remove', 'add', 'nth']);
+    const o = fields(raw, name, ['at'], ['type', 'after', 'before', 'mark', 'through', 'tone', 'remove', 'add', 'nth']);
     const kinds = [o.type !== undefined, o.mark !== undefined, o.remove !== undefined || o.add !== undefined];
     if (kinds.filter(Boolean).length !== 1) refuse(`${where}needs one of "type", "mark", or "remove" and "add"`);
     const t = landsAt(o, where, duration, leave);
@@ -85,6 +88,8 @@ export const planCode = (content: unknown, box: Box) => {
     if (place.length > 1) refuse(`${where}"after" or "before", not both`);
     if (place.length && (o.mark !== undefined || o.remove !== undefined)) refuse(`${where}"${place[0]}" says where "type" or "add" puts new lines; with "remove" they take its place`);
     if (o.through !== undefined && o.mark === undefined && o.remove === undefined) refuse(`${where}"through" goes with "mark" or "remove": the last of several lines`);
+    if (o.tone !== undefined && o.mark === undefined) refuse(`${where}"tone" goes with "mark": a change is already red and green`);
+    if (o.tone !== undefined && !TONES.includes(o.tone)) refuse(`${where}"tone" must be "bad" or "good"`);
     if (o.nth !== undefined && !(Number.isInteger(o.nth) && o.nth >= 1)) refuse(`${where}"nth" must be 1 or more: which of the lines alike, from the top`);
     if (o.nth !== undefined && o.mark === undefined && o.remove === undefined && !place.length) refuse(`${where}"nth" goes with "mark", "remove", "after" or "before": which of the lines alike`);
 
@@ -108,7 +113,7 @@ export const planCode = (content: unknown, box: Box) => {
     const start = Math.max(free, f - opening - typing.natural);
     for (const m of marks) m.until = Math.min(m.until, start);
 
-    if (o.mark !== undefined) marks.push({ rows: range('mark'), f, until: Infinity });
+    if (o.mark !== undefined) marks.push({ rows: range('mark'), f, until: Infinity, tone: o.tone });
     else {
       const gone = o.remove === undefined ? [] : range('remove');
       const spot = o.before !== undefined ? rows.indexOf(find(o, 'before', where))
@@ -155,7 +160,7 @@ export const planCode = (content: unknown, box: Box) => {
   const seen = end / FPS - 0.01;
   return {
     win, m, h, y: (box.h - h) / 2, file, first, digits, rows, ...inOut(enter, leave),
-    marks: marks.map(({ rows: on, f, until: u }): Mark => ({ from: rows.indexOf(on[0]), to: rows.indexOf(on[on.length - 1]), f, until: u === Infinity ? 1e6 : u })),
+    marks: marks.map(({ rows: on, f, until: u, tone }): Mark => ({ tone, from: rows.indexOf(on[0]), to: rows.indexOf(on[on.length - 1]), f, until: u === Infinity ? 1e6 : u })),
     instants: [...instants, seen].map((t) => Math.min(t, seen)),
   };
 };

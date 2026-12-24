@@ -25,7 +25,7 @@ export type Brand = Pick<Look, 'surface' | 'ink' | 'muted' | 'accent' | 'success
 
 /** The editor's and the terminal's: grounds (a highlighted, an added and a removed line) and what is written on them. */
 export const codeColors = (L: Brand) => {
-  const band = mixColor(L.surface, L.accent, 0.16);
+  const band = mixColor(L.surface, L.muted, 0.22);
   const added = mixColor(L.surface, L.success, 0.16);
   const removed = mixColor(L.surface, L.danger, 0.18);
   const on = (c: string) => readable(c, L.ink, [L.surface, band, added, removed]);

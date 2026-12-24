@@ -49,7 +49,8 @@ a copy of a real product. The window is a React component; the video's content i
 - Colors: `surface` window, `line` borders, `accent` for the author's own messages (its text in `ground`, `surface` or
   `ink`, whichever reads best: `init` picks it and warns when none reaches 4.5:1; say it to the author, only another
   accent fixes it), `surface` mixed with `muted` for the other side's, `success` for the presence dot.
-  In `code` and `terminal`: `accent` keywords, the prompt and the highlight, `success` strings, added lines and
+  In `code` and `terminal`: `accent` keywords, the prompt and the highlight's bar (its fill is `surface`
+  mixed with `muted`; with a `tone`, both are `danger` or `success`), `success` strings, added lines and
   successes, `danger` removed lines and errors, each moved towards `ink` until it reads (4.5:1) on every ground. An
   added or a removed line also has its sign, a success or an error its mark.
 
