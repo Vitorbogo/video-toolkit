@@ -12,8 +12,8 @@
 `init` scaffolds videos/<name>/illustration/ from a style; `duration` gives that project another length once the cuts
 change, #root and the clips that last all of it, and touches nothing else (what appears when is the timeline's, or
 content.js's, to change), but names on stderr the clips that start later and ran to the old end; `recolor` gives it the video's colors as they are
-now (edit.json "palette", src/vtk/palette.py): only the colors of its assets/brand.css, its content kept, and the
-illustration.mp4 drawn in the old ones deleted; `previews` (contact sheets of every
+now (edit.json "palette", src/vtk/palette.py): only the colors of its assets/brand.css, each printed old -> new, every
+other byte of the project kept, and the illustration.mp4 drawn in the old ones moved to illustration.old-N.mp4; `previews` (contact sheets of every
 style x variant in the author's brand, or in it with --palette's colors, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
@@ -262,11 +262,12 @@ def _rewrite(html, variant, duration, panel):
     return html.replace("{{panel-w}}", str(panel.w)).replace("{{panel-h}}", str(panel.h))
 
 
-def scaffold(project, style, variant, duration, brand, ground, panel, force=False, palette=None):
+def scaffold(project, style, variant, duration, brand, ground, panel, force=False, record=None):
     """Build the project in a sibling temp folder and swap it in only when everything worked. `panel`: its Panel
-    (panel_of), the size HyperFrames inits and the example is sized to. `palette`: the name brand.css records.
+    (panel_of), the size HyperFrames inits and the example is sized to. `record`: its style.json (None: none, a
+    catalog render).
 
-    Every check (variant, whiteboard contrast, font files) runs before anything is touched; a failure
+    Every check (variant, contrast, font files) runs before anything is touched; a failure
     later (HyperFrames init, a copy) leaves the existing project as it was and removes the temp folder.
     """
     vs = available_variants(style, brand)
@@ -276,7 +277,7 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
             hint = " ('brand' needs styles.whiteboard.board in the author's brand.json)"
         raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}{hint}")
     extra = {**style_vars(brand, ground, style, variant), **panel.css_vars()}
-    brand_mod.check_fonts(brand)
+    brand_mod.check_fonts(brand); brand_mod.text_vars(brand, ground)  # refuses an accent_text that doesn't read
     tmp, old = project + ".new", project + ".old"
     if os.path.exists(old):  # a crash mid-swap in an earlier run: the old project is the one to keep
         if os.path.exists(project):
@@ -308,7 +309,8 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
             shutil.copyfile(content, os.path.join(built, "content.js"))
         if page_source(style):
             jsbundle.bundle(page_source(style), os.path.join(assets, "page.js"))
-        brand_mod.write_css(brand, ground, assets, extra, palette)
+        brand_mod.write_css(brand, ground, assets, extra)
+        if record is not None: write_record(built, record)
         if os.path.exists(project):
             os.rename(project, old)
         try:
@@ -346,9 +348,7 @@ def set_duration(name, duration):
     with open(page, encoding="utf-8") as f:
         old = f.read()
     html = _set_duration(old, duration, page)
-    with open(page + ".tmp", "w", encoding="utf-8") as f:
-        f.write(html)
-    os.replace(page + ".tmp", page)
+    write_whole(page, html)
     if html != old:
         for line, tag in _late_clips(old):
             print(f"warning: this clip ran to the old end and keeps its times, change them by hand: index.html:{line}: {tag}", file=sys.stderr)
@@ -361,42 +361,79 @@ def init(name, style, variant, duration, force=False):
     project = v.path("illustration")
     panel = panel_of(v.preset())  # a camera-only preset exits here, before anything is built
     colors = palette.of_video(v)
-    scaffold(project, style, variant, duration, colors.brand, colors.ground, panel, force, colors.name)
-    with open(os.path.join(project, "style.json"), "w", encoding="utf-8") as f:
-        json.dump({"style": style, "variant": variant,
-                   "created": datetime.date.today().isoformat()}, f, indent=2)
+    scaffold(project, style, variant, duration, colors.brand, colors.ground, panel, force,
+             {"style": style, "variant": variant, "created": datetime.date.today().isoformat(),
+              "drawn": palette.drawn(colors)})
     return project
 
 
+def write_whole(path, text):
+    """The file whole or not at all, its line ends as in `text`: a project's files are the only copy of what was edited
+    in them by hand."""
+    with open(path + ".tmp", "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def write_record(project, record):
+    write_whole(os.path.join(project, "style.json"), json.dumps(record, indent=2))
+
+
+def read_record(project):
+    """A project's style.json, its style and variant ones the catalog has (SystemExit naming the file otherwise). None
+    on disk: made before the catalog, when there was only cards."""
+    path = os.path.join(project, "style.json")
+    if not os.path.exists(path): return {"style": "cards", "variant": "default"}
+    record = workspace.load(path)
+    if not isinstance(record, dict): raise SystemExit(f"illustration: {path} must be a JSON object")
+    for key, known in (("style", styles), ("variant", lambda: variants(record["style"]))):
+        if record.get(key) not in known():
+            raise SystemExit(f"illustration: {path}: \"{key}\" is {record.get(key)!r}, not one of "
+                             f"{', '.join(known())}: set the one it was made with")
+    return record
+
+
+def set_aside(mp4):
+    """mp4 moved to the first free <its name>.old-N.mp4 next to it -> that path."""
+    n = 1
+    while os.path.exists(to := f"{os.path.splitext(mp4)[0]}.old-{n}.mp4"): n += 1
+    os.rename(mp4, to)
+    return to
+
+
 def recolor(name):
-    """A video's project in the video's colors as they are now (its palette, else the author's brand): only the colors
-    in assets/brand.css (brand.recolor_css), never the content. The illustration.mp4 rendered in the old ones is
-    deleted, as render.py does with a clean.mp4 that no longer matches. Returns the brand.css."""
+    """A video's project in the video's colors as they are now (its palette, else the author's brand): the colors in
+    assets/brand.css, in place (brand.recolor_css), and the record of them in style.json; never the content. Prints each
+    color it changed. An illustration.mp4 with a color that changed is moved aside first (set_aside), so a run cut
+    short leaves none that passes as current. Returns the brand.css."""
     v = video_of(name).require()
     project = v.path("illustration")
-    css = os.path.join(project, "assets", "brand.css")
-    if not os.path.exists(css):
-        raise SystemExit(f"illustration: {css} doesn't exist; run `init` first")
-    colors = palette.of_video(v)
-    record = os.path.join(project, "style.json")  # none: made before the catalog, when there was only cards
-    made = workspace.load(record) if os.path.exists(record) else {"style": "cards", "variant": "default"}
-    before = brand_mod.read_css(css)
-    brand_mod.recolor_css(css, colors.brand, colors.ground,
-                          style_vars(colors.brand, colors.ground, made["style"], made["variant"]), colors.name)
-    after, mp4 = brand_mod.read_css(css), v.path("illustration.mp4")
-    if after != before and os.path.exists(mp4):
-        os.remove(mp4)
-        print(f"removed {mp4}, drawn in the old colors: render it again", file=sys.stderr)
+    path = os.path.join(project, "assets", "brand.css")
+    if not os.path.exists(path):
+        raise SystemExit(f"illustration: {path} doesn't exist; run `init` first")
+    record, colors = read_record(project), palette.of_video(v)
+    want = brand_mod.color_vars(colors.brand, colors.ground,
+                                style_vars(colors.brand, colors.ground, record["style"], record["variant"]))
+    with open(path, encoding="utf-8", newline="") as f: old = f.read()
+    css, changed = brand_mod.recolor_css(old, want, path)
+    now, was, mp4 = palette.drawn(colors), record.get("drawn"), v.path("illustration.mp4")
+    redrawn = any(before for before, _ in changed.values()) or (isinstance(was, dict) and was.get("colors") != now["colors"])
+    if redrawn and os.path.exists(mp4):
+        print(f"{mp4} is in the old colors: moved to {set_aside(mp4)}; render it again", file=sys.stderr)
+    if changed: write_whole(path, css)
+    write_record(project, {**record, "drawn": now})
+    for name, (before, after) in changed.items():
+        print(f"--{name}: {before or '(none)'} -> {after}")
     page = os.path.join(project, "index.html")
     if os.path.exists(page):
         with open(page, encoding="utf-8") as f: lines = f.read().splitlines()
         for slot in brand_mod.TEXT_SLOTS:
-            if after[1][slot] == after[1][f"{slot}-text"]: continue
+            if want[slot] == want[f"{slot}-text"]: continue
             for n, line in enumerate(lines, 1):
                 if re.search(rf"(?<![\w-])color:\s*var\(--{slot}\)", line):
-                    print(f"warning: index.html:{n} writes in --{slot}, which doesn't read in these colors: use "
+                    print(f"warning: index.html:{n} writes in --{slot}, which is not this palette's text color: use "
                           f"--{slot}-text there: {line.strip()}", file=sys.stderr)
-    return css
+    return path
 
 
 def previews(out, brand, ground, panel, times=None):

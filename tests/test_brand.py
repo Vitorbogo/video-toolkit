@@ -136,6 +136,25 @@ class TextSlots(unittest.TestCase):
         c = brand.readable("#808080", "#000000", ["#FFFFFF"])
         self.assertIn(c, ("#767676", "#757575", "#747474"))
 
+    def test_it_reads_on_the_ground_and_on_the_surface(self):
+        """#767676 reads on white (4.54:1) and not on #EEEEEE (3.9:1), whichever of the two is which."""
+        for ground, surface in (("#FFFFFF", "#EEEEEE"), ("#EEEEEE", "#FFFFFF")):
+            b = {"colors": {"ink": "#000000", "surface": surface, "accent": "#767676", "success": "#767676"}}
+            for name, c in brand.text_vars(b, ground).items():
+                self.assertGreaterEqual(brand.contrast(c, "#EEEEEE"), 4.5, name)
+
+    def test_an_accent_text_of_the_brands_own(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "brand.json")
+            with open(p, "w") as f: json.dump({"colors": {"accent_text": "#FFD080"}}, f)
+            b = brand.load(p)
+        self.assertEqual(brand.text_vars(b, "#141B2D")["accent-text"], "#FFD080")
+        self.assertEqual(brand.color_vars(b, "#141B2D")["accent"], "#F5A623")
+        for ground, surface, on in (("#FFFFFF", "#000000", "ground"), ("#000000", "#FFFFFF", "surface")):
+            with self.assertRaises(SystemExit) as c:
+                brand.text_vars({"colors": {**b["colors"], "surface": surface}}, ground)
+            self.assertRegex(str(c.exception), rf"accent_text #FFD080 reaches 1\.\d\d:1 on {on}")
+
     def test_ink_when_nothing_before_it_reads(self):
         self.assertEqual(brand.readable("#808080", "#777777", ["#FFFFFF"]), "#777777")
 

@@ -5,6 +5,7 @@
   "ink": "#1D1D1A",
   "muted": "#64645C",
   "accent": "#FFC021",
+  "accent_text": "#8F5600",
   "success": "#17834A",
   "danger": "#CC2F26"
 }

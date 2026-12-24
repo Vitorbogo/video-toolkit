@@ -7,7 +7,7 @@ import ast, contextlib, glob, io, json, os, re, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand, thumb, video as workspace
+from vtk import authors, brand, palette, thumb, video as workspace
 
 
 def write(path, content):
@@ -115,8 +115,8 @@ class Resolve(Profiles):
             with self.assertRaises(SystemExit) as e: call()
             self.assertIn("voice.md", str(e.exception))
 
-    def test_flat_profile_may_keep_its_fonts_and_luts(self):
-        self.flat(); write(os.path.join(self.dir, "luts", "warm.cube"), "")
+    def test_flat_profile_may_keep_its_fonts_luts_and_palettes(self):
+        self.flat(); write(os.path.join(self.dir, "luts", "warm.cube"), ""); write(os.path.join(self.dir, "palettes", "sand.json"), {})
         self.assertTrue(authors.is_flat())
         self.assertEqual(authors.root(), self.dir)
 
@@ -190,6 +190,13 @@ class Migrate(Profiles):
             if rel != "brand.json": self.assertEqual(after[rel], before[rel])
         self.assertFalse(authors.is_flat())
         self.assertEqual(authors.root(), d)
+
+    def test_a_flat_profiles_palettes_work_before_and_after(self):
+        with open(os.path.join(palette.DIR, "navy.json"), encoding="utf-8") as f: navy = json.load(f)
+        self.flat(); write(os.path.join(self.dir, "palettes", "sand.json"), dict(navy, ground="#201810"))
+        self.assertEqual(palette.load("sand")["ground"], "#201810")
+        authors.migrate("ana")
+        self.assertEqual(palette.load("sand", "ana")["ground"], "#201810")
 
     def test_points_the_brand_fonts_at_the_new_folder(self):
         self.flat()

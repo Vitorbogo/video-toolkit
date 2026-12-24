@@ -3,23 +3,26 @@ colors from a Colors, and none merges a palette by itself.
 
 A palette is a named set of colors, picked per video: "palette": "graphite" in its edit.json. The file is
 presets/palettes/<name>.json, or the author's own, profile/<author>/palettes/<name>.json (src/vtk/authors.py finds it;
-it wins over a shipped one of the same name): the seven color slots of src/vtk/brand.py plus "ground", all of them.
+it wins over a shipped one of the same name; the name is a slug, like an author's): the seven color slots of
+src/vtk/brand.py plus "ground", all of them, and, if its accent looks wrong as text, "accent_text" (brand.OPTIONAL).
 
 Order: the default brand, then the author's brand.json, then the palette. Colors only: the fonts and "styles" (the
 whiteboard's own board) stay the author's. What a palette sets:
   - the background: the preset's canvas.bg, from "ground" (the illustrations' --ground is read from there);
   - the brand's color slots: illustrations, the hook, the pip's frame;
   - the captions: subtitles.highlight from "accent", subtitles.outline_color from the darker of "ground" and "ink", so
-    the text, which keeps the preset's color (white), reads on a light palette too.
+    the text, which keeps the preset's color (white), reads on a light palette too; and subtitles.descender_room, the
+    room for the whole of that outline under a "g" (src/vtk/captions.py), which shows on a ground of another color.
 Without a palette the preset and the brand are the ones their files give, unchanged (a neutral default).
 The covers (src/vtk/thumb.py) never follow it: a channel's grid keeps the author's brand.
 
 Craft rules, refused by load(): "ink" and "muted" read (brand.READ, 4.5:1) on "ground" and on "surface", where every style
-writes them. "accent" need not: a style writes text in it through --accent-text (brand.text_vars).
+writes them, and so does an "accent_text". "accent" need not: a style writes text in it through --accent-text
+(brand.text_vars).
 Refused by Colors: a palette next to a preset.json of the video's own that sets one of SETS (only one can win).
 
-In code: of(preset_path, author, name) and of_video(v, preset_path) -> Colors; stale_illustration(v, colors) -> why the
-video's illustration is not in its colors, or None.
+In code: of(preset_path, author, name) and of_video(v, preset_path) -> Colors; drawn(colors) -> what an illustration
+drawn in them records in its style.json; stale_illustration(v, colors) -> why the video's is not in its colors, or None.
 """
 import functools, glob, os, re
 
@@ -43,26 +46,27 @@ def names(author=None):
 
 def load(name, author=None):
     """The palette `name` -> {slot: "#RRGGBB"}, "ground" and the brand's color slots. SystemExit naming what is wrong:
-    an unknown name, a missing or unknown slot, a bad color, an "ink" or "muted" that doesn't read."""
+    an unknown name or one that is no slug, a missing or unknown slot, a bad color, text that doesn't read."""
     known = names(author)
     if name not in known:
         raise SystemExit(f"palette: unknown palette {name!r}; palettes: {', '.join(known)}")
+    if not authors.SLUG.fullmatch(name):
+        raise SystemExit(f"palette: a palette's name is a slug (lowercase letters, digits, \"-\"), got {name!r}: rename "
+                         f"its file")
     path = next(p for p in (os.path.join(d, f"{name}.json") for d in _folders(author)) if os.path.exists(p))
     pal = workspace.load(path)
     if not isinstance(pal, dict):
         raise SystemExit(f"palette: {path} must be a JSON object")
     slots = ("ground", *brand_mod.load(None)["colors"])
-    for what, odd in (("has no", [s for s in slots if s not in pal]), ("has an unknown slot", [s for s in pal if s not in slots])):
-        if odd: raise SystemExit(f"palette: {path} {what} {', '.join(odd)} (its slots: {', '.join(slots)})")
+    known = (*slots, *brand_mod.OPTIONAL)
+    for what, odd in (("has no", [s for s in slots if s not in pal]), ("has an unknown slot", [s for s in pal if s not in known])):
+        if odd: raise SystemExit(f"palette: {path} {what} {', '.join(odd)} (its slots: {', '.join(slots)}; optional: "
+                                 f"{', '.join(brand_mod.OPTIONAL)})")
     for slot, value in pal.items():
         if not isinstance(value, str) or not re.fullmatch(brand_mod.HEX, value):
             raise SystemExit(f"palette: {path}: {slot} must be a #RRGGBB color, got {value!r}")
-    for slot in ("ink", "muted"):
-        for on in ("ground", "surface"):
-            ratio = brand_mod.contrast(pal[slot], pal[on])
-            if ratio < brand_mod.READ:
-                raise SystemExit(f"palette: {path}: {slot} {pal[slot]} reaches {ratio:.2f}:1 on {on} {pal[on]} (needs "
-                                 f"{brand_mod.READ}:1, it is text there): move it away from the {on}")
+    brand_mod.check_reads(f"palette: {path}", pal, ("ink", "muted", *brand_mod.OPTIONAL),
+                          {on: pal[on] for on in ("ground", "surface")})
     return pal
 
 
@@ -96,12 +100,13 @@ class Colors:
         self.preset = preset.merge(self.preset, {
             "canvas": {"bg": "0x" + ground[1:]},
             "subtitles": {"highlight": self._pal["accent"],
-                          "outline_color": min(ground, ink, key=brand_mod.luminance)}})
+                          "outline_color": min(ground, ink, key=brand_mod.luminance), "descender_room": True}})
 
     @functools.cached_property
     def brand(self):
         b = brand_mod.for_author(self._author())
-        return preset.merge(b, {"colors": {k: v for k, v in self._pal.items() if k != "ground"}}) if self._pal else b
+        if self._pal is None: return b
+        return {**b, "colors": {k: v for k, v in self._pal.items() if k != "ground"}}  # every slot, so none of b's stays
 
     @property
     def ground(self):
@@ -125,17 +130,25 @@ def of_video(v, preset_path=None):
                   "edit.json's \"palette\"")
 
 
+def drawn(colors):
+    """What an illustration drawn in `colors` records (style.json "drawn"): the palette's name, or None, and the colors
+    of its brand.css, so a later edit of that file by hand is not taken for another palette."""
+    slots = brand_mod.color_vars(colors.brand, colors.ground)
+    return {"palette": colors.name, "colors": {name: c.upper() for name, c in slots.items()}}
+
+
 def stale_illustration(v, colors):
-    """Why the video's illustration (its illustration/assets/brand.css) is not drawn in the video's colors, naming the
+    """Why the video's illustration (illustration/style.json "drawn") is not drawn in the video's colors, naming the
     command that recolors it; None when it is, when there is none, or when no palette is involved (an illustration
-    keeps the author's brand of the day it was made)."""
-    css = v.path("illustration", "assets", "brand.css")
-    if not os.path.exists(css): return None
-    drawn, slots = brand_mod.read_css(css)
-    if drawn is None and colors.name is None: return None
-    want = {"ground": colors.ground, **colors.brand["colors"]}
-    if all(slots.get(k, "").upper() == c.upper() for k, c in want.items()): return None
+    keeps the author's brand of the day it was made, and one from before palettes has no record)."""
+    if not os.path.exists(v.path("illustration", "assets", "brand.css")): return None
+    record = v.path("illustration", "style.json")
+    was = workspace.load(record) if os.path.exists(record) else {}
+    was = was.get("drawn") if isinstance(was, dict) else None
+    if not isinstance(was, dict): was = {}
+    if was.get("palette") is None and colors.name is None: return None
+    if was.get("colors") == drawn(colors)["colors"]: return None
     says = lambda name: f"palette \"{name}\"" if name else "no palette"
-    now = f"{says(colors.name)}" + (", whose colors changed since" if drawn == colors.name else "")
-    return (f"{os.path.dirname(os.path.dirname(css))} was drawn with {says(drawn)}, and the video has {now}: run "
+    now = f"{says(colors.name)}" + (", whose colors changed since" if was.get("palette") == colors.name else "")
+    return (f"{v.path('illustration')} was drawn with {says(was.get('palette'))}, and the video has {now}: run "
             f"`illustration.py recolor --name {v.arg}` (its content stays), then render it again")
