@@ -8,11 +8,15 @@ fixed, an unknown one is an error (catches typos):
     fonts: title text  ({family, file, weight}: family and file strings, weight an integer)
     styles: per-style settings; only {"whiteboard": {"board": "#RRGGBB"}} exists
 
-There is no ground color slot: --ground comes from the video preset's canvas.bg (0xRRGGBB or #RRGGBB).
-write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
+There is no ground color slot: --ground comes from the video preset's canvas.bg (0xRRGGBB or #RRGGBB). A video's
+palette goes over these colors: src/vtk/palette.py, the one place that resolves a video's.
+A slot a style also writes text in has a readable twin, --accent-text and --success-text (text_vars). Craft rule: text
+reads at READ (4.5:1) on the ground and on the surface; the slot itself when it already does, so only a color that
+doesn't is moved. write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
 "brand-title"/"brand-text", and warm-up rules so the fonts are loaded before the first frame). Each @font-face
 covers every weight (font-weight: 1 1000), so the file is drawn as is at the 700/800 the styles ask for, never
-faux-bolded; a font's `weight` is metadata only.
+faux-bolded; a font's `weight` is metadata only. Its first line names the palette the illustration was drawn in, if
+any; read_css() reads it back with the variables, and recolor_css() rewrites the colors alone.
 """
 import json, os, re, shutil
 
@@ -27,6 +31,9 @@ FORMATS = {".ttf": "truetype", ".otf": "opentype", ".woff": "woff", ".woff2": "w
 
 HEX = r"#[0-9A-Fa-f]{6}"
 FONT_KEYS = {"family": str, "file": str, "weight": int}
+READ = 4.5  # WCAG AA, text
+TEXT_SLOTS = ("accent", "success")  # the color slots a style writes text in (tests/test_catalog.py)
+ROOT_BLOCK = re.compile(r"(?:/\* palette: (\S+) \*/\n)?:root \{\n(.*?)\}\n", re.S)  # write_css's opening
 
 
 def _read(path):
@@ -123,7 +130,50 @@ def check_fonts(brand):
             raise SystemExit("brand: font '%s' not found: %s" % (slot, f["file"]))
 
 
-def write_css(brand, ground, assets_dir, extra=None):
+def readable(color, ink, grounds):
+    """color, moved towards ink only as far as it takes to read (READ) on all the grounds: itself when it already
+    does, ink when nothing before it does."""
+    rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+    for p in range(100):
+        c = "#%02X%02X%02X" % tuple(round(a + (b - a) * p / 100) for a, b in zip(rgb(color), rgb(ink))) if p else color
+        if all(contrast(c, g) >= READ for g in grounds): return c
+    return ink
+
+
+def text_vars(brand, ground):
+    """--accent-text and --success-text: TEXT_SLOTS as they read on the ground and the surface."""
+    c = brand["colors"]
+    return {f"{slot}-text": readable(c[slot], c["ink"], (ground, c["surface"])) for slot in TEXT_SLOTS}
+
+
+def color_vars(brand, ground, extra=None):
+    """brand.css's color variables, in order; extra: the style's own (a board, the panel's boxes)."""
+    return {"ground": ground, **brand["colors"], **text_vars(brand, ground), **(extra or {})}
+
+
+def _root(vars_, palette):
+    return (f"/* palette: {palette} */\n" if palette else "") + ":root {\n%s}\n" % "".join("  --%s: %s;\n" % kv for kv in vars_.items())
+
+
+def read_css(path):
+    """A write_css() file -> (the palette it was drawn in or None, {variable: value}); (None, {}) for another file."""
+    with open(path, encoding="utf-8") as f: m = ROOT_BLOCK.match(f.read())
+    return (m.group(1), dict(re.findall(r"--([\w-]+): ([^;]+);", m.group(2)))) if m else (None, {})
+
+
+def recolor_css(path, brand, ground, extra=None, palette=None):
+    """The colors of a write_css() file replaced (color_vars); its sizes, fonts and the rest stay. Written whole or
+    not at all."""
+    vars_ = {**read_css(path)[1], **color_vars(brand, ground, extra)}
+    with open(path, encoding="utf-8") as f: css = f.read()
+    m = ROOT_BLOCK.match(css)
+    if not m: raise SystemExit(f"brand: {path} is not a brand.css illustration.py wrote (no :root block at its top)")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        f.write(_root(vars_, palette) + css[m.end():])
+    os.replace(path + ".tmp", path)
+
+
+def write_css(brand, ground, assets_dir, extra=None, palette=None):
     check_fonts(brand)
     os.makedirs(assets_dir, exist_ok=True)
     faces, warm = [], []
@@ -140,8 +190,7 @@ def write_css(brand, ground, assets_dir, extra=None):
     for pseudo, slot in zip(("before", "after"), brand["fonts"]):
         warm.append('body::%s { content: "Aa"; font-family: "brand-%s"; position: absolute; left: -9999px; opacity: 0; }\n'
                     % (pseudo, slot))
-    vars_ = {"ground": ground, **brand["colors"], **(extra or {})}
-    root = ":root {\n%s}\n" % "".join("  --%s: %s;\n" % kv for kv in vars_.items())
+    root = _root(color_vars(brand, ground, extra), palette)
     path = os.path.join(assets_dir, "brand.css")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join([root] + faces + warm))

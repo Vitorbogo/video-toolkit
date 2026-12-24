@@ -125,6 +125,21 @@ class Colors(unittest.TestCase):
         self.assertLess(round(brand.contrast("#F5A623", "#FFFFFF"), 1), 3)
 
 
+class TextSlots(unittest.TestCase):
+    def test_a_slot_that_reads_is_itself(self):
+        self.assertEqual(brand.text_vars(brand.load(None), "#141B2D"),
+                         {"accent-text": "#F5A623", "success-text": "#3DDC84"})
+
+    def test_one_that_does_not_moves_only_as_far_as_it_takes(self):
+        """#808080 on white is 3.95:1; #767676 is the lightest grey that reads there (4.54:1), so 1% steps towards
+        black stop within one of it."""
+        c = brand.readable("#808080", "#000000", ["#FFFFFF"])
+        self.assertIn(c, ("#767676", "#757575", "#747474"))
+
+    def test_ink_when_nothing_before_it_reads(self):
+        self.assertEqual(brand.readable("#808080", "#777777", ["#FFFFFF"]), "#777777")
+
+
 class Css(unittest.TestCase):
     def test_css(self):
         with tempfile.TemporaryDirectory() as d:

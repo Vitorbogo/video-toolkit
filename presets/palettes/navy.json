@@ -1,0 +1,10 @@
+{
+  "ground": "#141B2D",
+  "surface": "#1E2740",
+  "line": "#2C3757",
+  "ink": "#FFFFFF",
+  "muted": "#8C97B5",
+  "accent": "#F5A623",
+  "success": "#3DDC84",
+  "danger": "#FF5A4F"
+}
