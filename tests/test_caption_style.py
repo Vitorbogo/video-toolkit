@@ -118,6 +118,23 @@ class LineOverlay(unittest.TestCase):
         self.assertEqual(len(imgs), 3)  # one per word
         self.assertIn((0xF5, 0xA6, 0x23), self.ink(imgs[0])[1])
 
+    def test_a_palettes_caption_keeps_the_whole_outline_under_its_descenders(self):
+        """At each preset's size and at the preview's; the strip and the text stay where they are."""
+        for P in (VERT, dict(YT, subtitles=dict(YT["subtitles"], highlight_word=True))):
+            for k in (1.0, 0.5):
+                with self.subTest(size=P["subtitles"]["size"], k=k):
+                    sub = P["subtitles"]; drawn = []
+                    for s in (sub, dict(sub, descender_room=True)):
+                        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+                        _, h = captions.overlay({"ev": [[0.0, 1.0, "faça ç g j p"]], "wt": []}, d, "c", s, 1920, k, PT)
+                        self.assertEqual(h, captions.strip_height(sub, k))
+                        drawn.append(png(os.path.join(d, "c-000.png")))
+                    cut, whole = drawn
+                    alpha = lambda im, y: max(im.getpixel((x, y))[3] for x in range(im.width))
+                    self.assertGreater(alpha(cut, cut.height - 1), 0)  # the outline runs off the strip (#189)
+                    self.assertEqual(alpha(whole, whole.height - 1), 0)
+                    self.assertEqual(whole.crop((0, 0, *cut.size)).tobytes(), cut.tobytes())
+
     def test_karaoke_keeps_the_whole_sentence_and_the_highlight(self):
         imgs, _ = self.draw(VERT["subtitles"], [0.0, 1.5, "Oi tudo bem"], [0.0, 0.5, 1.0])
         self.assertEqual(len(imgs), 3)
