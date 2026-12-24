@@ -184,8 +184,8 @@ bin/py src/vtk/render.py --name <name> --video RECORDING.mov --preview --chapter
 bin/py src/vtk/sheets.py --name <name>   # the preview (or --video videos/<name>/final.mp4) as images, in sheets/ next to it:
 #    every join with the frames on each side, one frame per piece; refused when the video is not plan.json's
 bin/py src/vtk/palette_sheet.py --name <name> [--video RECORDING.mov] [--at S] [--palettes graphite,light]   # the
-#    same instant in every palette, the author's own included: videos/<name>/palettes/palettes.jpg. Nothing else in
-#    the folder changes; an illustration's stills need Node
+#    same instant in every palette, the author's own (and brand.json's colors) included: videos/<name>/palettes/palettes.jpg. Nothing
+#    else in the folder changes; an illustration's stills need Node
 bin/py src/vtk/srt.py --name <name>   # the .srt alone, from plan.json (a short's, on request)
 # 4. audio: fixed filters + automatic pre-limiter + LINEAR loudnorm in 2 passes (-14 LUFS, or the lower target voice.py wrote; peak <= -1.5 dBTP
 #    measured on the result; off target it exits with an error). Noise reduction off in the preset (robotic voice).

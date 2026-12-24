@@ -61,7 +61,7 @@ class Sheet(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
-        self.snaps = []
+        self.snaps, self.copied, self.moment = [], set(), self.widest
         for mod, name, new in ((authors, "PROFILES", os.path.join(tmp.name, "profile")),
                                (video, "VIDEOS", os.path.join(tmp.name, "videos")), (illustration, "run_hf", self.hf)):
             p = mock.patch.object(mod, name, new); p.start(); self.addCleanup(p.stop)
@@ -69,19 +69,25 @@ class Sheet(unittest.TestCase):
         dump(SAND, os.path.join(authors.PROFILES, "ana", "palettes", "sand.json"))
 
     def hf(self, args, cwd, quiet=False):
-        """HyperFrames' stand-in. snapshot: the project's --ground, with a block of its --accent (or of the page's own
-        color) that is widest at 2.0-2.9 s; the file names are the real one's."""
+        """HyperFrames' stand-in. snapshot: the project's --ground at #root's size, with the blocks self.moment gives for
+        that time; the file names are the real one's."""
         from PIL import Image, ImageDraw
         if args[0] == "init": return os.makedirs(os.path.join(cwd, args[1]))
-        self.assertEqual(args[0], "snapshot"); self.snaps.append(cwd)
+        self.assertEqual(args[0], "snapshot"); self.snaps.append(cwd); self.copied.update(os.listdir(cwd))
         css = os.path.join(cwd, "assets", "brand.css")
         with open(css if os.path.exists(css) else os.devnull, encoding="utf-8") as f: colors = dict(re.findall(r"--(\w+): (#\w{6});", f.read()))
-        with open(os.path.join(cwd, "index.html"), encoding="utf-8") as f: own = re.search(r"background: (#\w{6})", f.read())
+        with open(os.path.join(cwd, "index.html"), encoding="utf-8") as f: page = f.read()
+        own, size = re.search(r"background: (#\w{6})", page), [int(re.search(rf'data-{k}="(\d+)"', page).group(1)) for k in ("width", "height")]
+        if own: colors["accent"] = own.group(1)
         out = args[args.index("--output") + 1]; os.makedirs(out)
         for n, t in enumerate(map(float, args[args.index("--at") + 1].split(","))):
-            im = Image.new("RGB", (882, 850), colors.get("ground", "#112233"))
-            ImageDraw.Draw(im).rectangle((200, 200, 680 if 2.0 <= t < 2.9 else 240, 600), fill=own.group(1) if own else colors.get("accent", "#112233"))
+            im = Image.new("RGB", size, colors.get("ground", "#112233"))
+            for slot, box in self.moment(t): ImageDraw.Draw(im).rectangle(box, fill=colors.get(slot, "#112233"))
             im.save(os.path.join(out, f"frame-{n:02d}-at-{t:g}s.png"))
+
+    @staticmethod
+    def widest(t):
+        return [("accent", (200, 200, 680 if 2.0 <= t < 2.9 else 240, 600))]
 
     def made(self, edit, own=VERTICAL, rec=None, illustrated=False):
         d = os.path.join(video.VIDEOS, "clip"); os.makedirs(d)
@@ -93,22 +99,25 @@ class Sheet(unittest.TestCase):
         return video.Video("clip")
 
     def run_main(self, *argv):
-        """([(palette, frame)], stdout, stderr), each frame cropped out of the image written."""
+        """([(palette, frame)], stdout, stderr), each frame cropped out of the image written (self.boxes, self.page)."""
         from PIL import Image
         out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): boxes = palette_sheet.main(["--name", "clip", *argv])
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): self.boxes = palette_sheet.main(["--name", "clip", *argv])
         with Image.open(os.path.join(video.VIDEOS, "clip", "palettes", "palettes.jpg")) as im:
-            return [(n, im.crop(b)) for n, b in boxes], out.getvalue(), err.getvalue()
+            self.page = im.copy()
+            return [(n, im.crop(b)) for n, b in self.boxes], out.getvalue(), err.getvalue()
 
     def test_every_palette_the_authors_own_included_and_no_other_file_touched(self):
         v = self.made({"author": "ana", "hook": HOOK, "palette": "navy"}, illustrated=True)
         with open(v.path("illustration.mp4"), "w") as f: f.write("rendered")
+        left = {".hyperframes", "snapshots", "renders", "node_modules"}  # what HyperFrames leaves, some of it large
+        for d in left: os.makedirs(v.path("illustration", d))
         before, profile = hashes(v.dir), hashes(authors.PROFILES)
         cells, out, err = self.run_main()
         self.assertEqual(hashes(v.dir, but=("palettes",)), before); self.assertEqual(hashes(authors.PROFILES), profile)
-        self.assertEqual(os.listdir(v.path("palettes")), ["palettes.jpg"])
+        self.assertEqual(os.listdir(v.path("palettes")), ["palettes.jpg"]); self.assertEqual(self.copied & left, set())
         self.assertEqual([n for n, _ in cells], [n for n in ("graphite", "black", "light", "navy", "sand") for _ in "ab"])
-        self.assertEqual(err, ""); self.assertNotIn("the same picture", out)
+        self.assertEqual(err, ""); self.assertNotIn("look the same", out)
         self.assertEqual(len({im.tobytes() for _, im in cells}), 10)
         for (name, opening), (_, full) in zip(cells[::2], cells[1::2]):
             c = SAND if name == "sand" else shipped(name)
@@ -126,23 +135,41 @@ class Sheet(unittest.TestCase):
                 text = full.crop((0, h * 83 // 100, w, h * 95 // 100))
                 self.assertGreater(share(text, c["ink"] if light else "#FFFFFF", 40), 0.005)
 
-    def test_a_frame_is_the_one_the_render_draws(self):
-        """Against the whole preview of the same video in that palette, at the instant the sheet names."""
+    def assert_as_rendered(self, v, edit, ats, rec, part=(0, 1)):
+        """The sheet's frame at each of `ats`, against the whole preview of the same video in that palette;
+        part: only between these shares of its height."""
         import numpy as np
-        v = self.made({"author": "bia", "hook": HOOK})
-        for at in ("0.8", "2.5"):
+        for at in ats:
             (_, got), = self.run_main("--palettes", "light", "--at", at)[0]
-            dump({"author": "bia", "hook": HOOK, "palette": "light"}, v.path("edit.json"))
+            dump({**edit, "palette": "light"}, v.path("edit.json"))
             with contextlib.redirect_stdout(io.StringIO()):
-                r = render.main(["--name", "clip", "--video", self.video, "--preview", "--crf", "12"])
-            want = np.frombuffer(ff.grab(r.final, float(at), look.TO_RGB, got.size), np.uint8).reshape(*got.size[::-1], 3)
-            self.assertLess(abs(np.asarray(got).astype(int) - want).mean(), 2.5, at)
+                r = render.main(["--name", "clip", "--video", rec, "--preview", "--crf", "12"])
+            want = np.frombuffer(ff.grab(r.final, (int(float(at) * media.FPS + 1e-6) - 0.25) / media.FPS, look.TO_RGB, got.size), np.uint8).reshape(*got.size[::-1], 3)
+            rows = slice(*(int(x * got.height) for x in part))
+            self.assertLess(abs(np.asarray(got).astype(int) - want)[rows].mean(), 2.5, at)
+
+    def test_a_frame_is_the_one_the_render_draws(self):
+        """The last two: the last frame of a piece, and of the video."""
+        edit = {"author": "bia", "hook": {**HOOK, "until": 1.8}}
+        self.assert_as_rendered(self.made(edit), edit, ("0.8", "2.5", "1.767", "3.267"), self.video)
+
+    def test_the_caption_breaks_its_lines_in_the_videos_language(self):
+        """Two lines, broken after "about" in English and after "the" with no language."""
+        edit, text = {"author": "bia"}, "this is all about the one thing you need"
+        v = self.made(edit)
+        dump([{"s": 0.2, "e": 2.0, "ev": [[0.1, 1.7, text]], "wt": [[0.1 + k * 0.15 for k in range(9)]]}], v.path("plan.json"))
+        self.assert_as_rendered(v, edit, ("0.8",), self.video, (0.8, 0.97))
+
+    def test_a_frame_is_in_its_shots_view(self):
+        edit = {"author": "bia", "shots": [{"from": 0, "to": 2.0, "view": "camera"}]}
+        self.assert_as_rendered(self.made(edit, HORIZONTAL, self.wide), edit, ("0.8", "2.5"), self.wide)
 
     def test_a_blur_another_piece_carries_and_a_piece_off_the_frame_grid(self):
-        """An old plan's pieces, one right after the other and off the grid: the instant is the last of the first."""
+        """An old plan's pieces, one right after the other and off the grid. At 1.1 s the frames rendered from the
+        instant on end a hundredth of a second into the second, a sliver that can't render."""
         v = self.made({"author": "bia"})
         plan = [{"s": 0.2, "e": 1.49, "ev": [[0.1, 1.2, "one two"]]}, {"s": 1.49, "e": 3.0, "ev": [[0.2, 1.4, "three"]]}]
-        slide = lambda: self.run_main("--palettes", "light", "--at", "1.27")[0][0][1].crop((60, 420, 430, 780)).convert("L")
+        slide = lambda: self.run_main("--palettes", "light", "--at", "1.1")[0][0][1].crop((60, 420, 430, 780)).convert("L")
         dump(plan, v.path("plan.json")); sharp = slide()
         plan[1]["blur_rec"] = [[0.0, 3.0, 0, 0, 160, 240]]; dump(plan, v.path("plan.json"))
         edges = lambda im: sum(abs(a - b) for a, b in zip(im.tobytes(), im.tobytes()[1:]))
@@ -186,9 +213,62 @@ class Sheet(unittest.TestCase):
         self.assertGreater(float(re.search(r"at ([\d.]+) s", out).group(1)), 1.8)
         for name, im in cells: self.assertGreater(share(im, shipped(name)["line"]), 0.003)
 
-    def test_it_says_when_no_palette_shows(self):
+    def test_it_names_the_palettes_that_look_the_same(self):
         self.made({"author": "bia"}, HORIZONTAL, self.wide)
-        self.assertIn("the same picture in every palette", self.run_main()[1])
+        said = lambda: re.findall(r"(?m)^.* look the same .*$", self.run_main()[1])
+        self.assertEqual(said(), ["graphite, black, light and navy look the same on this video: nothing to choose"])
+        # burned captions: the dark ones differ in a thin outline
+        dump({"author": "bia", "burn_captions": True}, os.path.join(video.VIDEOS, "clip", "edit.json"))
+        self.assertEqual(said(), ["graphite, black and navy look the same on this video"])
+
+    def test_a_background_in_view_tells_graphite_from_black(self):
+        self.made({"author": "bia"})
+        self.assertNotIn("look the same", self.run_main("--palettes", "graphite,black")[1])
+
+    def test_two_frames_side_by_side_when_tall_and_stacked_when_wide(self):
+        self.made({"author": "bia", "hook": HOOK}, illustrated=True); self.run_main()
+        (_, a), (_, b), (_, c) = self.boxes[:3]
+        self.assertEqual(a[1], b[1]); self.assertGreater(b[0], a[2]); self.assertGreaterEqual(c[0] - b[2], 8 * (b[0] - a[2]))
+        self.assertEqual(self.page.getpixel((4, 4)), self.page.getpixel((b[2] + 20, b[1] + 20)))
+        self.assertLess(max(abs(x - 0xC4) for x in self.page.getpixel((4, 4))), 3)  # not white: light looks dull on it
+        shutil.rmtree(os.path.join(video.VIDEOS, "clip"))
+        self.made({"author": "bia", "hook": HOOK}, HORIZONTAL, self.wide, illustrated=True); self.run_main()
+        (_, a), (_, b), (_, c) = self.boxes[:3]
+        self.assertEqual((a[0], a[2]), (b[0], b[2])); self.assertGreater(b[1], a[3]); self.assertEqual(c[1], a[1])
+        self.assertGreater(a[2] - a[0], self.page.width * 0.4)
+
+    def test_the_try_shown_is_at_rest_then_has_the_accent_then_is_the_fullest(self):
+        """The five words of PLAN are said at 0.3, 0.9, 1.4, 2.3 and 2.9 s."""
+        block = lambda slot, w: (slot, (200, 200, 200 + w, 600))
+        counting = lambda t: [("ink", (700, 100 + int(t * 10) * 20, 712, 119 + int(t * 10) * 20))]  # a digit's worth
+        def moment(t):
+            if t < 0.6: return []
+            if t < 1.3: return [block("accent", 600), *counting(t)]
+            if t < 2.0: return [block("ink", 500)]
+            return [block("accent", 400 if t < 2.7 else 150)]
+        self.made({"author": "bia"}, illustrated=True)
+        shown = lambda: float(re.search(r"at ([\d.]+) s", self.run_main("--palettes", "light,black")[1]).group(1))
+        self.moment = moment; self.assertAlmostEqual(shown(), 2.3, delta=0.15)
+        self.moment = lambda t: moment(t) if t < 2.0 else []            # none of the full ones has the accent and rests
+        self.assertAlmostEqual(shown(), 1.4, delta=0.15)
+        self.moment = lambda t: moment(t) if t < 1.3 else [block("accent", 150)]  # the ones at rest are too empty
+        self.assertAlmostEqual(shown(), 0.9, delta=0.15)
+
+    def test_an_author_with_colors_of_their_own_sees_them_first(self):
+        path = os.path.join(authors.PROFILES, "bia", "brand.json")
+        self.made({"author": "bia", "palette": "light"}, illustrated=True)
+        dump({"fonts": {}}, path); self.assertEqual(self.run_main("--palettes", "black")[0][0][0], "black")
+        dump({"colors": {"accent": "#E040FB"}}, path)
+        cells, _, err = self.run_main("--palettes", "black,light")
+        self.assertEqual([n for n, _ in cells], ["your brand (no palette)", "black", "light"]); self.assertEqual(err, "")
+        w, h = cells[0][1].size
+        for (_, im), ground, accent in zip(cells, ("#141B2D", "#0A0A0A", "#E6E6E0"), ("#E040FB", "#F5A623", "#FFC021")):
+            self.assertGreater(share(im.crop((0, 0, w, h // 20)), ground, 8), 0.95); self.assertGreater(share(im, accent), 0.05)
+
+    def test_a_preset_with_colors_of_its_own_is_refused_naming_them(self):
+        self.made({"author": "bia"}, {**VERTICAL, "canvas": {"bg": "0x102030"}, "subtitles": {"highlight": "#FF0000"}})
+        with self.assertRaisesRegex(SystemExit, r"canvas\.bg, subtitles\.highlight in .*preset\.json both set .* take out of that preset"):
+            self.run_main()
 
     def test_what_the_level_skips_is_not_drawn(self):
         self.made({"author": "bia", "level": 1, "hook": HOOK}, illustrated=True)
@@ -198,8 +278,17 @@ class Sheet(unittest.TestCase):
 
     def test_refusals(self):
         self.made({"author": "bia"})
+        v = video.Video("clip")
         for argv, says in ((["--at", "9"], r"--at 9 is outside the final video \(0 to 3\.30 s\)"), (["--palettes", "nope"], "unknown palette 'nope'")):
             with self.assertRaisesRegex(SystemExit, says): self.run_main(*argv)
+        broken = os.path.join(v.dir, "broken.mov")
+        with open(broken, "w") as f: f.write("no video")
+        with self.assertRaisesRegex(SystemExit, "(?s)^palette_sheet: .*broken.mov"): self.run_main("--video", broken)
+
+    def test_no_npx_is_said(self):
+        self.made({"author": "bia"}, illustrated=True)
+        with mock.patch.object(illustration, "run_hf", side_effect=FileNotFoundError(2, "No such file or directory", "npx")):
+            with self.assertRaisesRegex(SystemExit, "^palette_sheet: the illustration's stills: .*'npx'"): self.run_main()
 
     @unittest.skipUnless(os.environ.get("VTK_HF_TESTS") == "1" and shutil.which("npx"), "set VTK_HF_TESTS=1 (and have npx)")
     def test_with_the_real_hyperframes(self):
@@ -218,6 +307,7 @@ class NewVideo(unittest.TestCase):
     def test_the_skill_writes_the_neutral_palette_on_a_new_video(self):
         with open(os.path.join(ROOT, ".claude", "skills", "edit-video", "SKILL.md"), encoding="utf-8") as f: skill = f.read()
         self.assertEqual(re.findall(r'\{"author": "<slug>", "level": N, "palette": "([\w-]+)"\}', skill), [palette.ORDER[0]])
+        self.assertIn("the first of %s with no `rejected` entry" % ", ".join(f"`{n}`" for n in palette.ORDER), skill)
         self.assertEqual(sorted(palette.ORDER), sorted(f[:-5] for f in os.listdir(palette.DIR)))
 
 

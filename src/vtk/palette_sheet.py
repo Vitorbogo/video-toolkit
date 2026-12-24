@@ -6,18 +6,23 @@ under the palette's name, in one image.
   bin/py src/vtk/palette_sheet.py --name <name> --at 12.5 --palettes graphite,light
 
 Drawn in every palette the video's author can take (palette.names, in its order: the shipped ones, then their own), or
-in --palettes'. --video: the recording, when it is not where transcript.json says ("audio"). Each frame is
-render.render_plan's, at the preview's scale, from the reviewed plan.json: what the picked palette will look like. The one
-difference is the punch-in's framing, left out. A step the video's edit level skips is skipped here too.
+in --palettes'. An author whose brand.json sets colors gets one more cell, first: BRAND, the video with no palette.
+--video: the recording, when it is not where transcript.json says ("audio"). A step the video's edit level skips is
+skipped here too.
+
+Each frame is render.render_plan's, at the preview's scale, from the reviewed plan.json: the colors are the render's. The
+footage can differ: the punch-in's framing is left out, and in a J/L-cut's lead it is the piece whose sound plays, not
+the one whose picture does.
 
 The instant (--at: seconds of the final video, what the preview's player shows): one where a caption's word is being
 spoken and the screen or the illustration is in view. With a hook, the opening, which shows it all in one frame. With an
-illustration, the fullest of TRIES instants, and the opening beside it when there is a hook.
+illustration, the best() of TRIES instants, and the opening beside it when there is a hook.
+
+Prints which palettes look the same on this video (alike): the dark ones do when no background is in view.
 
 The illustration is not rendered: its stills are taken (HyperFrames snapshot) from a copy of the project recolored to each
 palette (illustration.recolor). What the copy can't recolor (a page's own colors, a project with no brand.css) is drawn
 as it is, and named on stderr. All the work is in a temporary folder: of the video's own only palettes/ is written.
-Says so when the palettes draw the same picture (a long video whose screen fills the frame, with nothing burned in).
 """
 import argparse, contextlib, io, json, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -25,15 +30,19 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, captions, color, ff, hook as hook_mod, illustration, levels, look, palette, preset, render, shots, timeline
+from vtk import authors, brand as brand_mod, captions, color, ff, hook as hook_mod, illustration, levels, look, palette, preset, render, shots, timeline
 from vtk import video as workspace
 
 DIR, SHEET = "palettes", "palettes.jpg"
-TRIES = 5   # instants of the illustration to choose from: one HyperFrames run takes them all, about 2 s, as it does one
-FRAMES = 6  # rendered from the instant on; the first is the one shown
+TRIES = 10  # instants of the illustration to choose from, one HyperFrames run: with 5, all could fall mid-animation
+FRAMES = 6  # rendered from the instant on (fewer at a piece's end); the first is the one shown
 HF_OWN = (".hyperframes", "snapshots", "renders", "node_modules")  # what HyperFrames leaves in a project, not its source
+REST = 0.3  # s after a try, the second still that tells whether it moves
+STILL, ACCENT = 1e-4, 5e-4  # shares of a still's pixels: moved by less, at rest; in the accent by more, on screen
+BRAND = "your brand (no palette)"
 WIDTH, GAP, LABEL = 1900, 40, 92  # px. An agent's image reader scales down a wider page
-FONT, PAGE, EDGE, TEXT = os.path.join(ROOT, "assets", "fonts", "Poppins-Bold.ttf"), "#FFFFFF", "#9A9A9A", "#1A1A1A"
+# PAGE: on white, a light palette looks dull
+FONT, PAGE, EDGE, TEXT = os.path.join(ROOT, "assets", "fonts", "Poppins-Bold.ttf"), "#C4C4C4", "#9A9A9A", "#1A1A1A"
 
 
 class Scene:
@@ -82,8 +91,7 @@ class Scene:
         P, fps = colors.preset, self.tl.fps
         starts = [round(self.tl.start(i) * fps) for i in range(len(self.plan))]
         i = max(i for i, first in enumerate(starts) if first <= f)
-        k = max(0, min(f - starts[i], self.tl.frames[i] - FRAMES))  # the piece's last frames: a little earlier
-        at = self.plan[i]["s"] + k / fps
+        at = self.plan[i]["s"] + (f - starts[i]) / fps
         # that piece alone (a sliver of the one beside it, off the frame grid, can't render), with every piece's blur
         piece = {**self.plan[i], "blur_rec": timeline.blur_boxes(self.plan)}
         plan = timeline.excerpt([piece], at, at + FRAMES / fps, fps)
@@ -102,13 +110,13 @@ class Scene:
 
 
 def recolored(v, name, folder):
-    """A copy of the video's illustration in palette `name`, in folder (a stand-in for the video's own) -> (the project,
+    """A copy of the video's illustration in palette `name` (None: the author's brand), in folder (a stand-in for the video's own) -> (the project,
     [what kept its color, for the author])."""
     os.makedirs(folder)
     project = shutil.copytree(v.path("illustration"), os.path.join(folder, "illustration"), ignore=shutil.ignore_patterns(*HF_OWN))
     if os.path.exists(v.path("preset.json")): shutil.copy(v.path("preset.json"), folder)
     with open(os.path.join(folder, workspace.EDIT), "w", encoding="utf-8") as f:
-        json.dump({"palette": name, **{k: x for k, x in v.edit().items() if k == "author"}}, f)
+        json.dump({**{k: x for k, x in v.edit().items() if k == "author"}, **({"palette": name} if name else {})}, f)
     said = io.StringIO()
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(said): illustration.recolor(folder)
@@ -124,59 +132,99 @@ def stills(project, times, out):
     return [os.path.join(out, p) for p in sorted(os.listdir(out)) if p.startswith("frame-")]
 
 
-def drawn(png):
-    """How much of a still has something drawn: the share of its pixels away from its commonest color."""
+def pixels(im):
+    import numpy as np
+    return np.asarray(im.convert("RGB")).astype(int)
+
+
+def best(tries, now, later, c):
+    """The try (a frame) to show, from its still in the Colors c and the one REST later: among those at least a third
+    as full as the fullest, one at rest if there is any, then one with the accent on screen if there is any, then the fullest."""
     import numpy as np
     from PIL import Image
-    with Image.open(png) as im: a = np.asarray(im.convert("RGB")).astype(int)
-    return float((abs(a - np.median(a, axis=(0, 1))).max(2) > 24).mean())
+    accents = [[int(x[i:i + 2], 16) for i in (1, 3, 5)]
+               for x in (c.brand["colors"]["accent"], brand_mod.text_vars(c.brand, c.ground)["accent-text"])]
+    full, rank = {}, {}
+    for f, png, after in zip(tries, now, later):
+        with Image.open(png) as im, Image.open(after) as im2: a, b = pixels(im), pixels(im2)
+        full[f] = float((abs(a - np.median(a, axis=(0, 1))).max(2) > 24).mean())  # away from its commonest color
+        rest = (abs(a - b).max(2) > 24).mean() < STILL
+        rank[f] = (rest, any((abs(a - x).max(2) <= 12).mean() > ACCENT for x in accents), full[f])
+    return max((f for f in tries if full[f] >= max(full.values()) / 3), key=rank.get)
+
+
+def alike(a, b):
+    """Two palettes' frames ([image] each) look the same: nothing changes, or only something thin between two dark colors
+    does (the captions' outline, the pip's frame: under 48 levels). A background in view is more than that, even graphite's
+    against black's (12 levels apart)."""
+    for x, y in zip(a, b):
+        d = abs(pixels(x) - pixels(y)).max(2)
+        if (d > 48).mean() >= 0.001 or (d > 8).mean() >= 0.05: return False
+    return True
+
+
+def groups(cells):
+    """[[name]]: the cells' names, those that all look alike together."""
+    out = []
+    for name, pics in cells:
+        g = next((g for g in out if all(alike(pics, other) for _, other in g)), None)
+        if g is None: out.append(g := [])
+        g.append((name, pics))
+    return [[name for name, _ in g] for g in out]
 
 
 def frames(scene, colors, at=None):
     """[(palette, [image])] for each Colors, the frames shown, and the warnings: {line: [palette]}. at: a frame of the
     final video (None: chosen)."""
-    names, pngs, kept = [c.name for c in colors], {}, {}
+    names, pngs, kept, fps = [c.name or BRAND for c in colors], {}, {}, scene.tl.fps
     opening, tries = (None, [at]) if at is not None else scene.instants()
     main = opening if opening is not None and scene.view(opening) != "camera" else tries[0]
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(render.JOBS) as pool:
+        folder = lambda i, *part: os.path.join(tmp, str(i), *part)
         if scene.illustrated:
             projects = []
-            for n in names:
-                project, lines = recolored(scene.v, n, os.path.join(tmp, n))
+            for i, c in enumerate(colors):
+                project, lines = recolored(scene.v, c.name, folder(i))
                 projects.append(project)
-                for line in lines: kept.setdefault(line, []).append(n)
-            wanted = sorted({*tries, *([] if opening is None else [opening])})
-            shots_of = list(pool.map(lambda n, p: stills(p, [f / scene.tl.fps for f in wanted], os.path.join(tmp, n, "stills")),
-                                     names, projects))
-            pngs = {(n, f): png for n, got in zip(names, shots_of) for f, png in zip(wanted, got)}
-            main = max(tries, key=lambda f: drawn(pngs[names[0], f]))
+                for line in lines: kept.setdefault(line, []).append(names[i])
+            later = [min(f + round(REST * fps), sum(scene.tl.frames) - 1) for f in tries]
+            # the first palette's stills choose the instant for all
+            wanted = [sorted({*tries, *([] if opening is None else [opening]), *(later if i == 0 and len(tries) > 1 else [])})
+                      for i in range(len(colors))]
+            shots_of = pool.map(lambda i: stills(projects[i], [f / fps for f in wanted[i]], folder(i, "stills")), range(len(colors)))
+            pngs = {(i, f): png for i, got in enumerate(shots_of) for f, png in zip(wanted[i], got)}
+            main = best(tries, *([pngs[0, f] for f in at_] for at_ in (tries, later)), colors[0]) if len(tries) > 1 else tries[0]
         shown = [main] if opening is None or scene.hooked(main) else [opening, main]
-        jobs = [(c, f) for c in colors for f in shown]
+        jobs = [(i, f) for i in range(len(colors)) for f in shown]
         with contextlib.redirect_stdout(io.StringIO()):  # render_plan's progress
-            drew = list(pool.map(lambda j: scene.draw(*j, pngs.get((j[0].name, j[1])), os.path.join(tmp, j[0].name, f"at{j[1]}")), jobs))
+            drew = list(pool.map(lambda j: scene.draw(colors[j[0]], j[1], pngs.get(j), folder(j[0], f"at{j[1]}")), jobs))
     k = len(shown)
     return [(n, drew[i * k:i * k + k]) for i, n in enumerate(names)], shown, kept
 
 
 def sheet(cells, path):
-    """The image: the cells ((name, [frame])) in rows, each name over its frames -> [(name, (x0, y0, x1, y1))], where
-    each frame is. Two cells a row, so that a phone's width still shows them; three tall ones when there are more than four."""
+    """The image: the cells ((name, [frame])) in rows, each name over its frames, side by side when tall and stacked when
+    wide -> [(name, (x0, y0, x1, y1))], where each frame is. Two cells a row, so that a phone's width still shows them;
+    three tall ones when there are more than four."""
     from PIL import Image, ImageDraw, ImageFont
     (w, h), k = cells[0][1][0].size, len(cells[0][1])
-    cols = min(len(cells), 3 if h > w * k and len(cells) > 4 else 2)
-    tw = min(w, (WIDTH - GAP * (cols + 1) - GAP // 4 * (k - 1) * cols) // (cols * k))
-    th, cell = round(h * tw / w), tw * k + GAP // 4 * (k - 1)
-    img = Image.new("RGB", (GAP + cols * (cell + GAP), -(-len(cells) // cols) * (LABEL + th + GAP)), PAGE)
+    across, down = (1, k) if w > h else (k, 1)
+    gap, near = GAP * (2 if k > 1 else 1), GAP // 4  # between palettes, between a palette's own frames
+    cols = min(len(cells), 3 if h > w * across and len(cells) > 4 else 2)
+    tw = min(w, (WIDTH - gap * (cols + 1) - near * (across - 1) * cols) // (cols * across))
+    th = round(h * tw / w)
+    cw, ch = (tw + near) * across - near, LABEL + (th + near) * down - near
+    img = Image.new("RGB", (gap + cols * (cw + gap), -(-len(cells) // cols) * (ch + gap)), PAGE)
     d, font, boxes = ImageDraw.Draw(img), ImageFont.truetype(FONT, 56), []
     for i, (name, pics) in enumerate(cells):
-        x, y = GAP + i % cols * (cell + GAP), i // cols * (LABEL + th + GAP)
-        size = min(56, int(56 * cell / font.getlength(name)))  # a long name of the author's own shrinks to its cell
+        x, y = gap + i % cols * (cw + gap), i // cols * (ch + gap)
+        size = min(56, int(56 * cw / font.getlength(name)))  # a long name shrinks to its cell
         d.text((x, y + LABEL - 26), name, fill=TEXT, font=font.font_variant(size=size), anchor="ls")
-        for pic in pics:
-            img.paste(pic.resize((tw, th), Image.LANCZOS), (x, y + LABEL))
-            d.rectangle((x - 2, y + LABEL - 2, x + tw + 1, y + LABEL + th + 1), outline=EDGE, width=2)
-            boxes.append((name, (x, y + LABEL, x + tw, y + LABEL + th)))
-            x += tw + GAP // 4
+        for n, pic in enumerate(pics):
+            px, py = x + n % across * (tw + near), y + LABEL + n // across * (th + near)
+            img.paste(pic.resize((tw, th), Image.LANCZOS), (px, py))
+            d.rectangle((px - 2, py - 2, px + tw + 1, py + th + 1), outline=EDGE, width=2)
+            boxes.append((name, (px, py, px + tw, py + th)))
     os.makedirs(os.path.dirname(path), exist_ok=True)
     img.save(path, quality=92)
     return boxes
@@ -187,12 +235,13 @@ def main(argv=None):
     ap.add_argument("--name", required=True, help="video folder videos/<name>/, its plan.json reviewed")
     ap.add_argument("--video", help="the recording (default: transcript.json's \"audio\")")
     ap.add_argument("--at", type=float, help="another instant: seconds of the final video, as the preview's player shows")
-    ap.add_argument("--palettes", help="only these, comma-separated (default: all the author can take)")
+    ap.add_argument("--palettes", help="only these palettes, comma-separated (default: all the author can take)")
     a = ap.parse_args(argv)
     v = workspace.fill(ap, a, {"video": lambda v: v.recording()}).require()
     author = authors.author_of(v)
     names = list(dict.fromkeys(a.palettes.split(","))) if a.palettes is not None else palette.names(author)
-    colors = [palette.of(v.preset_path(), author, n) for n in names]
+    if brand_mod.sets_colors(author): names.insert(0, None)
+    colors = [palette.Colors(v.preset_path(), lambda: author, n, "the palette") for n in names]
     try:
         scene = Scene(v, a.video)
         if a.at is not None and not 0 <= a.at < scene.tl.duration:
@@ -202,13 +251,14 @@ def main(argv=None):
         raise SystemExit(f"palette_sheet: {e}")
     except (subprocess.CalledProcessError, FileNotFoundError) as e:
         raise SystemExit(f"palette_sheet: the illustration's stills: {e}\n{(getattr(e, 'stderr', '') or '')[-800:]}")
+    names = [n for n, _ in cells]
     for line, who in kept.items(): print(line + ("" if who == names else f" ({', '.join(who)})"), file=sys.stderr)
     boxes = sheet(cells, v.path(DIR, SHEET))
     print(f"{', '.join(names)}, at {' and '.join(f'{f / scene.tl.fps:.1f}' for f in shown)} s of the final video "
           f"(another instant: --at): {v.path(DIR, SHEET)}")
-    if len(cells) > 1 and all([p.tobytes() for p in pics] == [p.tobytes() for p in cells[0][1]] for _, pics in cells):
-        print("the same picture in every palette: here nothing of it shows (no background in view, no captions burned in, "
-              "no hook, no illustration), so there is nothing to choose on this video")
+    same = groups(cells)
+    for g in same:
+        if len(g) > 1: print(f"{', '.join(g[:-1])} and {g[-1]} look the same on this video" + (": nothing to choose" if len(same) == 1 else ""))
     return boxes
 
 
