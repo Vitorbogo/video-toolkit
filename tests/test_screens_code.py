@@ -412,6 +412,17 @@ class Motion(unittest.TestCase):
         plain, = run([{"variant": "code", "box": VERTICAL, "content": code({"at": 2, "mark": "one", "through": "three"})}])
         self.assertEqual([b["height"] for b in plain["frames"][90]["marks"][0]["fills"]], [3 * lineH])  # one block, no seam
 
+    def test_a_wrong_line_is_red_until_it_is_removed(self):
+        """The highlight's red, then the removed line's: at every frame one of them is whole."""
+        one, two = run([{"variant": "code", "box": VERTICAL, "content": code(
+            {"at": 2, "mark": "two", "tone": "bad", **more}, {"at": 4, "remove": "two", "add": "2"})} for more in ({}, {"through": "three"})])
+        self.assertEqual([k["tone"] for k in one["plan"]["marks"]], ["bad"])
+        for fr in one["frames"][70:]:
+            mark, row = fr["marks"][0], fr["rows"][1]
+            fill = sum(b["opacity"] for b in mark["fills"]) * mark["opacity"]
+            self.assertEqual(max(fill, row["removed"]), 1, fr["f"])
+        self.assertLess(two["plan"]["marks"][0]["until"], 120)  # it is over a line that stays, too: it goes as any other
+
     def test_a_highlight_is_over_its_line_on_its_frame_and_goes_with_the_next_step(self):
         n = 0
         for r in self.runs:
@@ -428,7 +439,7 @@ class Motion(unittest.TestCase):
                 later = [f for f in starts if f > k["f"]]
                 self.assertEqual(bool(gone), bool(later))  # the last step's stays
                 if later:
-                    self.assertLessEqual(gone[0], min(later) + 6)
+                    self.assertLessEqual(gone[0], (k["until"] if k.get("tone") == "bad" else min(later)) + 6)
         self.assertGreater(n, 4)
 
     def test_typing_after_a_highlight_goes_faster_rather_than_cut_it(self):

@@ -172,6 +172,16 @@ class StylesLint(unittest.TestCase):
         middle = [(v.nonzero()[0].min() + v.nonzero()[0].max()) / 2 for v in ((icon > 1) * icon, (dots > 1) * dots)]
         self.assertAlmostEqual(*middle, delta=1)
 
+    def test_a_highlight_takes_the_color_of_its_tone(self):
+        steps = [{"at": 1 + 2 * i, "mark": m, **t} for i, (m, t) in enumerate((("one", {"tone": "bad"}), ("two", {"tone": "good"}), ("three", {})))]
+        for i, (step, high, low) in enumerate(zip(steps, (0, 1, 2), (1, 0, 0))):  # red, green, the neutral ground's blue
+            with tempfile.TemporaryDirectory() as tmp:
+                a, p = self.shot(tmp, "code", {"file": "a.ts", "code": "one\ntwo\nthree", "steps": steps}, step["at"] + 1)
+            fill, bar = self.row(a, p, i, p["win"]["inner"] - 60, 20)[5, 5], self.row(a, p, i, 0, 4)[5, 1]
+            self.assertGreater(fill[high], fill[low] + 20, step)
+            if "tone" in step:
+                self.assertGreater(bar[high], bar[low] + 80, step)
+
     def test_the_terminal_draws_heavy_marks(self):
         with tempfile.TemporaryDirectory() as tmp:
             a, p = self.shot(tmp, "terminal", {"title": "a", "lines": [{"at": 1, "error": "a"}, {"at": 2, "ok": "b"}]}, 4)

@@ -111,11 +111,12 @@ export const planCode = (content: unknown, box: Box) => {
     }
     const free = earliest - lead;
     const start = Math.max(free, f - opening - typing.natural);
-    for (const m of marks) m.until = Math.min(m.until, start);
+    const gone = o.remove === undefined ? [] : range('remove');
+    // lines already red for being wrong stay so until the red of what is removed is there
+    for (const m of marks) m.until = Math.min(m.until, m.tone === 'bad' && m.rows.every((r) => gone.includes(r)) ? f : start);
 
     if (o.mark !== undefined) marks.push({ rows: range('mark'), f, until: Infinity, tone: o.tone });
     else {
-      const gone = o.remove === undefined ? [] : range('remove');
       const spot = o.before !== undefined ? rows.indexOf(find(o, 'before', where))
         : gone.length ? rows.indexOf(gone[gone.length - 1]) + 1
         : o.after !== undefined ? rows.indexOf(find(o, 'after', where)) + 1 : rows.length;

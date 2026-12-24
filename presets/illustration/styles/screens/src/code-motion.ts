@@ -1,5 +1,5 @@
 // The editor's lines at a frame: where each is, its number, how much of it is typed. Plain functions of the frame.
-import type { CodePlan, Row } from './code-plan.ts';
+import type { CodePlan, Mark, Row } from './code-plan.ts';
 import { at, ease } from './cinetic/motion.ts';
 import { OPEN } from './window.ts';
 
@@ -10,7 +10,7 @@ const THERE = -1000;
 const openAt = (r: Row, frame: number) => (r.open < 0 ? 1 : at(frame, r.open, OPEN, ease.travel));
 
 /** Per line: its top and height (px, from the first line's top), and its number, blank until it is written; a removed
- * one keeps the one it had. `tint`: how much of an added or a removed line's ground is there. */
+ * one keeps the one it had. `added` and `removed`: how much of that ground is there. */
 export const rowsAt = ({ rows, m, first }: Pick<CodePlan, 'rows' | 'm' | 'first'>, frame: number) => {
   let y = 0;
   let number = first;
@@ -25,7 +25,7 @@ export const rowsAt = ({ rows, m, first }: Pick<CodePlan, 'rows' | 'm' | 'first'
     const removed = r.removed === undefined ? 0 : at(frame, r.removed - SHOW, SHOW, ease.linear);
     return {
       top, height, opacity, removed,
-      tint: Math.max(r.added === undefined ? 0 : opacity, removed),
+      added: r.added === undefined ? 0 : opacity,
       number: frame >= Math.max(r.begun, r.counts) ? own : undefined,
       typed: r.times ? r.times.filter((k) => frame >= k).length : Infinity,
     };
@@ -40,12 +40,12 @@ export const markAt = (mark: { f: number; until: number }, frame: number) => ({
 });
 
 /** Where a highlight fills, from the lines' places: its plain lines. An added or a removed one keeps its own ground,
- * which says more, and gets only the bar at the edge. Lines alike are one block, so no seam shows between them. */
-export const fillsOf = (mark: { from: number; to: number }, lines: { top: number; height: number; tint: number }[]) => {
+ * which says more, and gets only the bar at the edge; a "bad" highlight is a removed line's own red. Lines alike are one block, so no seam shows between them. */
+export const fillsOf = (mark: Pick<Mark, 'from' | 'to' | 'tone'>, lines: { top: number; height: number; added: number; removed: number }[]) => {
   const out: { top: number; height: number; opacity: number }[] = [];
   let last = -1;
-  for (const { top, height, tint } of lines.slice(mark.from, mark.to + 1)) {
-    const opacity = 1 - tint;
+  for (const { top, height, added, removed } of lines.slice(mark.from, mark.to + 1)) {
+    const opacity = 1 - Math.max(added, mark.tone === 'bad' ? 0 : removed);
     if (opacity && opacity === last) out[out.length - 1].height += height;
     else if (opacity) out.push({ top, height, opacity });
     last = opacity;
