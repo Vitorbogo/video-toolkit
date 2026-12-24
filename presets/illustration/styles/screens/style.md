@@ -1,8 +1,8 @@
 # screens
 
 A software window drawn in the brand's colors, flat and detailed, that behaves like the real thing: messages are
-typed, sent and answered, code is written, highlighted and changed, on the word that names it. Generic windows, never a copy of a real product. The window is a
-React component; the video's content is data in `content.js`.
+typed, sent and answered, code is written, highlighted and changed, on the word that names it. Generic windows, never
+a copy of a real product. The window is a React component; the video's content is data in `content.js`.
 
 ## Fits
 
@@ -41,8 +41,9 @@ React component; the video's content is data in `content.js`.
   | `code` | 11 lines of 28 characters, indent included | 14 of 50 |
   | `terminal` | 11 rows of 29 characters (a command: 28) | 14 of 50 (49) |
 
-  Each digit more in the line numbers takes one character. Nothing scrolls. A longer line of code is refused, since where
-  to break it is the author's; a longer terminal line takes a second row, and is refused past that.
+  Each digit more in the line numbers takes one character (with a line 10: 27 and 49). Nothing scrolls. A longer line of
+  code is refused, since where to break it is the author's; a longer terminal line takes a second row, and is refused
+  past that.
 - Syntax colors by the `file`'s extension: JavaScript and TypeScript (`js`, `jsx`, `mjs`, `cjs`, `ts`, `tsx`, `mts`,
   `cts`), Python (`py`), `json`, `sql`, shell (`sh`, `bash`, `zsh`). Any other is plain text.
 - Colors: `surface` window, `line` borders, `accent` for the author's own messages (its text in `ground`, `surface` or
@@ -62,7 +63,8 @@ React component; the video's content is data in `content.js`.
   starts; a change makes room first, and on its `at` the old line is marked removed and the new one is under it.
 - `terminal`: a command is typed just before its `at`, when it is entered; an output line is there on its `at`. The
   prompt comes back after the last output before the next command.
-- `enter` brings the window in on the word that introduces it; `leave` takes it away. The window keeps one size. Nothing else moves.
+- `enter` brings the window in on the word that introduces it; `leave` takes it away. The window keeps one size.
+  Nothing else moves.
 
 ## Variants
 

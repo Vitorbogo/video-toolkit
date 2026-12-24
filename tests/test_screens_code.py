@@ -299,6 +299,9 @@ class Syntax(unittest.TestCase):
     def test_a_property_named_like_a_keyword_is_a_name(self):
         self.assertNotIn("keyword", self.kinds("a.ts", "a.delete({ type: 1 })").values())
 
+    def test_an_escaped_quote_does_not_end_its_string(self):
+        self.assertEqual(self.kinds("a.ts", r"f('it\'s', if)")[r"'it\'s'"], "string")
+
     def test_a_comment_and_a_string_over_several_lines(self):
         js, py = self.tokens(("a.js", ["/* a", "const b", "*/ const c"]), ("a.py", ['"""a', "def b", '"""', "def c"]))
         self.assertEqual([js[1][0]["kind"], js[2][0]["kind"], js[2][1]["kind"]], ["comment", "comment", "keyword"])
