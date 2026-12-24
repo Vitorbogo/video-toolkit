@@ -120,7 +120,7 @@ class StylesLint(unittest.TestCase):
                 words = [self.box(f, INK) for f in frames]
                 for w, b in zip(words, blocks): self.assertTrue((w[:2] > b[:2]).all() and (w[2:] < b[2:]).all(), number)
                 if variant == "word":  # two "4", Poppins' widest digit (0.691 em), and the block's sides, at 280 px
-                    self.assertAlmostEqual(blocks[-1][2] - blocks[-1][0] + 1, 280 * (2 * (0.691 - 0.01) + 2 * 0.12), delta=3)
+                    self.assertAlmostEqual(blocks[-1][2] - blocks[-1][0] + 1, 280 * (2 * 0.691 + 2 * 0.12), delta=3)
                     # the number in the middle
                     self.assertLessEqual(abs(words[-1][0] - blocks[-1][0] - blocks[-1][2] + words[-1][2]), 12)
                 else:  # it starts where the line above does, and the unit stays where it is
