@@ -13,7 +13,7 @@ palette goes over these colors: src/vtk/palette.py, the one place that resolves 
 A slot a style also writes text in has a readable twin, --accent-text and --success-text (text_vars). Craft rule: text
 reads at READ (4.5:1) on the ground and on the surface; the slot itself when it already does, so only a color that
 doesn't is moved. The optional color "accent_text" (OPTIONAL) is --accent-text chosen by hand, for an accent whose moved
-version looks wrong; refused when it doesn't read. Large text is in neither on a light ground: --key-ink on --key-fill
+version looks wrong; refused when it doesn't read. On a light ground large text is never in --accent-text: --key-ink on --key-fill
 (illustration.accent_vars). write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
 "brand-title"/"brand-text", and warm-up rules so the fonts are loaded before the first frame). Each @font-face
 covers every weight (font-weight: 1 1000), so the file is drawn as is at the 700/800 the styles ask for, never

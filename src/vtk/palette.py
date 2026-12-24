@@ -11,7 +11,7 @@ whiteboard's own board) stay the author's. What a palette sets:
   - the background: the preset's canvas.bg, from "ground" (the illustrations' --ground is read from there);
   - the brand's color slots: illustrations, the hook, the pip's frame;
   - the captions. On a dark palette: subtitles.highlight from "accent", subtitles.outline_color from "ground", and the
-    text keeps the preset's color (white). On a light one ("ground" lighter than "ink", brand.light): the text in "ink", its outline
+    text keeps the preset's color (white). On a light one ("ground" lighter than "ink"): the text in "ink", its outline
     in "surface" and the spoken word in the accent's text color (--accent-text), so it reads on the ground and over a
     dark camera. On both, subtitles.descender_room, the room for the whole of that outline under a "g"
     (src/vtk/captions.py), which shows on a ground of another color.
