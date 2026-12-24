@@ -36,7 +36,7 @@ import argparse, copy, json, os, re, shutil, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import captions, ff, jcut, preset, render, timeline, video as workspace
+from vtk import captions, ff, jcut, palette, preset, render, timeline, video as workspace
 
 CTX = 3.0  # seconds of each piece around a join
 DEFAULT = [{"name": "hard", "j": None, "z": None}, {"name": "punch-in", "j": None, "z": 1.1},
@@ -178,7 +178,7 @@ def main(argv=None):
     v = workspace.fill(ap, a, {"preset": workspace.Video.preset_path, "plan": workspace.PLAN, "out": "variants"})
     lang = render.caption_lang(v)
 
-    P = preset.load(a.preset); fps = P["canvas"]["fps"]
+    colors = palette.of_video(v, a.preset); P = colors.preset; fps = P["canvas"]["fps"]
     plan = workspace.load_plan(a.plan, v)
     try: burn = captions.burned(P, v.edit() if v else {})  # as the final render draws them
     except ValueError as e: raise SystemExit(f"variants: {e}")
@@ -221,7 +221,8 @@ def main(argv=None):
             print(f"skipped {v['name']}: {info['skipped']}"); continue
         try:
             r = render.render_plan(vplan, P, a.video, os.path.join(out, "work", v["name"]), scale=a.scale, crf=a.crf,
-                                   lang=lang, burn=burn, punch=False)  # a variant states its own treatment
+                                   lang=lang, burn=burn, brand=colors.brand if colors.name else None,
+                                   punch=False)  # a variant states its own treatment
         except render.RenderError as e:
             raise SystemExit(f"variants: {v['name']}: {e}")
         if r.final is None:

@@ -24,7 +24,8 @@ preset's "hook" block "top" and must end above the caption strip (checked: a hoo
 both); text that doesn't fit shrinks from "size" to "size_min", then is refused, like thumb.py's covers.
 
 The look comes from the brand slots (src/vtk/brand.py: presets/illustration/brand.json and the video's author's
-profile/<author>/brand.json over it, as the illustrations read them); sizes, padding and position from the preset's "hook"
+profile/<author>/brand.json over it, then the video's palette, as the illustrations read them: src/vtk/palette.py. On a
+light palette "boxed" is light text on a dark box); sizes, padding and position from the preset's "hook"
 block (every base preset in presets/ has one, vertical or horizontal). render.py draws it on the captioned clips that
 start before `until` (final time, so a J/L-cut on the first join doesn't move it) and never on clean.mp4.
 """

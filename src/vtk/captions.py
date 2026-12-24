@@ -6,6 +6,7 @@ where a sentence breaks is caption_text.py, at cut time. The preset's subtitles 
     inside the caption area "x"/"w" (canvas px; absent: the whole width), each line of a caption shown in turn while
     its words are spoken, no word highlight unless "highlight_word": true. With views (src/vtk/shots.py) the area
     follows each clip's view: for_view().
+A video's palette (src/vtk/palette.py) gives "highlight" and "outline_color"; "color" stays the preset's.
 Whether captions are burned in at all: burned(), edit.json "burn_captions" over the default by the preset's kind.
 Craft rule: a short's are burned (the feed plays it muted) and a long video's are not (YouTube viewers turn uploaded
 subtitles on or off; its captions go to an .srt, src/vtk/srt.py). Craft rule: the line is centered on the picture the
