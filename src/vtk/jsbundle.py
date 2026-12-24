@@ -51,7 +51,11 @@ def ensure(cache=None):
     os.makedirs(parent, exist_ok=True)
     for d in os.listdir(parent):
         d = os.path.join(parent, d)
-        if os.path.basename(d).startswith(".js-") and time.time() - os.path.getmtime(d) > STALE:
+        try:
+            stale = os.path.basename(d).startswith(".js-") and time.time() - os.path.getmtime(d) > STALE
+        except FileNotFoundError:  # another install finished and renamed its folder meanwhile
+            continue
+        if stale:
             shutil.rmtree(d, ignore_errors=True)
     work = tempfile.mkdtemp(prefix=".js-", dir=parent)
     try:

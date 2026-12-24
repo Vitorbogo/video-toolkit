@@ -78,6 +78,17 @@ class Install(unittest.TestCase):
         jsbundle.ensure(self.cache)
         self.assertEqual(sorted(os.listdir(self.parent)), [".js-running", ".lucide-x", "js-x"])
 
+    def test_another_install_finishing_during_the_clean_up_is_no_error(self):
+        os.makedirs(os.path.join(self.parent, ".js-running"))
+        getmtime = os.path.getmtime
+
+        def finished(d):
+            os.rename(d, os.path.join(self.parent, "js-other"))
+            return getmtime(d)
+        with mock.patch.object(jsbundle.os.path, "getmtime", finished):
+            jsbundle.ensure(self.cache)
+        self.assertEqual(sorted(os.listdir(self.parent)), ["js-other", "js-x"])
+
     def test_an_incomplete_cache_is_rebuilt(self):
         install(self.cache, jsbundle.NEEDS[:1])
         jsbundle.ensure(self.cache)
