@@ -327,7 +327,8 @@ class Illustration(Case):
     def test_init_draws_in_the_palette_and_records_it(self):
         v = self.made({"palette": "light"})
         css = text(self.css(v))
-        for name, value in (("ground", "#E6E6E0"), ("accent", "#FFC021"), ("accent-text", "#8F5600")):
+        for name, value in (("ground", "#E6E6E0"), ("accent", "#FFC021"), ("accent-text", "#8F5600"),
+                            ("key-ink", "#1D1D1A"), ("key-fill", "#FFC021")):
             self.assertIn(f"--{name}: {value};", css)
         self.assertNotIn("accent_text", css)
         drawn = video.load(v.path("illustration", "style.json"))["drawn"]
@@ -336,7 +337,7 @@ class Illustration(Case):
 
     def test_recolor_is_init_in_the_new_colors(self):
         """Each style with a variable of its own that follows the palette, and the page's text left alone."""
-        for style, variant in (("cards", "default"), ("flat-icons", "tile"), ("screens", "chat"), ("whiteboard", "black")):
+        for style, variant in (("cards", "default"), ("flat-icons", "tile"), ("kinetic", "word"), ("screens", "chat"), ("whiteboard", "black")):
             with self.subTest(style=style):
                 v = self.made({}, style, variant, now={"palette": "light"})
                 page = v.path("illustration", "index.html"); write(page, text(page) + "<!-- the author's words -->"); was = text(page)
@@ -355,7 +356,8 @@ class Illustration(Case):
                          ("#2E3A57", "#CFCFC6"), ("--ink: #ffffff", "--ink: #1D1D1A"), ("#8A96B5", "#64645C"),
                          ("#F5A623 !important", "#FFC021 !important"), ("#3DDC84", "#17834A"), ("#FF5A5A }", "#CC2F26 }"),
                          ("\n:root{", "\n:root{\n  --accent-text: #8F5600;\n  --success-text: " + brand.text_vars(
-                             palette.of_video(v).brand, "#E6E6E0")["success-text"] + ";")):
+                             palette.of_video(v).brand, "#E6E6E0")["success-text"] + ";\n  --accent-ink: #1D1D1A;"
+                             "\n  --key-ink: #1D1D1A;\n  --key-fill: #FFC021;")):
             self.assertEqual(want.count(old), 1, old); want = want.replace(old, new)
         self.assertEqual(text(self.css(v)), want)
         for line in ("--accent: #F5A623 -> #FFC021", "--ink: #ffffff -> #1D1D1A", "--accent-text: (none) -> #8F5600"):
@@ -443,13 +445,51 @@ class Illustration(Case):
                 '.badge { background: var(--surface); color: var(--ground); }\n</style>\n'
                 '<b style="background: var(--accent); color: var(--ground)">')
         for variant, lines in (("tile", [(4, "ground", "accent-ink"), (7, "ground", "accent-ink")]),
-                               ("outline", [(2, "accent", "accent-text"), (7, "ground", "accent-ink")])):
+                               ("outline", [(2, "accent", "key-ink"), (7, "ground", "accent-ink")])):
             v = self.made({}, "flat-icons", variant, now={"palette": "light"}); write(v.path("illustration", "index.html"), page)
             _, err = self.recolor()
             said = [(int(n), slot, use) for n, slot, use in re.findall(r"index\.html:(\d+) draws in --(\S+),.* use --([\w-]+)", err)]
             self.assertEqual(said, lines, variant)
             self.video({"palette": "navy"}); self.assertNotIn("draws in", self.recolor()[1])  # there both read
             shutil.rmtree(v.path("illustration"))
+
+    def test_recolor_names_a_large_word_left_in_the_readable_accent(self):
+        """Pages from before --key-ink. The size is the one the rule states; with none, a style with a large key word
+        (kinetic, whose script sets it) is named, and one without (cards: its formula) is not."""
+        rule = "<style>\n.a { color: var(--accent-text);%s }\n</style>"
+        for style, variant, size, named in (("kinetic", "word", "", True), ("kinetic", "stack", " font-size: 30px;", False),
+                                            ("cards", "default", "", False), ("cards", "default", " font-size: 32px;", False),
+                                            ("cards", "default", " font-size: 90px;", True),
+                                            ("cards", "default", " font: 800 90px/1 serif;", True),
+                                            ("cards", "default", " font: 800 1em/90px serif;", False),  # 90: the line's height
+                                            ("cards", "default", " font-size: 5rem;", True),
+                                            ("kinetic", "word", " font-size: 2rem;", False),
+                                            # as if not stated: unread() does not work out a function
+                                            ("kinetic", "word", " font-size: clamp(20px, 5vw, 30px);", True),
+                                            ("cards", "default", " font-size: clamp(60px, 5vw, 90px);", False)):
+            with self.subTest(style=style, size=size):
+                v = self.made({}, style, variant, now={"palette": "light"}); write(v.path("illustration", "index.html"), rule % size)
+                said = re.findall(r"index\.html:(\d+) draws in --accent-text,.* use --key-ink on a --key-fill block", self.recolor()[1])
+                self.assertEqual(said, ["2"] if named else [])
+                self.video({"palette": "navy"}); self.assertNotIn("draws in", self.recolor()[1])
+                shutil.rmtree(v.path("illustration"))
+
+    def test_two_inline_styles_on_a_line_are_read_apart(self):
+        tag = '<b style="%s">x</b>'
+        for styles, found in ((("font-size: 90px; color: var(--accent-text)", "font-size: 20px; color: var(--accent-text)"),
+                               [(1, "accent-text", "key-ink")]),
+                              (("font-size: 20px; color: var(--accent-text)", "font-size: 90px; color: var(--ink)"), []),
+                              (("background: var(--accent)", "color: var(--ground)"), [])):
+            page = "".join(tag % s for s in styles)
+            c = palette.of(VERTICAL, None, "light")
+            want = brand.color_vars(c.brand, c.ground, illustration.style_vars(c.brand, c.ground, "cards", "default"))
+            self.assertEqual(illustration.unread(page, want, "default"), found, page)
+
+    def test_the_catalogs_own_pages_have_nothing_to_name(self):
+        for style in illustration.styles():
+            for variant in illustration.available_variants(style, brand.load(None)):
+                v = self.made({}, style, variant, now={"palette": "light"})
+                self.assertNotIn("draws in", self.recolor()[1], (style, variant)); shutil.rmtree(v.path("illustration"))
 
     def test_the_palette_taken_out_is_another_palette_too(self):
         v = self.made({"palette": "graphite"}, now={})

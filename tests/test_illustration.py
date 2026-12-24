@@ -476,33 +476,46 @@ class Board(unittest.TestCase):
 
 class AccentInk(unittest.TestCase):
     """The text on the accent, for a style drawn by a bundled script (screens): a sent bubble's."""
-    def ink(self, ground, style="screens", **colors):
+    def vars(self, ground, style="screens", **colors):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             v = illustration.accent_vars(brand.merge(brand.load(None), {"colors": colors}), ground, style)
         return v, err.getvalue()
 
+    def ink(self, *a, **kw):
+        v, err = self.vars(*a, **kw)
+        return v["accent-ink"], err
+
     def test_the_default_brand(self):
-        self.assertEqual(self.ink("#141B2D"), ({"accent-ink": "#141B2D"}, ""))
+        self.assertEqual(self.ink("#141B2D"), ("#141B2D", ""))
 
     def test_a_light_brand_takes_its_surface(self):
         """On #2B66F5: the white surface 4.9:1, the grey ground 4.3:1, the ink 3.2:1."""
         v, err = self.ink("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#2B66F5")
-        self.assertEqual((v, err), ({"accent-ink": "#FFFFFF"}, ""))
+        self.assertEqual((v, err), ("#FFFFFF", ""))
 
     def test_an_accent_nothing_reads_on_is_a_warning(self):
-        v, err = self.ink("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#5B84E0")
-        self.assertEqual(list(v), ["accent-ink"])
-        self.assertRegex(err, r"warning: screens: text on the accent #5B84E0 reaches [34]\.\d\d:1 at best")
+        light = {"surface": "#FFFFFF", "ink": "#1B2440", "accent": "#5B84E0"}
+        for style in ("screens", "kinetic"):
+            _, err = self.ink("#EEF1F7", style, **light)
+            self.assertRegex(err, rf"warning: {style}: text on the accent #5B84E0 reaches [34]\.\d\d:1 at best")
+        self.assertEqual(self.ink("#EEF1F7", "cards", **light)[1], "")  # it writes nothing on the accent
 
-    def test_other_styles_have_none(self):
-        self.assertEqual(self.ink("#141B2D", style="cards"), ({}, ""))
+    def test_the_key_word_is_the_accent_on_a_dark_ground_and_on_the_accent_on_a_light_one(self):
+        """By ground against ink. On a dark ground there is no block, so nothing to warn about either."""
+        key = lambda *a, **kw: tuple(self.vars(*a, **kw)[0][k] for k in ("key-ink", "key-fill"))
+        for style in illustration.styles():
+            self.assertEqual(key("#141B2D", style), ("#F5A623", "transparent"), style)
+            self.assertEqual(key("#E6E6E0", style, surface="#FFFFFF", ink="#1D1D1A", accent="#FFC021"),
+                             ("#1D1D1A", "#FFC021"), style)
+        self.assertEqual(key("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#2B66F5"), ("#FFFFFF", "#2B66F5"))
+        self.assertEqual(self.ink("#101010", "kinetic", surface="#181818", ink="#FFFFFF", accent="#777777")[1], "")
 
     def test_a_style_that_asks_for_it_in_its_page(self):
         """flat-icons' key tile: the ground on the default accent, the ink on a light palette's."""
-        self.assertEqual(self.ink("#141B2D", style="flat-icons"), ({"accent-ink": "#141B2D"}, ""))
+        self.assertEqual(self.ink("#141B2D", style="flat-icons"), ("#141B2D", ""))
         v, _ = self.ink("#E6E6E0", style="flat-icons", surface="#FFFFFF", ink="#1D1D1A", accent="#FFC021")
-        self.assertEqual(v, {"accent-ink": "#1D1D1A"})
+        self.assertEqual(v, "#1D1D1A")
 
 
 class Panel(unittest.TestCase):

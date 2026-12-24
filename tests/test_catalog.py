@@ -116,6 +116,20 @@ class Catalog(unittest.TestCase):
             used = set(re.findall(r"var\(--(\w+)-text\)", html))
             self.assertLessEqual(used, set(brand.TEXT_SLOTS), s)
 
+    def test_nothing_large_is_in_the_readable_accent(self):
+        """On a light palette --accent-text is brown at a large size: what is written in it states its size, a small one
+        (a size set elsewhere, by the script or by another rule, can't be told here). What is large is in --key-ink, on
+        its --key-fill block. Not the bundled scripts: the windows of `screens` hold small text only."""
+        for s in self.each():
+            html = read(STYLES, s, "example.html").replace("var(--key-ink, var(--accent-text))", "var(--key-ink)")
+            for use in re.finditer(r"var\(--accent-text\)", html):
+                rule = html[max(html.rfind(c, 0, use.start()) for c in '{"'):use.end() + re.search('[}"]', html[use.end():]).start()]
+                size = re.search(r"font-size:\s*(\d+)px", rule)
+                self.assertTrue(size and int(size.group(1)) < illustration.LARGE, f"{s}: {rule}")
+            self.assertEqual("var(--key-ink)" in html, "var(--key-fill)" in html, s)
+            # an older brand.css has no --key-ink: the word stays in its accent, not in the ink of the others
+            self.assertNotRegex(read(STYLES, s, "example.html"), r"var\(--key-ink(?!, var\(--accent-text\)\))", s)
+
     def test_the_whiteboard_draws_what_carries_meaning_in_ink(self):
         """The accent can be faint on a board: only what stresses something already drawn is in it."""
         html = read(STYLES, "whiteboard", "example.html")
