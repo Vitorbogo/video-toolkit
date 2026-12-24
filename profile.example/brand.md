@@ -4,7 +4,8 @@ Default: the look in `presets/` and the illustration brand in `presets/illustrat
 
 ## Look
 
-<!-- Colors, fonts, caption style, camera filter: say whether the author keeps the default or what they changed. Long videos: captions burned in or only the .srt (the default). -->
+<!-- Colors, fonts, caption style, camera filter: say whether the author keeps the default or what they changed. The palette
+     they use on every video, if any (the skill writes it into edit.json "palette"); left out = none. Long videos: captions burned in or only the .srt (the default). -->
 
 ## Illustrations
 

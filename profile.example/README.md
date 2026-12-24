@@ -78,3 +78,9 @@ own board color. It is **partial**: only the slots that differ from `presets/ill
 it slot by slot; an unknown slot is an error. No file means the default applies. The author's font files go in
 `profile/<author>/fonts/` (its `file` paths name that folder). This template has no `brand.json` on purpose: a copy
 would freeze today's default into the profile. The `branding` skill writes it with the author.
+
+## Palettes (optional)
+
+`profile/<author>/palettes/<name>.json` is a palette of the author's own: the background (`ground`) and the seven color
+slots, all of them, picked per video by its name in `edit.json` (`"palette"`), like the ones in `presets/palettes/`
+(`src/vtk/palette.py`). The `branding` skill writes it with the author.

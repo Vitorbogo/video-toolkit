@@ -31,10 +31,14 @@ when they want to change their look.
    - `success`: "it worked".
    - `danger`: error or anger.
 
-   The background is not a slot: it is the video's background, `canvas.bg` of the video preset
-   (`presets/tiktok-vertical.json`, `"0x141B2D"` form), so the panel always matches the frame. Changing it is a
-   preset change that recolors the whole video, not only the illustrations; say so and leave it out of
-   `brand.json`.
+   The background is not a brand slot: it is the video's own (`canvas.bg` of its preset), so the panel always matches
+   the frame. An author who wants another one picks a **palette**: background and the seven colors together, per
+   video (`"palette"` in `edit.json`). Show them the ones in `presets/palettes/` with step 6's `--palette <name>`, a
+   contact sheet of every style each. None fits: write their own, `profile/<author>/palettes/<name>.json`, the seven
+   slots plus `ground`, all of them (`src/vtk/palette.py` refuses a missing one, and an `ink` or `muted` that doesn't
+   read on `ground` and `surface`). A palette changes colors only: fonts and the whiteboard's `brand` board stay
+   `brand.json`'s, and the covers keep the brand. One they want on every video goes in `profile/<author>/brand.md` →
+   "Look" (step 7's format); `edit-video` writes it into each video.
 3. **Fonts.** Two slots: `title` (titles, keywords, numbers) and `text` (labels and smaller text), each
    `{"family", "file", "weight"}`. Only a font whose license allows use in published videos (SIL OFL or similar;
    check its license file). The font file goes in `profile/<author>/fonts/` (outside git), and `file` points there
@@ -59,6 +63,7 @@ when they want to change their look.
 6. **Previews.** `bin/py src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
    That is the vertical panel (the default preset's `layout.slide`); for the 16:9 look (the camera's corner left
    empty), add `--preset presets/youtube-horizontal.json` and a different `--out` (e.g. `work/previews-16x9`).
+   In a palette's colors: `--palette <name>`, and a different `--out` for each.
    It loads the brand (an unknown slot, a malformed value or a missing font file stops it with the error), scaffolds
    every style × variant in the author's brand (`whiteboard-brand` too, when a board is set), runs the whiteboard contrast check
    (ink under 4.5:1 on the board stops it: pick a lighter or darker board; `accent`, `success` or `danger` under
