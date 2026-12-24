@@ -10,7 +10,7 @@
 
 `init` scaffolds videos/<name>/illustration/ from a style; `duration` gives that project another length once the cuts
 change, #root and the clips that last all of it, and touches nothing else (what appears when is the timeline's, or
-content.js's, to change); `previews` (contact sheets of every
+content.js's, to change), but names on stderr the clips that start later and ran to the old end; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
@@ -225,6 +225,14 @@ def _set_duration(html, duration, where):
     return TIMED_TAG.sub(fix, html)
 
 
+def _late_clips(html):
+    """(line number, tag) of the clips that start after 0 and run to #root's end: _set_duration leaves them as they are."""
+    end = _num_attr(ROOT_TAG.search(html).group(0), "data-duration")
+    clips = [(m, _num_attr(m.group(0), "data-start"), _num_attr(m.group(0), "data-duration")) for m in TIMED_TAG.finditer(html)]
+    return [(html.count("\n", 0, m.start()) + 1, m.group(0)) for m, start, length in clips
+            if start and length and start + length >= end - 0.001]
+
+
 def _rewrite(html, variant, duration, panel):
     """The example with #root's variant and duration set (_set_duration), and {{panel-w}}/{{panel-h}} filled with the
     panel's size. An example whose #root doesn't take the size is refused: it would render at a fixed one."""
@@ -314,15 +322,21 @@ def check_duration(duration):
 
 
 def set_duration(name, duration):
-    """Another length for a video's project (the cuts changed), its content kept: only the durations in index.html."""
+    """Another length for a video's project (the cuts changed), its content kept: only the durations in index.html.
+    The page is written whole or not at all: for most styles it is the only copy of the hand-written timeline."""
     check_duration(duration)
     page = video_of(name).require().path("illustration", "index.html")
     if not os.path.exists(page):
         raise SystemExit(f"illustration: {page} doesn't exist; run `init` first")
     with open(page, encoding="utf-8") as f:
-        html = _set_duration(f.read(), duration, page)
-    with open(page, "w", encoding="utf-8") as f:
+        old = f.read()
+    html = _set_duration(old, duration, page)
+    with open(page + ".tmp", "w", encoding="utf-8") as f:
         f.write(html)
+    os.replace(page + ".tmp", page)
+    if html != old:
+        for line, tag in _late_clips(old):
+            print(f"warning: this clip ran to the old end and keeps its times, change them by hand: index.html:{line}: {tag}", file=sys.stderr)
     return page
 
 

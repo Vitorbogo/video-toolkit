@@ -17,7 +17,7 @@ export const load = (js) => {
   } catch (e) {
     if (e.name !== 'SyntaxError') throw e;
   }
-  return JSON.parse(JSON.stringify(contentOf(window)));
+  return contentOf(window);
 };
 
 /** stdin: a list of cases; stdout: per case what `run` returns, or the refusal's message. */

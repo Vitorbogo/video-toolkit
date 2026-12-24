@@ -5,11 +5,12 @@ tests/test_styles_lint.py's.
 
     bin/test tests.test_screens_chat
 """
-import json, os, sys, unittest
+import json, os, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import screens_node
-from screens_node import NEEDS, VERTICAL, WIDE, node_reads_types
+from screens_node import NEEDS, NODE, ROOT, VERTICAL, WIDE, node_reads_types
 
 
 def run(cases):
@@ -28,9 +29,9 @@ def content(*messages, **fields):
     return "window.CONTENT = " + json.dumps({"person": "Ana", "placeholder": "Message", "messages": messages, **fields})
 
 
-THREE_LINES = "Send me the report before the meeting, with the numbers"  # as a "me" on the vertical panel
+THREE_LINES = "Send me the report before the meeting, with the numbers"  # as a "me" on the vertical panel, either way on 16:9
 REFUSED = [
-    # what is wrong, content.js, what the message has to say
+    # what is wrong, content.js, what the message has to say (and the box, when it is not VERTICAL)
     ("unknown key", content(them(1), nope=1), 'unknown key "nope"'),
     ("syntax error", 'window.CONTENT = { person: "Ana" placeholder: "Message" };', "did not load: look for an unescaped quote"),
     ("not an object", "window.CONTENT = 3;", "CONTENT must be an object"),
@@ -60,22 +61,75 @@ REFUSED = [
     ("typing without status", content(them(2), typing="typing..."), '"typing" shows in the place of "status"'),
     ("typing with nobody typing", content(them(0), me(5), status="online", typing="typing..."), "none arrives after"),
     ("scrolled away before it shows", content(*[them(0)] * 14), "messages 1 to 14 are there when the window shows, and they don't all fit"),
+    # pushed out by a later message before it can be read
+    ("the opening goes as the window shows", content(*[them(0, t) for t in ("Hi", "Are you there?", "It is down", "Again")], them(0.9)),
+     'message 1 ("Hi") has 0 s on screen before message 5 pushes it out, 1 s at least: give message 5 an "at" of 1.9 or later, or shorten or take out a message up to it'),
+    ("the same, 16:9", content(them(0, THREE_LINES), them(0, THREE_LINES), them(0.9)),
+     f'message 1 ("{THREE_LINES}") has 0 s on screen before message 3 pushes it out, 1 s at least: give message 3 an "at" of 1.9 or later', WIDE),
+    ("the opening goes soon after enter", content(me(0, THREE_LINES), me(1, THREE_LINES), them(4), enter=3), 'before message 3 pushes it out, 1 s at least: give message 3 an "at" of 4.9 or later'),
+    ("pushed out by the message with read", content(me(2, THREE_LINES), me(2.67, THREE_LINES), read="Read"), 'has 0.67 s on screen before message 2 pushes it out, 1 s at least: give message 2 an "at" of 3 or later'),
+    # `t.helo` for `t.hello`: the key is there, its value is not
+    ("a time from a misspelt name", 'const t = {}; ' + content(them(1)).replace('"at": 1', '"at": t.helo'), 'message 1: "at" is undefined'),
+    ("an optional time from a misspelt name", 'const t = {}; ' + content(them(1), enter=0).replace('"enter": 0', '"enter": t.helo'), 'CONTENT: "enter" is undefined'),
 ]
+
+
+class NodeCheck(unittest.TestCase):
+    """Whether these tests run, with a stand-in `node` on the PATH."""
+    def answer(self, script):
+        with tempfile.TemporaryDirectory() as d:
+            if script:
+                with open(os.path.join(d, "node"), "w") as f:
+                    f.write("#!/bin/sh\n" + script)
+                os.chmod(os.path.join(d, "node"), 0o755)
+            with mock.patch.dict(os.environ, {"PATH": d}):
+                os.environ.pop("GITHUB_ACTIONS", None)
+                return node_reads_types()
+
+    def test_a_node_that_is_missing_fails_or_is_too_old_is_a_skip(self):
+        for name, script in (("missing", None), ("fails", "exit 1"), ("22.17", "echo false"), ("22.9", "echo undefined")):
+            with self.subTest(name):
+                self.assertFalse(self.answer(script))
+        self.assertTrue(self.answer("echo strip"))
+
+    def test_the_readme_asks_for_the_same_version(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            self.assertTrue(f"Node {NODE}+" in f.read(), f"README.md does not say Node {NODE}+")
 
 
 @unittest.skipUnless(node_reads_types(), NEEDS)
 class Refused(unittest.TestCase):
     def test_content_that_would_be_lost_says_what_to_change(self):
-        out = run([{"content": js, "box": VERTICAL} for _, js, _ in REFUSED])
-        for (name, _, message), r in zip(REFUSED, out, strict=True):
+        out = run([{"content": js, "box": box[0] if box else VERTICAL} for _, js, _, *box in REFUSED])
+        for (name, _, message, *_), r in zip(REFUSED, out, strict=True):
             with self.subTest(name):
                 self.assertIn(message, r.get("refused", "(accepted)"))
 
     def test_the_latest_times_it_names_are_accepted(self):
         ok = [content(them(1), them(19)), content(them(1), enter=19), content(them(5), them(5.67)),
-              content(them(1), them(4.02), leave=5.02), content(me(4.83), read="Read", leave=6.5), content(*[them(0)] * 4)]
+              content(them(1), them(4.02), leave=5.02), content(me(4.83), read="Read", leave=6.5), content(*[them(0)] * 4),
+              content(*[them(0)] * 4, them(1.9)), content(*[them(0)] * 4, me(1)),
+              content(me(0, THREE_LINES), me(1, THREE_LINES), them(4.9), enter=3), content(me(2, THREE_LINES), me(3, THREE_LINES), read="Read")]
         for js, r in zip(ok, run([{"content": js, "box": VERTICAL} for js in ok]), strict=True):
             self.assertNotIn("refused", r, js)
+
+    def test_no_accepted_message_is_pushed_out_before_it_can_be_read(self):
+        """A message landing every second or so from 0, over both panels: each one accepted has its second on screen."""
+        cases = [({"content": content(*[who(round(k * step, 2), text) for k, who in enumerate((them, me, them, them, me, them, me, me))], **extra), "box": box})
+                 for step in (0.75, 1.03, 1.49, 2.2) for text in ("All good", THREE_LINES) for box in (VERTICAL, WIDE) for extra in ({}, {"enter": 1.6})]
+        accepted = 0
+        for case, r in zip(cases, run(cases), strict=True):
+            if "refused" in r:
+                continue
+            p, scroll = r["plan"], [fr["scroll"] for fr in r["frames"]]
+            if not scroll[-1]:
+                continue
+            accepted += 1
+            for msg, top in zip(p["msgs"], p["tops"]):
+                since = p.get("enter", 0) if msg["there"] else msg["f"]
+                whole = [f for f, y in enumerate(scroll) if f >= since and y <= top]
+                self.assertGreaterEqual(len(whole), 30, (case["content"], msg["text"]))
+        self.assertGreater(accepted, 5)
 
     def test_text_too_small_for_a_phone(self):
         big, small = {"text": "Ana", "size": 44}, {"text": "online", "size": 39}

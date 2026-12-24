@@ -43,6 +43,7 @@ CODE_REFUSED = [
     ("nothing at all", code(code=None), '"code" must be a text'),
     ("steps not a list", code(steps=3), '"steps" must be a list'),
     ("first line 0", code(firstLine=0), '"firstLine" must be a line number'),
+    ("a misspelt name", "window.CONTENT = { file: 'a.ts', steps: [], code: window.kode };", '"code" is undefined'),
     ("nothing to do", code({"at": 2}), 'step 1: needs one of "type", "mark"'),
     ("two things at once", code({"at": 2, "mark": "one", "type": "x"}), "step 1: needs one of"),
     ("unknown step key", code({"at": 2, "highlight": "one"}), 'unknown key "highlight"'),

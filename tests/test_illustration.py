@@ -3,7 +3,7 @@ the panel and the seam with the camera, and check's measures of the rendered ill
 
     bin/test tests.test_illustration
 """
-import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
+import contextlib, errno, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from unittest import mock
@@ -301,6 +301,38 @@ class Init(unittest.TestCase):
                 self.assertIn('data-duration="12.5"', before["index.html"])
                 for f, text in before.items():
                     self.assertEqual(read(os.path.join(p, f)), text.replace('data-duration="12.5"', 'data-duration="14.25"'), f)
+
+    def test_duration_on_a_full_disk_keeps_the_page(self):
+        """For most styles index.html holds the only copy of the hand-written timeline."""
+        p = os.path.join(self.init(), "index.html")
+        before = read(p)
+
+        def full(path, mode="r", **kw):
+            f = open(path, mode, **kw)
+            if "w" in mode:
+                self.addCleanup(f.close)
+                f = mock.Mock(wraps=f, __enter__=lambda s: s, __exit__=lambda s, *a: None)
+                f.write.side_effect = OSError(errno.ENOSPC, "No space left on device")
+            return f
+        with mock.patch.object(illustration, "open", full, create=True), self.assertRaises(OSError):
+            illustration.set_duration("vid", 14)
+        self.assertEqual(read(p), before)
+
+    def test_duration_names_the_clips_that_ran_to_the_old_end(self):
+        p = os.path.join(self.init(duration=12.5), "index.html")
+        clips = ('<p id="to-the-end" data-start="8.2" data-duration="4.3"></p>\n'
+                 '<p id="in-the-middle" data-start="2" data-duration="3"></p>\n')
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(clips)
+        line = read(p).split("\n").index(clips.split("\n")[0]) + 1
+        for duration, told in ((12.5, False), (14, True)):  # the first keeps the length it has
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                illustration.main(["duration", "--name", "vid", "--duration", str(duration)])
+            self.assertEqual(out.getvalue(), p + "\n")
+            self.assertEqual(f'index.html:{line}: <p id="to-the-end" data-start="8.2" data-duration="4.3">' in err.getvalue(), told)
+            self.assertEqual(err.getvalue().count("index.html:"), int(told))
+        self.assertTrue(read(p).endswith(clips))  # named, not changed
 
     def test_duration_needs_a_project_and_a_length(self):
         self.init()

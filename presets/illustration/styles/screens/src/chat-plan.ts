@@ -81,6 +81,17 @@ export const planChat = (content: unknown, { w: boxW, h: boxH, margin, duration,
   const thread = layout(m, msgs, !!day, !!read, h - around);
   const there = msgs.filter((x) => x.there).length;
   if (there && thread.scrolls[there - 1] > 0) refuse(`messages 1 to ${there} are there when the window shows, and they don't all fit: take out the first ones, or give the last ones an "at" after "enter"`);
+  msgs.forEach((msg, i) => {
+    const j = thread.scrolls.findIndex((y) => y > thread.tops[i]);
+    if (j < 0) return;
+    const next = msgs[j];
+    const from = msg.there ? frames(enter) : msg.f;
+    const stays = born(next) - from;
+    if (stays >= HOLD - 1e-6) return;
+    // the dots of a received message make room for it before it lands
+    const free = from + HOLD + (next.me ? 0 : DOTS);
+    refuse(`message ${i + 1} ("${msg.text}") has ${sec(stays)} s on screen before message ${j + 1} pushes it out, ${HOLD / FPS} s at least: give message ${j + 1} an "at" of ${sec(free, Math.ceil)} or later, or shorten or take out a message up to it`);
+  });
 
   const seen = end / FPS - 0.01;
   return {

@@ -84,14 +84,14 @@ a copy of a real product. The window is a React component; the video's content i
 
 - Content that can't be shown stops `snapshot` and `render` with a `content.js: ...` message saying what to change: an
   unknown field, a name too long for the header, a message over three lines, one too close to what comes before it, one
-  with too little time to be read before the end or `leave`; a line of code too wide, more lines than fit, a step naming
-  a line that isn't there or that two lines match.
+  with too little time to be read before the end, `leave` or the message that pushes it out of a full thread; a line of
+  code too wide, more lines than fit, a step naming a line that isn't there or that two lines match.
 - A closing message on the video's last word is refused for that reason: put its `at` earlier, on the sentence's first
   words.
 - `at` is when the message can be read, not when its typing starts: that is worked out backwards from it, as far back
   as the message above allows. Two messages on close words: join them, or move the first earlier.
 - A step of `code` names its line by a part of its text at that moment: after a change, the new line's text.
-- Code goes between backticks, where `` \` ``, `\${` and `\\` stand for a backtick, `${` and a backslash.
+- The comments in `content.js` say how to write a backtick or a `${` inside the code.
 - Messages that set the scene go in with `at` at or before `enter`: they are there when the window shows, and an empty
   thread is not left waiting for the first word.
 - Changing `src/` (a new variant, a fix): `init --force` bundles it again and rewrites `content.js`, so keep a copy of the
