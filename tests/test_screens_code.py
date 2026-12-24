@@ -188,6 +188,15 @@ class Refused(unittest.TestCase):
         p, q = self.accepted("code", [code({"at": 5, "remove": "x3", "add": "y"}, code=rows(9)), code({"at": 5, "add": "y"}, code=rows(9))])
         self.assertEqual((p["digits"], q["digits"]), (1, 2))
 
+    def test_the_text_starts_on_the_headers_margin_and_the_sign_is_the_numbers(self):
+        for box in (VERTICAL, WIDE):
+            (c,), (t,) = self.accepted("code", [code()], box), self.accepted("terminal", [term({"at": 5, "print": "a"})], box)
+            self.assertEqual([c["m"]["pad"], t["m"]["pad"]], [c["win"]["headPad"]] * 2)
+            m = c["m"]
+            before, after = m["signX"] - m["pad"] - c["digits"] * m["cell"], m["codeX"] - m["signX"] - m["cell"]
+            self.assertGreater(before, 0)
+            self.assertLess(before, after)
+
     def test_line_breaks_around_a_backtick_block_are_not_lines(self):
         p, q = self.accepted("code", [code({"at": 9, "type": "\na\n\n  b\n"}, code="\none\n"), code({"at": 9, "type": "\na"}, code="one")])
         self.assertEqual([r["text"] for r in p["rows"]], ["one", "a", "", "  b"])

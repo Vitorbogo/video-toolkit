@@ -59,9 +59,10 @@ a copy of a real product. The window is a React component; the video's content i
   received one is announced by bouncing dots that widen into it, readable within ~0.3 s.
 - The thread fills from the top and scrolls only once it is full; the window is no taller than the thread needs. It
   comes to rest with every message whole, so one that no longer fits goes completely and leaves room below.
-- `code`: a line typed is all there on its `at`; a highlight is over its line on its `at` and stays until the next step
-  starts, 1 s at least (what is typed after it is typed faster, or refused); on an added or a removed line it is only the
-  bar at the edge, and the line keeps its own color; a change makes room first, and on its `at` the old line is marked removed and the new one is under it.
+- `code`: a line typed is all there on its `at`; a highlight is over its line on its `at` and stays until the next
+  step starts, 1 s at least (what is typed after it is typed faster, or refused); on an added or a removed line it is
+  only the bar at the edge, and the line keeps its own color; a change makes room first, and on its `at` the old line
+  is marked removed and the new one is under it.
 - `terminal`: a command is typed just before its `at`, when it is entered; an output line is there on its `at`. The
   prompt comes back after the last output before the next command.
 - `enter` brings the window in on the word that introduces it; `leave` takes it away. The window keeps one size.

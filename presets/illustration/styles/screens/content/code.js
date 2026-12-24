@@ -21,8 +21,8 @@ function isActive(session) {
   // What happens to it, in order. A line is named by a part of its text that no other line has; of several alike, add
   // nth: 2 for the second from the top.
   steps: [
-    // mark: highlights that line at `at`, until the next step (through: for several lines, the last
-    // one: the first with that text from there down)
+    // mark: highlights that line at `at`, until the next step
+    // through: the last of several lines, the first with that text from `mark` down
     { at: 1.8, mark: "return age" },
     { at: 3.8, mark: "0.25 * HOUR" },
     // remove and add: a change, shown as a diff at `at` (either one can go alone; add takes `after`, as type does)
