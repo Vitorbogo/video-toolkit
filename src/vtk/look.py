@@ -31,6 +31,8 @@ if os.path.join(ROOT, "src") not in sys.path:
 from vtk import color, ff, preset
 from vtk import video as workspace
 
+# the sheet's last step: swscale's default yuv to rgb is 2 levels off on a Mac and up to 4 on Linux x86
+TO_RGB = "scale=flags=accurate_rnd+full_chroma_int,format=rgb24"
 KEYS = ("lut", "lut_mix", "temperature", "vibrance", "filters")
 
 
@@ -146,7 +148,7 @@ def sheet(video, P, times, entries, out_jpg, width=320):
             extra = chain(entry, tmp, label)
             for row, t in enumerate(times):
                 png = os.path.join(tmp, f"{col}-{row}.png")
-                vf = f"{to_bt709},crop={cw}:{ch}:{cx}:{cy},scale={width}:{h}" + ("," + extra if extra else "")
+                vf = f"{to_bt709},crop={cw}:{ch}:{cx}:{cy},scale={width}:{h}" + ("," + extra if extra else "") + "," + TO_RGB
                 ff.run(["-y", "-ss", f"{t:.3f}", "-i", os.path.abspath(video), "-frames:v", "1", "-vf", vf, png],
                        cwd=tmp)
                 with Image.open(png) as im: img.paste(im.convert("RGB"), (col * width, label_h + row * h))

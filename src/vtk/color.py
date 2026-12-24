@@ -9,15 +9,17 @@ HDR is a transfer of HLG or PQ (HDR below), read from the file's tags (ff.probe'
 rendered as it is, an HDR picture comes out with the wrong brightness and colours. A recording with no tags is
 accepted: many screen recorders write none.
 
-The SDR copy keeps every frame at its own time (a phone's rate varies), the sound as it is (decoded to PCM only when
-.mov can't hold its codec: FLAC, Opus) and the phone's model tag (voice.py reads it). It is slow (several times the
-recording's length), so a run may be stopped halfway: the picture is written to RECORDING-sdr.mov.part, which gets its
-final name only once ffmpeg finished. Run again after a stop, it starts over; it never writes over a finished copy.
+The SDR copy keeps every frame at its own time (a phone's rate varies: ffmpeg would round the times to a grid of the
+nominal rate without -enc_time_base demux), the sound as it is (decoded to PCM only when .mov can't hold its codec:
+FLAC, Opus) and the phone's model tag (voice.py reads it). It is slow (SPEED), so a run may be stopped halfway: the
+picture is written to RECORDING-sdr.mov.part, which gets its final name only once ffmpeg finished. Run again after a
+stop, it starts over; it never writes over a finished copy.
 Tone mapping, with a stock ffmpeg 8 or later (its scale converts HDR; Homebrew's build has no zscale):
   - HLG: swscale's perceptual intent;
   - PQ: the BT.2390 roll-off from 1000 to 203 nits (SDR white), on the luma, then a colorimetric conversion. Swscale's
     perceptual intent takes a file without mastering metadata for a 10000-nit one: white came out at 156 of 255. With
-    the roll-off, grays, skin and white land within 3 levels of macOS's avconvert. Light past 1000 nits clips.
+    the roll-off, grays, skin and white land within 3 levels of macOS's avconvert. Light past 1000 nits clips, and very
+    saturated colours differ from macOS's: bringing them into bt709 is swscale's own.
 
     hdr(path, c) -> the refusal (reason and fix), or None
     make_sdr(path) -> the SDR copy's path, once it is finished
@@ -35,7 +37,7 @@ Why right after decoding, and not only a tag at the end (measured on ffmpeg 9.1 
 Only the matrix and the range are converted, not the primaries: a Display P3 or bt2020 SDR recording keeps its
 values, as players already showed them.
 """
-import argparse, os, shlex, signal, sys
+import argparse, contextlib, os, shlex, signal, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
@@ -46,6 +48,7 @@ HDR = {"arib-std-b67": "HLG", "smpte2084": "PQ"}  # ffprobe's color_transfer -> 
 TAG = "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 CONVERT = "scale=out_color_matrix=bt709:out_range=limited:flags=neighbor+accurate_rnd+full_chroma_int"
 PQ_PEAK, SDR_WHITE = 1000, 203  # nits: the peak HLG assumes and most HDR10 is mastered for; BT.2408's SDR white
+SPEED = "about the recording's length at 1080p, several times it at 4K"
 
 
 class CopyError(Exception):
@@ -91,13 +94,20 @@ def make_sdr(path):
     sound = ["-map", "0:a:0?", "-c:a", "copy"]
     try: ff.run(["-y", "-i", path, *sound, "-t", "0.1", "-f", "mov", os.devnull])
     except ff.FFmpegError: sound[-1] = "pcm_s24le"
-    if os.path.exists(part): os.remove(part)  # a stopped run's
-    os.close(os.open(part, os.O_CREAT | os.O_EXCL)); mine = os.stat(part).st_ino
+    other = f"another run is making {out}: wait for that one"
+    try:
+        with contextlib.suppress(FileNotFoundError): os.remove(part)  # a stopped run's
+        fd = os.open(part, os.O_CREAT | os.O_EXCL)
+        mine = os.fstat(fd).st_ino; os.close(fd)
+    except FileExistsError:  # made since the line above
+        raise CopyError(other)
+    except OSError as e:
+        raise CopyError(f"can't write {part}: {e.strerror}")
     try:
         ff.run(["-y", "-i", path, "-map", "0:v:0", *sound, "-vf", tone_map(c.transfer), "-fps_mode", "passthrough",
-                "-c:v", "libx264", "-crf", "16", "-movflags", "use_metadata_tags", "-f", "mov", part])
+                "-enc_time_base", "demux", "-c:v", "libx264", "-crf", "16", "-movflags", "use_metadata_tags", "-f", "mov", part])
         if not os.path.exists(part) or os.stat(part).st_ino != mine:  # its .part is not this run's to rename
-            raise CopyError(f"another run is making {out}: wait for that one")
+            raise CopyError(other)
         if os.path.exists(out): raise CopyError(done)
         os.rename(part, out)
     except ff.FFmpegError as e:
@@ -112,8 +122,8 @@ def hdr(path, c):
     if c.transfer not in HDR: return None
     return (f"the recording is HDR ({HDR[c.transfer]}: transfer {c.transfer}, primaries {c.primaries or 'untagged'}) "
             "and the video is SDR (bt709): its colours would come out wrong. Make an SDR copy (needs ffmpeg 8 or later; "
-            "same frames, times and sound), in the background because it takes several times the recording's length, "
-            f"and once it ends use {sdr_path(path)} as --video from here on:\n"
+            f"same frames, times and sound), in the background because it is slow ({SPEED}), and "
+            f"once it ends use {sdr_path(path)} as --video from here on:\n"
             f"  bin/py src/vtk/color.py --video {shlex.quote(path)}")
 
 
@@ -130,7 +140,7 @@ def main(argv=None):
     ap.add_argument("--video", required=True, help="the HDR recording")
     a = ap.parse_args(argv)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # as an exception: ffmpeg is stopped and .part removed
-    print(f"making {sdr_path(a.video)}: it takes several times the recording's length", flush=True)
+    print(f"making {sdr_path(a.video)}: it takes {SPEED}", flush=True)
     try: print("done:", make_sdr(a.video))
     except CopyError as e: raise SystemExit(f"color: {e}")
 

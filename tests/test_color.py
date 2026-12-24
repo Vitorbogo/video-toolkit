@@ -40,15 +40,21 @@ class Temp(unittest.TestCase):
 TOP = {"arib-std-b67": 1.0, "smpte2084": 0.7518}  # the signal of 1000 nits: BT.2100 HLG's maximum, ST 2084's formula
 
 
-def phone_hdr(path, trc, sound="aac"):
-    """A 320x240 HDR recording as a phone writes it: 10-bit bt2020, its frames not evenly spaced, the sound starting
-    later than the picture, the model in its tags. The picture: 8 gray steps from black to 1000 nits."""
-    ff.run(["-y", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=30:d=1.2", "-itsoffset", "0.2",
-            "-f", "lavfi", "-i", "sine=d=1:sample_rate=48000", "-filter_complex",
-            f"[0:v]format=yuv420p10le,geq=lum='64+{876 * TOP[trc]:.1f}*floor(X/40)/7':cb=512:cr=512,settb=1/600,setpts='20*N+mod(7*N,5)',"
+UNEVEN = "if(lt(N,12),20*N,if(lt(N,24),240+25*(N-12),540+12*(N-24)))"  # 1/600 s: 30 fps, a drop to 24, a burst at 50
+
+
+def phone_hdr(path, trc, sound=("aac",), rate="30", times=UNEVEN):
+    """A 320x240 HDR recording of 36 frames as a phone writes it: 10-bit bt2020, frame n at times (an expression of N,
+    in a phone's 1/600 s ticks), the sound starting later than the picture, the model in its tags. The picture: 8 gray
+    steps from black to 1000 nits."""
+    ff.run(["-y", "-f", "lavfi", "-i", f"color=c=black:s=320x240:r={rate}:d=2", "-itsoffset", "0.2",
+            "-f", "lavfi", "-i", "aevalsrc=0.3*sin(2*PI*440*t):d=1:s=48000", "-filter_complex",
+            f"[0:v]format=yuv420p10le,geq=lum='64+{876 * TOP[trc]:.1f}*floor(X/40)/7':cb=512:cr=512,"
+            f"settb=1/600,setpts='{times}',"
             f"setparams=color_primaries=bt2020:color_trc={trc}:colorspace=bt2020nc:range=limited[v]",
-            "-map", "[v]", "-map", "1:a", "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "ultrafast",
-            "-c:a", sound, "-metadata", "com.apple.quicktime.model=iPhone 14", "-movflags", "use_metadata_tags", path])
+            "-map", "[v]", "-map", "1:a", "-frames:v", "36", "-fps_mode", "passthrough", "-enc_time_base", "1/600",
+            "-c:v", "libx264", "-preset", "ultrafast",
+            "-c:a", *sound, "-metadata", "com.apple.quicktime.model=iPhone 14", "-movflags", "use_metadata_tags", path])
     return path
 
 
@@ -86,8 +92,10 @@ class Hdr(Temp):
         with open(rec, "rb") as f: self.assertEqual(f.read(), original)
         sdr = self.path("the author's take-sdr.mov")
         a, b = ff.probe(rec), ff.probe(sdr)
-        self.assertEqual((b.w, b.h, b.fps, b.color), (a.w, a.h, a.fps, BT709))
-        self.assertEqual([t for t, _ in packets(sdr, "v")], [t for t, _ in packets(rec, "v")])
+        self.assertEqual((b.w, b.h, round(b.fps), b.color), (a.w, a.h, round(a.fps), BT709))
+        times = [t for t, _ in packets(rec, "v")]
+        self.assertEqual({round((q - p) * 600) for p, q in zip(times, times[1:])}, {20, 25, 12})  # truly uneven
+        self.assertEqual([t for t, _ in packets(sdr, "v")], times)
         self.assertEqual(packets(sdr, "a"), packets(rec, "a"))  # copied, still late
         self.assertEqual(ff.tags(sdr)["com.apple.quicktime.model"], "iPhone 14")
         # the steps: neutral, every one brighter than the last. Clipped instead of tone mapped, the top ones are equal
@@ -135,13 +143,45 @@ class Hdr(Temp):
             self.assertTrue(all(abs(g - m) <= 4 for g, m in zip(got, mac)), (srgb, got, mac))
 
     def test_sound_mov_cannot_hold_is_decoded_without_loss(self):
-        rec = phone_hdr(self.path("rec.mkv"), "arib-std-b67", sound="flac")
+        rec = phone_hdr(self.path("rec.mkv"), "arib-std-b67", sound=("flac", "-sample_fmt", "s32"))  # 24-bit
         with self.assertRaises(ff.FFmpegError):  # the ffmpeg in use does refuse it
             ff.run(["-y", "-i", rec, "-map", "0:a", "-c", "copy", self.path("refused.mov")])
         sdr = color.make_sdr(rec)
-        self.assertEqual(ff.pcm(sdr, 48000), ff.pcm(rec, 48000))
+        pcm = lambda f: ff.run(["-i", f, "-map", "0:a:0", "-c:a", "pcm_s24le", "-f", "s24le", "-"], binary=True).stdout
+        self.assertGreater(len(set(pcm(rec)[::3])), 100)  # the low byte is used: 16 bits would lose it
+        self.assertEqual(pcm(sdr), pcm(rec))
         self.assertAlmostEqual(packets(sdr, "a")[0][0], packets(rec, "a")[0][0], delta=0.001)
-        self.assertEqual(len(ff.frames(sdr)), len(ff.frames(rec)))
+        self.assertEqual(len(packets(sdr, "v")), 36)
+
+    def test_the_copy_has_the_recordings_rate(self):
+        """Frame times that wobble by a tick or two, as a phone's: layout.py writes the nominal rate for the copy, and
+        render.py takes it."""
+        for n, (rate, ticks, want) in enumerate((("30", "20*N", 30), ("60000/1001", "round(10.01*N)", 60))):
+            with self.subTest(rate=rate), mock.patch.object(video, "VIDEOS", self.path("videos")):
+                sdr = color.make_sdr(phone_hdr(self.path(f"r{n}.mov"), "arib-std-b67", rate=rate,
+                                               times=f"{ticks}+mod(7*N,3)"))
+                quiet(layout.main, ["--name", f"r{n}", "--video", sdr, "--format", "horizontal", "--camera-only"])
+                P = preset.load(self.path("videos", f"r{n}", "preset.json"))
+                self.assertEqual(P["canvas"]["fps"], want)
+                final = quiet(render.render_plan, [{"s": 0.1, "e": 0.5, "ev": []}], P, sdr, self.path(f"o{n}"),
+                              scale=0.25).final
+                self.assertEqual((ff.probe(final).fps, len(ff.frames(final))), (want, round(0.4 * want)))
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root writes anywhere")
+    def test_a_folder_it_cannot_write_to_is_an_error_message(self):
+        rec = phone_hdr(self.path("rec.mov"), "arib-std-b67")
+        os.chmod(self.d, 0o555); self.addCleanup(os.chmod, self.d, 0o755)  # runs before setUp's rmtree
+        with self.assertRaisesRegex(SystemExit, "color: can't write .*Permission denied"):
+            quiet(color.main, ["--video", rec])
+
+    def test_the_loser_of_two_runs_started_together_says_so(self):
+        rec = phone_hdr(self.path("rec.mov"), "arib-std-b67")
+
+        def beaten(path, **k):  # the other run makes its .part between this one's remove and open
+            with open(path, "w") as f: f.write("other")
+        with mock.patch.object(os, "remove", beaten), self.assertRaisesRegex(SystemExit, "color: another run"):
+            quiet(color.main, ["--video", rec])
+        with open(self.path("rec-sdr.mov.part")) as f: self.assertEqual(f.read(), "other")
 
     def test_a_stopped_copy_is_never_taken_for_a_finished_one(self):
         rec = phone_hdr(self.path("rec.mov"), "arib-std-b67")
@@ -284,7 +324,8 @@ class Bt709Pixels(Temp):
         self.assertEqual(ff.probe(rec).color.matrix, "")
         with Image.open(look.sheet(rec, self.camera(), [0.2], [("off", "")], self.path("looks.jpg"))) as im:
             got = im.convert("RGB").getpixel((160, 200))
-        self.assertTrue(all(abs(g - w) <= 3 for g, w in zip(got, (0xF5, 0xA6, 0x23))), got)
+        # blue: JPEG's own rounding, on the channel its chroma moves most. Read as bt601: about 254, 166, 30
+        self.assertTrue(all(abs(g - w) <= tol for g, w, tol in zip(got, (0xF5, 0xA6, 0x23), (1, 1, 3))), got)
 
 
 @media.skip_without_ffmpeg
