@@ -36,7 +36,8 @@ when they want to change their look.
    The background is not a brand slot: it is the video's own (`canvas.bg` of its preset), so the panel always matches
    the frame. It comes with a **palette**: background and the seven colors together, per video (`"palette"` in
    `edit.json`). To choose, show them on a video of theirs with a reviewed plan: `bin/py src/vtk/palette_sheet.py
-   --name <name>`, one image with the same instant in each, their own included (`--at` for another instant). With no
+   --name <name>`, one image with the same instant in each, their own included, and first the colors of their
+   `brand.json` when it sets any (`--at` for another instant). With no
    video yet: `illustration.py previews --palette <name>` (step 6), a contact sheet of every style each. None fits: write their own, `profile/<author>/palettes/<name>.json`, the seven
    slots plus `ground`, all of them (`src/vtk/palette.py` refuses a missing one, and an `ink` or `muted` that doesn't
    read on `ground` and `surface`); its name is a slug. A palette changes colors only: fonts and the whiteboard's `brand` board stay

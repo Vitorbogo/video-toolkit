@@ -78,7 +78,8 @@ any short gets from the author's profile (`SKILL.md`, step 4: max duration, hook
 - **Hook and sound effects**, as for a short. The long video's `sfx.json` and illustration don't come along: their
   times are its own.
 
-The Short comes with the long video's `"palette"`; it can have its own (`SKILL.md`, step 4, "Palette").
+The Short keeps the long video's `"palette"`, or none when that has none, so the two match: don't add one or ask at
+Review 2. Another only when the author asks for it.
 
 After approval, `meta.json` (skill `publish-video`, "Derived Short").
 
