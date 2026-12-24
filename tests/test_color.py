@@ -142,8 +142,10 @@ class Hdr(Temp):
             got = tuple(px[3 * i:3 * i + 3])
             self.assertTrue(all(abs(g - m) <= 4 for g, m in zip(got, mac)), (srgb, got, mac))
 
+    # what follows is the same for both transfers: PQ, whose conversion ffmpeg sets up faster
+
     def test_sound_mov_cannot_hold_is_decoded_without_loss(self):
-        rec = phone_hdr(self.path("rec.mkv"), "arib-std-b67", sound=("flac", "-sample_fmt", "s32"))  # 24-bit
+        rec = phone_hdr(self.path("rec.mkv"), "smpte2084", sound=("flac", "-sample_fmt", "s32"))  # 24-bit
         with self.assertRaises(ff.FFmpegError):  # the ffmpeg in use does refuse it
             ff.run(["-y", "-i", rec, "-map", "0:a", "-c", "copy", self.path("refused.mov")])
         sdr = color.make_sdr(rec)
@@ -158,7 +160,7 @@ class Hdr(Temp):
         render.py takes it."""
         for n, (rate, ticks, want) in enumerate((("30", "20*N", 30), ("60000/1001", "round(10.01*N)", 60))):
             with self.subTest(rate=rate), mock.patch.object(video, "VIDEOS", self.path("videos")):
-                sdr = color.make_sdr(phone_hdr(self.path(f"r{n}.mov"), "arib-std-b67", rate=rate,
+                sdr = color.make_sdr(phone_hdr(self.path(f"r{n}.mov"), "smpte2084", rate=rate,
                                                times=f"{ticks}+mod(7*N,3)"))
                 quiet(layout.main, ["--name", f"r{n}", "--video", sdr, "--format", "horizontal", "--camera-only"])
                 P = preset.load(self.path("videos", f"r{n}", "preset.json"))
@@ -169,13 +171,13 @@ class Hdr(Temp):
 
     @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "root writes anywhere")
     def test_a_folder_it_cannot_write_to_is_an_error_message(self):
-        rec = phone_hdr(self.path("rec.mov"), "arib-std-b67")
+        rec = phone_hdr(self.path("rec.mov"), "smpte2084")
         os.chmod(self.d, 0o555); self.addCleanup(os.chmod, self.d, 0o755)  # runs before setUp's rmtree
         with self.assertRaisesRegex(SystemExit, "color: can't write .*Permission denied"):
             quiet(color.main, ["--video", rec])
 
     def test_the_loser_of_two_runs_started_together_says_so(self):
-        rec = phone_hdr(self.path("rec.mov"), "arib-std-b67")
+        rec = phone_hdr(self.path("rec.mov"), "smpte2084")
 
         def beaten(path, **k):  # the other run makes its .part between this one's remove and open
             with open(path, "w") as f: f.write("other")
@@ -184,7 +186,7 @@ class Hdr(Temp):
         with open(self.path("rec-sdr.mov.part")) as f: self.assertEqual(f.read(), "other")
 
     def test_a_stopped_copy_is_never_taken_for_a_finished_one(self):
-        rec = phone_hdr(self.path("rec.mov"), "arib-std-b67")
+        rec = phone_hdr(self.path("rec.mov"), "smpte2084")
         sdr, part, slow = self.path("rec-sdr.mov"), self.path("rec-sdr.mov.part"), self.path("bin")
         os.mkdir(slow)  # an ffmpeg that takes 12 s over the 1.2 s recording, to be stopped halfway
         with open(os.path.join(slow, "ffmpeg"), "w") as f:
@@ -210,7 +212,7 @@ class Hdr(Temp):
 
     def test_a_failed_encode_leaves_nothing_and_says_so(self):
         """ffmpeg itself stopped (a signal, a full disk) exits with an error after closing a valid, shorter file."""
-        rec, run = phone_hdr(self.path("rec.mov"), "arib-std-b67"), ff.run
+        rec, run = phone_hdr(self.path("rec.mov"), "smpte2084"), ff.run
 
         def short(args, **k):
             r = run(args, **k)
@@ -221,7 +223,7 @@ class Hdr(Temp):
         self.assertEqual(os.listdir(self.d), ["rec.mov"])
 
     def test_two_runs_at_once_never_name_the_others_file(self):
-        rec, run = phone_hdr(self.path("rec.mov"), "arib-std-b67"), ff.run
+        rec, run = phone_hdr(self.path("rec.mov"), "smpte2084"), ff.run
         part = self.path("rec-sdr.mov.part")
 
         def replaced(args, **k):  # a second run starts while this one encodes: it makes its own .part
@@ -268,7 +270,7 @@ class Bt709Pixels(Temp):
                 ("bt709", "pc", "range", "yuv420p"), ("bt709", "tv", "none", "yuv420p"))):
             with self.subTest(matrix=matrix, range=rng, tag=tag, pix=pix):
                 rec = red(self.path(f"{n}.mov"), matrix, rng, tag, pix)
-                self.assertRed(quiet(render.render_plan, PLAN, self.camera(), rec, self.path(f"o{n}")).final, 90, 60)
+                self.assertRed(quiet(render.render_plan, PLAN[:1], self.camera(), rec, self.path(f"o{n}")).final, 90, 60)
 
     def test_a_panel_of_another_matrix(self):
         recs = [red(self.path("709.mov"), "bt709", "tv"), red(self.path("601.mov"), "smpte170m", "tv"),
@@ -276,7 +278,7 @@ class Bt709Pixels(Temp):
         for n, (rec, panel) in enumerate(((recs[0], recs[1]), (recs[0], recs[2]), (recs[1], recs[0]),
                                           (recs[2], recs[0]))):
             with self.subTest(rec=os.path.basename(rec), panel=os.path.basename(panel)):
-                final = quiet(render.render_plan, PLAN, self.screen(), rec, self.path(f"p{n}"), panel=panel).final
+                final = quiet(render.render_plan, PLAN[:1], self.screen(), rec, self.path(f"p{n}"), panel=panel).final
                 self.assertRed(final, 90, 50); self.assertRed(final, 90, 200)  # the camera, the panel
 
 
@@ -335,9 +337,10 @@ class SdrPixelsUnchanged(Temp):
             {"s": 0.8, "e": 1.4, "ev": [[0, 0.5, "três"]], "j": [0.2, "slide"]},
             {"s": 1.5, "e": 1.9, "ev": [], "z": 1.1, "blur_rec": [[1.6, 1.8, 160, 0, 160, 120]]}]
 
-    def both(self, P, rec, plan, **opts):
-        """Renders with the filters (its result is returned) and without, and compares the finals frame by frame."""
-        new = quiet(render.render_plan, plan, P, rec, self.path("new"), clean_video=self.path("clean.mp4"), **opts)
+    def both(self, P, rec, plan, new_opts={}, **opts):
+        """Renders with the filters (its result is returned; new_opts are its alone) and without, and compares the
+        finals frame by frame."""
+        new = quiet(render.render_plan, plan, P, rec, self.path("new"), **opts, **new_opts)
         with mock.patch.object(color, "TAG", "null"), mock.patch.object(color, "to_bt709", lambda c: "null"):
             old = quiet(render.render_plan, plan, P, rec, self.path("old"), **opts)
         self.assertNotEqual(ff.probe(old.final).color, BT709)  # the patch did remove them
@@ -349,7 +352,7 @@ class SdrPixelsUnchanged(Temp):
 
     def test_camera_and_slide_through_to_the_mp4(self):
         rec = media.recording(self.path("rec.mov"), d=2.5, video=f"testsrc2=s=320x240:r=30:d=2.5,{SDR}")
-        r = self.both(self.screen(), rec, self.PLAN)
+        r = self.both(self.screen(), rec, self.PLAN, {"clean_video": self.path("clean.mp4")})
         self.assertEqual(ff.probe(r.clean).color, BT709)
         mp4 = self.path("final.mp4")
         quiet(postaudio.run, r.final, mp4, {"chain": "off", "loudnorm": {"TP": -1.5}, "bitrate": "160k"})
