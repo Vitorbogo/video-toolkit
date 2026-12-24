@@ -64,6 +64,11 @@ when they want to change their look.
      "styles": {"whiteboard": {"board": "#0F3D2E"}}
    }
    ```
+
+   **Colors set, and a palette pool in `profile/<author>/brand.md` ("Look"):** every video takes a palette from the pool, and
+   it replaces these colors: they would reach no video, though the previews show them. Tell the author, and ask which:
+   retire the pool (delete its entry, keep the rejections: `edit-video` then leaves `"palette"` out), or write these
+   colors as a palette of their own (step 2) and add it to the pool.
 6. **Previews.** `bin/py src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
    That is the vertical panel (the default preset's `layout.slide`); for the 16:9 look (the camera's corner left
    empty), add `--preset presets/youtube-horizontal.json` and a different `--out` (e.g. `work/previews-16x9`).
