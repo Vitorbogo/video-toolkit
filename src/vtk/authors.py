@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Author profiles: one folder per author, profile/<author>/ (outside git), with the parts of profile.example/
-(voice.md, brand.md, channel.md, recording.md; brand.json, fonts/ and luts/ optional). The one place that builds a
+(voice.md, brand.md, channel.md, recording.md; brand.json, fonts/, luts/ and palettes/ optional). The one place that builds a
 profile/ path: brand.py and the skills ask it (root(), file(), `which`).
 
 Which profile a video uses: edit.json "author", a slug (lowercase letters, digits, '-'). Left out, the only profile is
 the default; with several, "author" is required (refused, naming them). No profile at all: None, the defaults apply.
 A part the folder lacks is the default too (no brand.json: the default brand). An "author" with no folder is refused.
 
-A flat profile/ (an older clone's single profile: the part files at its top, its subfolders its own fonts/ and luts/)
+A flat profile/ (an older clone's single profile: the part files at its top, its subfolders its own: FLAT_FOLDERS)
 still works as the only profile until it is migrated. With "author" set, or for a new author, it is refused: migrate
 it first. Files at the top of profile/ next to author folders are refused everywhere, naming them. Hidden entries
 (.DS_Store) count for nothing. `new` of a second profile lists the videos with no "author" in edit.json: fill them in.
@@ -33,7 +33,7 @@ EXAMPLE = os.path.join(ROOT, "profile.example")
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 NEW = "authors.py new --author <slug>"
 MIGRATE = "authors.py migrate --author <slug>"
-FLAT_FOLDERS = ("fonts", "luts")  # a flat profile/'s own subfolders
+FLAT_FOLDERS = ("fonts", "luts", "palettes")  # a flat profile/'s own subfolders
 
 
 def _entries():
@@ -43,7 +43,7 @@ def _entries():
 
 
 def is_flat():
-    """Is profile/ an older clone's single profile (files at its top, no subfolder but fonts/ and luts/)? Files at its
+    """Is profile/ an older clone's single profile (files at its top, no subfolder but FLAT_FOLDERS)? Files at its
     top next to author folders are refused (SystemExit naming both): neither layout can be read from it."""
     names = _entries()
     stray = [n for n in names if os.path.isfile(os.path.join(PROFILES, n))]

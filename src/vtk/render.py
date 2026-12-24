@@ -85,6 +85,10 @@ Illustration (optional, skill illustrations): --panel videos/<name>/illustration
 cropped slide. It is in FINAL video time (after the cuts) and scaled to layout.slide; slide_crop is not used (but is
 still checked). Panel shorter than the video: freezes on the last frame.
 
+Palette (edit.json "palette", with --name; src/vtk/palette.py): the background, the hook, the pip's frame and the
+captions take its colors. They are in the clips' hashes, so changing it redoes the clips and not the sound; without one
+no hash changes. A --panel that is the video's own illustration in other colors is refused.
+
 Blur (optional): "blur_rec": [[t0, t1, x, y, w, h], ...] in any piece blurs the x/y/w/h box (pixels of the original
 recording) between t0 and t1 (recording time) wherever the picture shows that footage, borrowed by a J-cut or an L-cut
 included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the piece start) still works
@@ -129,7 +133,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
-from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, srt, timeline, transitions
+from vtk import brand as brand_mod, captions, ff, hook as hook_mod, look, palette, srt, timeline, transitions
 from vtk import color as color_mod
 from vtk import lang as lng
 from vtk import levels
@@ -851,7 +855,8 @@ def main(argv=None):
     scale_given = a.scale is not None
     for k in ("scale", "crf"):
         if getattr(a, k) is None: setattr(a, k, look[k])
-    P = preset.load(a.preset)
+    colors = palette.of_video(v, a.preset)  # edit.json's "palette" over the preset and the author's brand
+    P = colors.preset
     plan = workspace.load_plan(a.plan, v)
     if a.chapter is not None and v is None: ap.error("--chapter needs --name (the chapters are edit.json's)")
     if a.chapter is not None and not a.preview:
@@ -872,6 +877,10 @@ def main(argv=None):
     level = levels.of_video(v)
     if factor > 1 and a.panel and levels.runs("illustration", level):
         check_panel(P, a.panel, factor, resolution)
+    if (v and a.panel and levels.runs("illustration", level)
+            and os.path.realpath(a.panel) == os.path.realpath(v.path("illustration.mp4"))):
+        stale = palette.stale_illustration(v, colors)
+        if stale: raise SystemExit(f"render: --panel {a.panel}: {stale}")
     shots = v.edit().get("shots") if v else None  # edit.json's (src/vtk/shots.py); without --name, none
     punch = v.edit().get("punch") if v else None  # edit.json's (src/vtk/punch.py); without --name, on
     sfx = v.path(workspace.SFX) if v and levels.runs("sfx", level) else None  # its whooshes take their joins
@@ -892,7 +901,7 @@ def main(argv=None):
         r = render_plan(plan, P, a.video, a.out, scale=a.scale, crf=a.crf, budget=a.budget,
                         camera_filter=a.camera_filter, panel=a.panel, lang=caption_lang(v),
                         clean_video=clean if final else None, hook=hook, shots=shots, punch=punch, cues=cues,
-                        brand=brand_mod.for_author(authors.author_of(v)) if branded else None, level=level, burn=burn,
+                        brand=colors.brand if branded else None, level=level, burn=burn,
                         chapters=chs, chapter=a.chapter, jobs=a.jobs)
     except RenderError as e:
         raise SystemExit(str(e))

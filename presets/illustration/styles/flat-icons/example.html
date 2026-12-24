@@ -23,16 +23,16 @@
       .label { margin-top: 22px; font-family: "brand-text"; font-weight: 700; font-size: 50px; line-height: 1.1;
                color: var(--ink); white-space: nowrap; }
 
-      /* outline: the icon alone on the ground, Lucide's 2 px stroke scaled up; the key icon in accent */
+      /* outline: the icon alone on the ground, Lucide's 2 px stroke scaled up; the key icon in accent-text */
       #root[data-variant="outline"] .tile svg { width: 200px; height: 200px; }
-      #root[data-variant="outline"] .key .tile { color: var(--accent); }
+      #root[data-variant="outline"] .key .tile { color: var(--accent-text); }
 
-      /* tile: the outline icon on a solid rounded tile; surface + ink, the key tile accent + ground */
+      /* tile: the outline icon on a solid rounded tile; surface + ink, the key tile accent + accent-ink */
       #root[data-variant="tile"] .tile { border-radius: 48px; background: var(--surface);
                                          border: 4px solid color-mix(in srgb, var(--surface), var(--ink) 12%); }
       #root[data-variant="tile"] .tile svg { width: 116px; height: 116px; }
       #root[data-variant="tile"] .key .tile { background: var(--accent); border-color: var(--accent);
-                                              color: var(--ground); }
+                                              color: var(--accent-ink); }
 
       /* connections: flat arrows, a rounded bar and a solid head */
       #links { position: absolute; inset: 0; width: 100%; height: 100%; }

@@ -36,8 +36,7 @@ Spec (videos/<name>/thumb.json). Option keys: time_s, face_x, title, highlight, 
     "screen_banner" (the slide panel of the video's layout + a highlight-coloured banner with the title), "boxed" (the
     title on boxes, one per line, over the face: hook.py's boxed look, in the same brand slots, colors.ink boxes and
     colors.surface text, from brand.for_author(): presets/illustration/brand.json, the video's author's brand.json over
-    it, as render.py
-    reads them for the hook). No "layout" = the default arrangement, pixel
+    it; never the video's "palette", so a channel's grid stays in one look). No "layout" = the default arrangement, pixel
     for pixel as before layouts existed. Unknown name: error listing the valid ones. A kicker or footer the layout has
     no box for, or a highlight on a boxed title, is refused (set it to "" in that variant). screen_banner on a video
     whose layout has no slide (camera only) is refused. Which arrangement an author keeps is a preference: the skill

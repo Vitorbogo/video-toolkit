@@ -33,7 +33,7 @@ from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import (authors, brand, captions, chapters, cuts, derived, hook, illustration, lang, levels, preset, punch,
+from vtk import (authors, brand, captions, chapters, cuts, derived, hook, illustration, lang, levels, palette, preset, punch,
                  shots)
 
 SRC = os.path.join(ROOT, "src", "vtk")
@@ -106,6 +106,11 @@ CSS_VARS = css_vars()
 LONG = preset.load(os.path.join(ROOT, "presets", "youtube-horizontal.json"))  # has views, takes "resolution"
 BIG = (10 ** 5, 10 ** 5)  # a recording larger than any preset.RESOLUTIONS size
 # edit.json key -> the check cuts.py (or the script that reads the key) runs on its value
+def shipped_palette(name):
+    """palette.load without a profile/: the docs name the palettes in presets/palettes/."""
+    with mock.patch.object(authors, "PROFILES", os.path.join(ROOT, "no-profile")): return palette.load(name)
+
+
 VALIDATORS = {
     "punch": punch.check,
     "shots": lambda v: shots.check(v, math.inf, shots.views(LONG), LONG),
@@ -116,6 +121,7 @@ VALIDATORS = {
     "burn_captions": lambda v: captions.burned(LONG, {"burn_captions": v}),
     "lang": lambda v: lang.resolve({"lang": v}, {}),
     "author": authors.check_slug,
+    "palette": lambda v: shipped_palette(v),
     "max_duration": cuts.check_max_duration,
     "derived": lambda v: derived.parse({"derived": v}),
 }

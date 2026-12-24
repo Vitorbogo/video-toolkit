@@ -6,6 +6,9 @@ where a sentence breaks is caption_text.py, at cut time. The preset's subtitles 
     inside the caption area "x"/"w" (canvas px; absent: the whole width), each line of a caption shown in turn while
     its words are spoken, no word highlight unless "highlight_word": true. With views (src/vtk/shots.py) the area
     follows each clip's view: for_view().
+A video's palette (src/vtk/palette.py) gives "highlight" and "outline_color", and a light one "color". It also sets
+"descender_room": the strip's bottom cuts the outline under a "g" by a few px, unseen where the ground has the outline's
+color (the default), so only a palette's captions get the room, below the strip, and no other video renders again.
 Whether captions are burned in at all: burned(), edit.json "burn_captions" over the default by the preset's kind.
 Craft rule: a short's are burned (the feed plays it muted) and a long video's are not (YouTube viewers turn uploaded
 subtitles on or off; its captions go to an .srt, src/vtk/srt.py). Craft rule: the line is centered on the picture the
@@ -194,6 +197,14 @@ def strip_height(sub, k=1.0):
     return (lh * lines(sub) + stroke * 4 + 8) // 2 * 2
 
 
+def room_below(sub, font, k=1.0):
+    """px the caption PNG runs on below its strip ("descender_room"), so the outline under the lowest glyph is whole. The
+    strip itself (strip_height) and the text's place in the frame don't move: the covers and the hook measure those."""
+    if not sub.get("descender_room", False): return 0
+    size = max(8, int(round(sub["size"] * k))); stroke = max(2, int(round(sub["outline"] * k)))
+    return max(0, sum(font.getmetrics()) - int(size * 1.22) - stroke + 2) // 2 * 2
+
+
 def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
     """Writes the PNGs and the concat list in `folder`; returns (list_path, strip_height). lang_preset: the spoken
     language's preset (lang.load), for the line breaks (wrap)."""
@@ -201,7 +212,7 @@ def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
     size = max(8, int(round(sub["size"] * k)))
     f = ImageFont.truetype(font_path(sub), size)
     lh = int(size * 1.22); stroke = max(2, int(round(sub["outline"] * k)))
-    height = strip_height(sub, k)
+    height = strip_height(sub, k); below = room_below(sub, f, k)
     color, hl, edge = _rgb(sub.get("color", "#FFFFFF")), _rgb(sub.get("highlight", "#F5A623")), _rgb(sub.get("outline_color", "#141B28"))
     sp = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textlength(" ", font=f)
     line = style(sub) == "line"
@@ -215,7 +226,7 @@ def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
         ax, aw, split = 0, width, None
 
     def draw(block, active, name):
-        img = Image.new("RGBA", (width, height), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
+        img = Image.new("RGBA", (width, height + below), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
         rows, i = [], 0
         for ln in ([" ".join(block)] if line else wrap(" ".join(block), sub["max_chars_per_line"], lang_preset)) or [""]:
             n = len(ln.split()); rows.append(list(range(i, i + n))); i += n
@@ -229,7 +240,7 @@ def overlay(seg, folder, prefix, sub, width, k=1.0, lang_preset=None):
         img.save(os.path.join(folder, name))
 
     empty = f"{prefix}-empty.png"
-    Image.new("RGBA", (width, height), (0, 0, 0, 0)).save(os.path.join(folder, empty))
+    Image.new("RGBA", (width, height + below), (0, 0, 0, 0)).save(os.path.join(folder, empty))
     st = states(seg, sub["max_chars_per_event"], sub["max_chars_per_line"], split)
     if hl == color:  # nothing highlighted: one image per block on screen, not one per word
         runs = []

@@ -9,7 +9,7 @@ import json, os, re, sys, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import illustration, jsbundle, preset
+from vtk import brand, illustration, jsbundle, preset
 
 STYLES = os.path.join(ROOT, illustration.STYLES_DIR)
 LITERAL = re.compile(r"(?i)(?<![\w-])#[0-9a-f]{3,8}(?![\w-])")
@@ -106,6 +106,20 @@ class Catalog(unittest.TestCase):
             for z in zones:
                 self.assertEqual(LITERAL.findall(z), [], s)
             self.assertIsNone(re.search(r"(?i)\b(?:rgba?|hsla?)\(", html), s)
+
+    def test_text_in_a_color_slot_is_its_readable_twin(self):
+        """A light palette's accent doesn't read on its ground: a style writes in --accent-text, --success-text
+        (brand.TEXT_SLOTS), never in the slot itself."""
+        for s in self.each():
+            html = read(STYLES, s, "example.html")
+            self.assertEqual(re.findall(r"(?<![\w-])color:\s*var\(--(accent|success|danger)\)", html), [], s)
+            used = set(re.findall(r"var\(--(\w+)-text\)", html))
+            self.assertLessEqual(used, set(brand.TEXT_SLOTS), s)
+
+    def test_the_whiteboard_draws_what_carries_meaning_in_ink(self):
+        """The accent can be faint on a board: only what stresses something already drawn is in it."""
+        html = read(STYLES, "whiteboard", "example.html")
+        self.assertEqual(re.findall(r'id="([\w-]+)" class="acc"', html), ["underline", "circle"])
 
     def test_fonts_only_brand(self):
         """The brand's two, or one of the style's own: declared from its assets/, its licence there and on record."""

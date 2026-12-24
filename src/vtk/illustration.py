@@ -2,20 +2,24 @@
 
   bin/py src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
   bin/py src/vtk/illustration.py duration --name N --duration D
-  bin/py src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
-  bin/py src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
+  bin/py src/vtk/illustration.py recolor --name N
+  bin/py src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A] [--palette C]
+  bin/py src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A] [--palette C]
   bin/py src/vtk/illustration.py check --name N
   bin/py src/vtk/illustration.py icons find <word>...
   bin/py src/vtk/illustration.py icons add --name N <icon>...
 
 `init` scaffolds videos/<name>/illustration/ from a style; `duration` gives that project another length once the cuts
 change, #root and the clips that last all of it, and touches nothing else (what appears when is the timeline's, or
-content.js's, to change), but names on stderr the clips that start later and ran to the old end; `previews` (contact sheets of every
-style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
+content.js's, to change), but names on stderr the clips that start later and ran to the old end; `recolor` gives it the video's colors as they are
+now (edit.json "palette", src/vtk/palette.py): only the colors of its assets/brand.css, each printed old -> new, every
+other byte of the project kept, and the illustration.mp4 drawn in the old ones moved to illustration.old-N.mp4; `previews` (contact sheets of every
+style x variant in the author's brand, or in it with --palette's colors, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
 blank or the camera's reserved area is anything but the ground (canvas.bg); `check --name` measures a video's own
-videos/<name>/illustration.mp4 the same way (blank, reserved area), every 0.5 s, against its preset; `icons` finds
+videos/<name>/illustration.mp4 the same way (blank, reserved area), every 0.5 s, against its preset, and refuses one
+drawn in another palette than the video's; `icons` finds
 Lucide icons by name or tag and copies them into a video's illustration/assets/ (flat-icons style). `init` below
 the "illustration" step's edit level (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it skipped.
 
@@ -37,9 +41,11 @@ from dataclasses import dataclass
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/authors.py)"
+PALETTE_HELP = ("draw in this palette's colors (presets/palettes/, profile/<author>/palettes/: src/vtk/palette.py); "
+                "default: the author's brand on the preset's background")
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand as brand_mod, ff, jsbundle, levels, lucide, preset, video as workspace  # noqa: E402
+from vtk import brand as brand_mod, ff, jsbundle, levels, lucide, palette, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -166,9 +172,10 @@ def board_vars(brand, style, variant):
 
 
 def accent_vars(brand, ground, style):
-    """--accent-ink, the text on the accent, for a style drawn by a bundled script (page_source): whichever of the
-    brand's ground, surface and ink reads best on it. Under 4.5:1 is a warning: only another accent fixes it."""
-    if not page_source(style):
+    """--accent-ink, what is written or drawn on the accent, for a style that asks for it (a bundled script,
+    page_source, or an example.html with var(--accent-ink)): whichever of the brand's ground, surface and ink reads best
+    on it. Under 4.5:1 is a warning: only another accent fixes it."""
+    if not page_source(style) and "var(--accent-ink)" not in example(style):
         return {}
     c = brand["colors"]
     best = max((ground, c["surface"], c["ink"]), key=lambda x: brand_mod.contrast(x, c["accent"]))
@@ -179,11 +186,20 @@ def accent_vars(brand, ground, style):
     return {"accent-ink": best}
 
 
+def style_vars(brand, ground, style, variant):
+    """The color variables a style adds to the brand's in brand.css (its contrast checks run here)."""
+    return {**board_vars(brand, style, variant), **accent_vars(brand, ground, style)}
+
+
+def example(style):
+    """The style's example.html."""
+    with open(os.path.join(ROOT, STYLES_DIR, style, "example.html"), encoding="utf-8") as f:
+        return f.read()
+
+
 def example_duration(style):
     """data-duration of the #root in the style's example.html."""
-    with open(os.path.join(ROOT, STYLES_DIR, style, "example.html"), encoding="utf-8") as f:
-        html = f.read()
-    m = ROOT_TAG.search(html)
+    m = ROOT_TAG.search(example(style))
     duration = _num_attr(m.group(0), "data-duration") if m else None
     if duration is None:
         raise SystemExit(f"illustration: {style}/example.html: #root has no data-duration")
@@ -246,11 +262,12 @@ def _rewrite(html, variant, duration, panel):
     return html.replace("{{panel-w}}", str(panel.w)).replace("{{panel-h}}", str(panel.h))
 
 
-def scaffold(project, style, variant, duration, brand, ground, panel, force=False):
+def scaffold(project, style, variant, duration, brand, ground, panel, force=False, record=None, render=None):
     """Build the project in a sibling temp folder and swap it in only when everything worked. `panel`: its Panel
-    (panel_of), the size HyperFrames inits and the example is sized to.
+    (panel_of), the size HyperFrames inits and the example is sized to. `record`: its style.json (None: none, a
+    catalog render). `render`: the mp4 made from the project this one replaces, moved aside with it (set_aside).
 
-    Every check (variant, whiteboard contrast, font files) runs before anything is touched; a failure
+    Every check (variant, contrast, font files) runs before anything is touched; a failure
     later (HyperFrames init, a copy) leaves the existing project as it was and removes the temp folder.
     """
     vs = available_variants(style, brand)
@@ -259,8 +276,8 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
         if variant in variants(style):
             hint = " ('brand' needs styles.whiteboard.board in the author's brand.json)"
         raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}{hint}")
-    extra = {**board_vars(brand, style, variant), **accent_vars(brand, ground, style), **panel.css_vars()}
-    brand_mod.check_fonts(brand)
+    extra = {**style_vars(brand, ground, style, variant), **panel.css_vars()}
+    brand_mod.check_fonts(brand); brand_mod.text_vars(brand, ground)  # refuses an accent_text that doesn't read
     tmp, old = project + ".new", project + ".old"
     if os.path.exists(old):  # a crash mid-swap in an earlier run: the old project is the one to keep
         if os.path.exists(project):
@@ -280,8 +297,7 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
                 "--skip-skills", "--resolution", panel.hf_resolution()], cwd=tmp)
         built = os.path.join(tmp, base)
         src = os.path.join(ROOT, STYLES_DIR, style)
-        with open(os.path.join(src, "example.html"), encoding="utf-8") as f:
-            html = _rewrite(f.read(), variant, duration, panel)
+        html = _rewrite(example(style), variant, duration, panel)
         with open(os.path.join(built, "index.html"), "w", encoding="utf-8") as f:
             f.write(html)
         assets = os.path.join(built, "assets")
@@ -294,7 +310,9 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
         if page_source(style):
             jsbundle.bundle(page_source(style), os.path.join(assets, "page.js"))
         brand_mod.write_css(brand, ground, assets, extra)
+        if record is not None: write_record(built, record)
         if os.path.exists(project):
+            if render: set_aside(render, "was drawn from the project this one replaces")
             os.rename(project, old)
         try:
             os.rename(built, project)
@@ -331,9 +349,7 @@ def set_duration(name, duration):
     with open(page, encoding="utf-8") as f:
         old = f.read()
     html = _set_duration(old, duration, page)
-    with open(page + ".tmp", "w", encoding="utf-8") as f:
-        f.write(html)
-    os.replace(page + ".tmp", page)
+    write_whole(page, html)
     if html != old:
         for line, tag in _late_clips(old):
             print(f"warning: this clip ran to the old end and keeps its times, change them by hand: index.html:{line}: {tag}", file=sys.stderr)
@@ -344,14 +360,98 @@ def init(name, style, variant, duration, force=False):
     v = video_of(name).require()  # a mistyped --name exits listing the folders, instead of starting a new one
     check_duration(duration)
     project = v.path("illustration")
-    P = v.preset()
-    panel = panel_of(P)  # a camera-only preset exits here, before anything is built
-    ground = brand_mod.ground_from_preset(P)
-    scaffold(project, style, variant, duration, brand_mod.for_author(authors.author_of(v)), ground, panel, force)
-    with open(os.path.join(project, "style.json"), "w", encoding="utf-8") as f:
-        json.dump({"style": style, "variant": variant,
-                   "created": datetime.date.today().isoformat()}, f, indent=2)
+    panel = panel_of(v.preset())  # a camera-only preset exits here, before anything is built
+    colors = palette.of_video(v)
+    scaffold(project, style, variant, duration, colors.brand, colors.ground, panel, force,
+             {"style": style, "variant": variant, "created": datetime.date.today().isoformat(),
+              "drawn": palette.drawn(colors)}, v.path("illustration.mp4"))
     return project
+
+
+def write_whole(path, text):
+    """The file whole or not at all, its line ends as in `text`: a project's files are the only copy of what was edited
+    in them by hand."""
+    with open(path + ".tmp", "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    os.replace(path + ".tmp", path)
+
+
+def write_record(project, record):
+    write_whole(os.path.join(project, "style.json"), json.dumps(record, indent=2))
+
+
+def read_record(project):
+    """A project's style.json, its style and variant ones the catalog has (SystemExit naming the file otherwise). None
+    on disk: made before the catalog, when there was only cards."""
+    path = os.path.join(project, "style.json")
+    if not os.path.exists(path): return {"style": "cards", "variant": "default"}
+    record = workspace.load(path)
+    if not isinstance(record, dict): raise SystemExit(f"illustration: {path} must be a JSON object")
+    for key, known in (("style", styles), ("variant", lambda: variants(record["style"]))):
+        if record.get(key) not in known():
+            raise SystemExit(f"illustration: {path}: \"{key}\" is {record.get(key)!r}, not one of "
+                             f"{', '.join(known())}: set the one it was made with")
+    return record
+
+
+def set_aside(mp4, why):
+    """mp4, if there is one, moved to the first free <its name>.old-N.mp4 next to it, and said so with why."""
+    if not os.path.exists(mp4): return
+    n = 1
+    while os.path.exists(to := f"{os.path.splitext(mp4)[0]}.old-{n}.mp4"): n += 1
+    os.rename(mp4, to)
+    print(f"{mp4} {why}: moved to {to}; render it again", file=sys.stderr)
+
+
+def unread(html, colors, variant):
+    """[(line, slot, use)]: where a page draws in a slot that has a better one in `colors` (brand.css's variables): text
+    in --accent or --success (their -text), or anything in --ground on an accent fill (--accent-ink). A rule only
+    another variant takes is left out."""
+    out = []
+    for m in re.finditer(r"(?<![\w-])(color|fill|stroke):\s*var\(--([\w-]+)\)", html):
+        prop, slot = m.groups()
+        a, b = html.rfind("{", 0, m.start()), html.find("}", m.end())
+        if html.rfind("}", 0, m.start()) > a:  # in no rule: an inline style, on its line
+            a, b = html.rfind("\n", 0, m.start()), html.find("\n", m.end())
+        selector = html[max(html.rfind(c, 0, max(a, 0)) for c in ("{", "}", "*/")) + 1:max(a, 0)]
+        if slot in brand_mod.TEXT_SLOTS and prop == "color": use = f"{slot}-text"
+        elif slot == "ground" and re.search(r"background(-color)?:\s*var\(--accent\)", html[a + 1:b]): use = "accent-ink"
+        else: continue
+        named = [re.findall(r'\[data-variant="?([\w-]+)', s) for s in selector.split(",")]
+        if colors.get(use, colors[slot]) != colors[slot] and not all(v and variant not in v for v in named):
+            out.append((html.count("\n", 0, m.start()) + 1, slot, use))
+    return out
+
+
+def recolor(name):
+    """A video's project in the video's colors as they are now (its palette, else the author's brand): the colors in
+    assets/brand.css, in place (brand.recolor_css), and the record of them in style.json; never the content. Prints each
+    color it changed. An illustration.mp4 with a color that changed is moved aside first (set_aside), so a run cut
+    short leaves none that passes as current. Returns the brand.css."""
+    v = video_of(name).require()
+    project = v.path("illustration")
+    path = os.path.join(project, "assets", "brand.css")
+    if not os.path.exists(path):
+        raise SystemExit(f"illustration: {path} doesn't exist; run `init` first")
+    record, colors = read_record(project), palette.of_video(v)
+    want = brand_mod.color_vars(colors.brand, colors.ground,
+                                style_vars(colors.brand, colors.ground, record["style"], record["variant"]))
+    with open(path, encoding="utf-8", newline="") as f: old = f.read()
+    css, changed = brand_mod.recolor_css(old, want, path)
+    now, was, mp4 = palette.drawn(colors), record.get("drawn"), v.path("illustration.mp4")
+    redrawn = any(before for before, _ in changed.values()) or (isinstance(was, dict) and was.get("colors") != now["colors"])
+    if redrawn: set_aside(mp4, "is in the old colors")
+    if changed: write_whole(path, css)
+    write_record(project, {**record, "drawn": now})
+    for name, (before, after) in changed.items():
+        print(f"--{name}: {before or '(none)'} -> {after}")
+    page = os.path.join(project, "index.html")
+    if os.path.exists(page):
+        with open(page, encoding="utf-8") as f: html = f.read()
+        for n, slot, use in unread(html, want, record["variant"]):
+            print(f"warning: index.html:{n} draws in --{slot}, which doesn't read there in these colors: use --{use}: "
+                  f"{html.splitlines()[n - 1].strip()}", file=sys.stderr)
+    return path
 
 
 def previews(out, brand, ground, panel, times=None):
@@ -481,22 +581,25 @@ def stand_in(path, P, duration):
             "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "pcm_s16le", path])
 
 
-def check_one(work, style, variant, brand, preset_path, P):
+def check_one(work, style, variant, colors):
     """Scaffold one style x variant, render it with HyperFrames, put it in a video with render.py --panel (stand-in
     recording, one piece, no captions) and measure it. Returns a list of problems (empty: it passed)."""
-    duration = example_duration(style)
+    P, duration = colors.preset, example_duration(style)
     times = [duration * (i + 1) / 5 for i in range(4)]
     project = os.path.join(work, "illustration")
     panel = os.path.join(work, "illustration.mp4")
     box, size_of = P["layout"]["slide"], panel_of(P)
-    scaffold(project, style, variant, duration, brand, brand_mod.ground_from_preset(P), size_of, force=True)
+    scaffold(project, style, variant, duration, colors.brand, colors.ground, size_of, force=True)
     run_hf(["render", "--output", panel], cwd=project)
     size = video_size(panel)
     if size != (box["w"], box["h"]):
         return [f"panel is {size[0]}x{size[1]}, layout.slide is {box['w']}x{box['h']} (render.py would stretch it)"]
     problems = rendered_problems(((t, grab(panel, t, size_of.w, size_of.h)) for t in times), size_of,
-                                 brand_mod.ground_from_preset(P))
+                                 colors.ground)
     rec, plan = os.path.join(work, "recording.mov"), os.path.join(work, "plan.json")
+    preset_path = os.path.join(work, "preset.json")  # the merged one: a palette's background is not in --preset's file
+    with open(preset_path, "w", encoding="utf-8") as f:
+        json.dump(P, f)
     stand_in(rec, P, duration)
     with open(plan, "w", encoding="utf-8") as f:
         json.dump([{"s": 0, "e": duration, "ev": [], "wt": []}], f)
@@ -519,11 +622,15 @@ def check_one(work, style, variant, brand, preset_path, P):
 
 def check_video(name):
     """check --name: the video's own rendered illustration (videos/<name>/illustration.mp4, illustrations skill step
-    5) against its preset: its size is the panel's, and rendered_problems sampled every VIDEO_STEP s. SystemExit
-    naming the file and the problems; returns the file when it passed."""
+    5) against its preset: its size is the panel's, rendered_problems sampled every VIDEO_STEP s, and its project is in
+    the video's colors (palette.stale_illustration). SystemExit naming the file and the problems; returns the file when
+    it passed."""
     v = video_of(name).require()
-    P = v.preset()
-    panel = panel_of(P)
+    colors = palette.of_video(v)
+    panel = panel_of(colors.preset)
+    stale = palette.stale_illustration(v, colors)
+    if stale:
+        raise SystemExit(f"check: {stale}")
     mp4 = v.path("illustration.mp4")
     if not os.path.exists(mp4):
         raise SystemExit(f"check: {mp4} doesn't exist: render it first "
@@ -537,23 +644,18 @@ def check_video(name):
                          "would stretch it): run init --force for this preset, or keep the data-width/data-height "
                          "init wrote")
     times = [i * VIDEO_STEP for i in range(max(1, math.ceil(p.duration / VIDEO_STEP)))]
-    problems = rendered_problems(((t, grab(mp4, t, panel.w, panel.h)) for t in times), panel,
-                                 brand_mod.ground_from_preset(P))
+    problems = rendered_problems(((t, grab(mp4, t, panel.w, panel.h)) for t in times), panel, colors.ground)
     if problems:
         raise SystemExit(f"check: {mp4}: " + "; ".join(problems))
     return mp4
 
 
-def check(out, brand, preset_path, style=None, variant=None):
+def check(out, colors, style=None, variant=None):
     """check_one for every style x variant (or the one asked); prints `ok`/`FAIL` per line on stdout. Returns
     {name: problems}."""
-    P = preset.load(preset_path)
-    if not preset.has_slide(P):
-        raise SystemExit(f"check: {preset_path} is camera only (\"layout\": {{\"slide\": null}}): the illustration goes "
-                         "in place of the slide panel, and this preset has none")
     results = {}
     for s in ([style] if style else styles()):
-        vs = available_variants(s, brand)
+        vs = available_variants(s, colors.brand)
         if variant and variant not in vs:
             raise SystemExit(f"unknown variant '{variant}' for style '{s}'; variants: {', '.join(vs)}")
         for v in ([variant] if variant else vs):
@@ -562,7 +664,7 @@ def check(out, brand, preset_path, style=None, variant=None):
             work = os.path.abspath(os.path.join(out, name))
             os.makedirs(work, exist_ok=True)
             try:
-                problems = check_one(work, s, v, brand, preset_path, P)
+                problems = check_one(work, s, v, colors)
             except subprocess.CalledProcessError as e:
                 cmd = " ".join(map(str, e.cmd)) if isinstance(e.cmd, (list, tuple)) else str(e.cmd)
                 problems = [f"`{cmd}` exited {e.returncode} (its output is above)"]
@@ -583,11 +685,15 @@ def main(argv=None):
     du = sub.add_parser("duration", help="another length for a video's illustration, its content kept")
     du.add_argument("--name", required=True)
     du.add_argument("--duration", type=float, required=True)
+    rc = sub.add_parser("recolor", help="a video's illustration in its colors as they are now (edit.json \"palette\"), "
+                                        "its content kept")
+    rc.add_argument("--name", required=True)
     pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
     pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
     pv.add_argument("--preset", default=workspace.BASE_PRESET,
                     help="the preset whose panel size and canvas.bg to preview at (presets/youtube-horizontal.json: 16:9)")
     pv.add_argument("--author", help=AUTHOR_HELP)
+    pv.add_argument("--palette", help=PALETTE_HELP)
     ck = sub.add_parser("check", help="every style x variant through render.py --panel: does the panel show as a box?")
     ck.add_argument("--out", default=os.path.join(ROOT, "work", "check"))
     ck.add_argument("--name", help="check this video's own illustration.mp4 instead of the catalog")
@@ -596,6 +702,7 @@ def main(argv=None):
     ck.add_argument("--style")
     ck.add_argument("--variant", help="needs --style")
     ck.add_argument("--author", help=AUTHOR_HELP)
+    ck.add_argument("--palette", help=PALETTE_HELP)
     ic = sub.add_parser("icons", help="Lucide icons for flat-icons: find by name or tag, add to a video")
     isub = ic.add_subparsers(dest="icons_cmd", required=True)
     f = isub.add_parser("find", help="icon names matching any word (name or Lucide tag)")
@@ -618,11 +725,14 @@ def main(argv=None):
     if a.cmd == "duration":
         print(set_duration(a.name, a.duration))
         return
+    if a.cmd == "recolor":
+        print(recolor(a.name))
+        return
     if a.cmd == "check":
         if a.name:
-            if a.style or a.variant or a.preset or a.author:
-                raise SystemExit("check: --name checks the video's own illustration, with its preset and brand: "
-                                 "no --style, --variant, --preset or --author with it")
+            if a.style or a.variant or a.preset or a.author or a.palette:
+                raise SystemExit("check: --name checks the video's own illustration, with its preset, brand and palette: "
+                                 "no --style, --variant, --preset, --author or --palette with it")
             print(f"ok   {check_video(a.name)}")
             return
         a.preset = a.preset or workspace.BASE_PRESET
@@ -632,15 +742,19 @@ def main(argv=None):
             raise SystemExit(f"check: --preset {a.preset} does not exist")
         if a.style:
             variants(a.style)  # unknown style: the error lists them
-        results = check(a.out, brand_mod.for_author(a.author), a.preset, a.style, a.variant)
+        colors = palette.of(a.preset, a.author, a.palette)
+        if not preset.has_slide(colors.preset):
+            raise SystemExit(f"check: {a.preset} is camera only (\"layout\": {{\"slide\": null}}): the illustration goes "
+                             "in place of the slide panel, and this preset has none")
+        results = check(a.out, colors, a.style, a.variant)
         failed = [n for n, p in results.items() if p]
         print(f"{len(results) - len(failed)}/{len(results)} passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
         if failed:
             sys.exit(1)
         return
     if a.cmd == "previews":
-        P = preset.load(a.preset)
-        for p in previews(a.out, brand_mod.for_author(a.author), brand_mod.ground_from_preset(P), panel_of(P)):
+        colors = palette.of(a.preset, a.author, a.palette)
+        for p in previews(a.out, colors.brand, colors.ground, panel_of(colors.preset)):
             print(p)
         return
     skipped = levels.skipped("illustration", levels.of_video(video_of(a.name).require()))

@@ -42,8 +42,9 @@ read:
   **Structure**, **Motion**, **Assets** and **Gotchas** are the rules for writing it.
 - `profile/<author>/brand.md` → "Illustrations": the author's **pool** (approved styles, `decided`) and the rejections
   (`rejected`, a whole style or one style + variant). Colors and fonts come from the brand (`profile/<author>/brand.json`
-  over `presets/illustration/brand.json`; the video's `"author"`), already wired by `init`: the agent never picks them. To change them, or
-  to rate the styles, use the `branding` skill.
+  over `presets/illustration/brand.json`; the video's `"author"`) and the video's `"palette"` over it, already wired by
+  `init`: the agent never picks them. To change them, or to rate the styles, use the `branding` skill; another look for
+  this video alone is a palette (`edit-video`, step 4).
 
 The style is chosen for this video's content: the style whose "Fits" matches what is said. Propose from the pool, or
 a style the author never rated, flagged as **new** so they know they are rating it. Repeating the last video's style
@@ -68,7 +69,8 @@ is fine. A `rejected` style or variant is never proposed.
    machine downloads its packages (needs internet that once). An
    unknown style or variant stops it with the list of valid ones, and so does a camera-only preset (no panel). A contrast warning (whiteboard, `screens`): say it to the author and follow
    the style's gotcha. Redoing the project from scratch: `--force` (it replaces the old one, only once the new one
-   is fully built: a failed check or HyperFrames error leaves the old one untouched).
+   is fully built: a failed check or HyperFrames error leaves the old one untouched; its `illustration.mp4` is moved to
+   `illustration.old-N.mp4`).
 3. **Write the animation.** With a `content.js` in the project (`screens`), that is the only file to edit: the
    approved texts and their times from `marks`; the rest of this step is already done. Otherwise, replace the
    example's content in `index.html` with the approved list, keeping the
@@ -80,14 +82,15 @@ is fine. A `rejected` style or variant is never proposed.
    timed element has `class="clip"`, `data-start` and `data-duration`. One paused GSAP timeline in
    `window.__timelines["main"]`. No `Math.random()`, `Date.now()` or fetch. Absolute times, taken from `marks` (the
    word, not the sentence). Colors and fonts only through the brand variables and the `brand-title` / `brand-text`
-   families: derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
+   families: text in the accent or in success uses `--accent-text` / `--success-text` (the same color, moved only as
+   far as it needs to read; shapes keep `--accent` / `--success`), derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
    `stroke=` attributes with a color value.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
 5. **Render.** `npx hyperframes@0.9.16 render -o ../illustration.mp4` (~10 s for 20 s of video). Then
    `bin/py src/vtk/illustration.py check --name <name>`: it reads `videos/<name>/illustration.mp4` every
-   `illustration.VIDEO_STEP` s against the video's preset and refuses it when it is blank, the wrong size, or has
-   anything but the ground in the camera's reserved area (16:9). A refusal names the instants: fix `index.html` (or
+   `illustration.VIDEO_STEP` s against the video's preset and refuses it when it is blank, the wrong size, drawn in
+   another palette than the video's, or has anything but the ground in the camera's reserved area (16:9). A refusal names the instants: fix `index.html` (or
    `content.js`), render again and re-run it until it prints `ok`, before step 6.
 6. **Assemble.** `render.py --name <name> --video RECORDING.mov --panel videos/<name>/illustration.mp4` (preview with `--preview`, and final). Camera-only video: the
    video preset stays on `presets/tiktok-vertical.json` (16:9: `presets/youtube-horizontal.json`) and measures
@@ -111,6 +114,11 @@ animation over.
   `marks` again, give the project the new length with
   `bin/py src/vtk/illustration.py duration --name <name> --duration <D>` (never `init --force`, which rewrites the
   content), and move the times in the timeline, or in `content.js`, before rendering.
+- **The palette changed after `init`.** `bin/py src/vtk/illustration.py recolor --name <name>` puts the video's colors in
+  `assets/brand.css`, prints each one it changed and leaves the rest alone, your edits of that file included (never
+  `init --force`); the old `illustration.mp4` is moved to `illustration.old-N.mp4`. Then snapshot and render again
+  (steps 4 and 5). `check --name` and `render.py --panel` refuse an illustration drawn in the old colors. A warning names a line of `index.html` still drawn in a
+  color that doesn't read in the new ones, and the variable to use there.
 - **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).
@@ -119,7 +127,8 @@ animation over.
   renders every style x variant through `render.py --panel` and fails when the edge shows (or the content box
   is blank). Run it after changing a style's `example.html`, the HyperFrames version or `render.py`, with
   `--preset presets/youtube-horizontal.json` too, and with `--preset videos/<name>/preset.json` when a video's preset
-  changes `canvas.bg`, `layout.slide` or `layout.camera`.
+  changes `canvas.bg`, `layout.slide` or `layout.camera`. A style's colors changed: `illustration.py check --palette
+  <name>` too, for each of `presets/palettes/`.
 - **Nothing under the camera (16:9).** The camera picture-in-picture covers the reserved area in the final video, so
   anything drawn there is lost. `check` (the catalog) and `check --name` (the video's own illustration, step 5)
   measure the rendered illustration there and refuse anything but the ground: a shape, text, or a flat fill of

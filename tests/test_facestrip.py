@@ -31,6 +31,11 @@ class Strip(unittest.TestCase):
     def test_camera_only_is_the_canvas_above_the_captions(self):
         self.assertEqual(facestrip.strip(THUMB, CAMERA), {"x": 0, "y": 0, "w": 1080, "h": 1602, "canvas": [1080, 1920]})
 
+    def test_a_palettes_caption_room_does_not_move_it(self):
+        P = preset.load("presets/camera-vertical.json")
+        room = dict(P, subtitles=dict(P["subtitles"], descender_room=True))
+        self.assertEqual(facestrip.strip({}, room), facestrip.strip({}, P))
+
     def test_odd_margin_v_is_rounded_like_render(self):
         # render.py's even(): round(534.5) * 2 = 1068 (Python rounds half to even), so the captions end at y 852
         odd = preset.merge(SPLIT, {"subtitles": {"margin_v": 1069}})

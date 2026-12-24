@@ -2,7 +2,7 @@
 
 Typography only: the keywords and numbers the author says land on screen on the spoken word, large, in the brand's
 title font. No pictures, no icons, no shapes. The ground is the video's (`var(--ground)`); words are `--ink`, the one
-word that matters is `--accent`, and words already said fade to `--muted` in `stack`.
+word that matters is `--accent-text`, and words already said fade to `--muted` in `stack`.
 
 ## Fits
 
@@ -31,7 +31,7 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
   plain number only (`3`, `3.5`): `$`, `%` and thousands separators go outside it, in `.unit`
   (`<span class="n">9</span> <span class="unit">dollars</span>`); a `.n` that isn't a plain number is shown as
   written, without counting.
-- The word that matters: add `.acc` (`--accent`). One per illustration; it never dims.
+- The word that matters: add `.acc` (`--accent-text`: the accent, moved until it reads on the ground). One per illustration; it never dims.
 - Fonts: keywords and numbers in `"brand-title"` (weight 800), the `word` variant's `.unit` in `"brand-text"`.
 - Size is set by the script from the character count, so long keywords shrink to fit the text width (the content
   box less 61 px each side: 760 px on the vertical, 1270 px on 16:9): `word` up to 170 px per keyword (numbers up to

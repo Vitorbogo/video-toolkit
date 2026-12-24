@@ -125,6 +125,40 @@ class Colors(unittest.TestCase):
         self.assertLess(round(brand.contrast("#F5A623", "#FFFFFF"), 1), 3)
 
 
+class TextSlots(unittest.TestCase):
+    def test_a_slot_that_reads_is_itself(self):
+        self.assertEqual(brand.text_vars(brand.load(None), "#141B2D"),
+                         {"accent-text": "#F5A623", "success-text": "#3DDC84"})
+
+    def test_one_that_does_not_moves_only_as_far_as_it_takes(self):
+        """#808080 on white is 3.95:1; #767676 is the lightest grey that reads there (4.54:1), so 1% steps towards
+        black stop within one of it."""
+        c = brand.readable("#808080", "#000000", ["#FFFFFF"])
+        self.assertIn(c, ("#767676", "#757575", "#747474"))
+
+    def test_it_reads_on_the_ground_and_on_the_surface(self):
+        """#767676 reads on white (4.54:1) and not on #EEEEEE (3.9:1), whichever of the two is which."""
+        for ground, surface in (("#FFFFFF", "#EEEEEE"), ("#EEEEEE", "#FFFFFF")):
+            b = {"colors": {"ink": "#000000", "surface": surface, "accent": "#767676", "success": "#767676"}}
+            for name, c in brand.text_vars(b, ground).items():
+                self.assertGreaterEqual(brand.contrast(c, "#EEEEEE"), 4.5, name)
+
+    def test_an_accent_text_of_the_brands_own(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "brand.json")
+            with open(p, "w") as f: json.dump({"colors": {"accent_text": "#FFD080"}}, f)
+            b = brand.load(p)
+        self.assertEqual(brand.text_vars(b, "#141B2D")["accent-text"], "#FFD080")
+        self.assertEqual(brand.color_vars(b, "#141B2D")["accent"], "#F5A623")
+        for ground, surface, on in (("#FFFFFF", "#000000", "ground"), ("#000000", "#FFFFFF", "surface")):
+            with self.assertRaises(SystemExit) as c:
+                brand.text_vars({"colors": {**b["colors"], "surface": surface}}, ground)
+            self.assertRegex(str(c.exception), rf"accent_text #FFD080 reaches 1\.\d\d:1 on {on}")
+
+    def test_ink_when_nothing_before_it_reads(self):
+        self.assertEqual(brand.readable("#808080", "#777777", ["#FFFFFF"]), "#777777")
+
+
 class Css(unittest.TestCase):
     def test_css(self):
         with tempfile.TemporaryDirectory() as d:

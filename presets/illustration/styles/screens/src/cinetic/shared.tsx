@@ -18,6 +18,8 @@ export type Look = {
   /** A quiet fill on the surface: a received bubble, a round button. */
   fill: string;
   accent: string;
+  /** The accent as text: the brand's --accent-text. */
+  accentText: string;
   /** Text and icons on the accent. */
   accentInk: string;
   success: string;

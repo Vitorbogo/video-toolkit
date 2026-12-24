@@ -69,8 +69,12 @@ Where a style lays out its content: the largest strip of the panel clear of the 
 _Avoid_: safe area, stage
 
 **Brand slots**:
-The fixed names every style draws with: seven colors (surface, line, ink, muted, accent, success, danger) and two fonts (title, text). Their values are the author's brand.
+The fixed names every style draws with: seven colors (surface, line, ink, muted, accent, success, danger) and two fonts (title, text). Their values are the author's brand, in the video's palette when it has one.
 _Avoid_: theme, template
+
+**Palette**:
+A named set of colors one video picks (`"palette"` in edit.json): the background (`ground`) and the seven color slots (and an optional `accent_text`), over the author's brand. It colors the background, the illustrations, the hook, the pip's frame and the captions together; never the fonts or the covers. `presets/palettes/`, or the author's own in `profile/<author>/palettes/` (`src/vtk/palette.py`).
+_Avoid_: theme, color scheme, skin
 
 ## Layout
 

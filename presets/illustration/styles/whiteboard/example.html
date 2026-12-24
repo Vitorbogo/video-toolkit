@@ -19,7 +19,7 @@
       /* the drawing covers the board, frame included; its viewBox is fitted in, centred (preserveAspectRatio) */
       #board svg { position: absolute; left: -10px; top: -10px; width: calc(100% + 20px); height: calc(100% + 20px); }
 
-      /* strokes: ink for the drawing, accent only for underlines, arrows and circles (never text) */
+      /* strokes: ink for what carries meaning (boxes, arrows), accent only to stress what is there (underlines, circles) */
       .ink, .acc { fill: none; stroke-linecap: round; stroke-linejoin: round; }
       .ink { stroke: var(--board-ink); stroke-width: 6; }
       .acc { stroke: var(--accent); stroke-width: 8; }
@@ -59,10 +59,10 @@
             <path id="box3" class="ink" d="M594 294 L750 290 Q764 290 763 303 L762 427 Q763 441 750 442 L595 444 Q580 444 581 429 L583 301 Q583 290 608 291" />
 
             <!-- arrows between the steps -->
-            <path id="arrow1" class="acc" d="M238 368 C258 362 276 370 296 364" />
-            <path id="head1" class="acc" d="M280 348 L298 364 L281 381" />
-            <path id="arrow2" class="acc" d="M508 368 C528 372 546 362 566 366" />
-            <path id="head2" class="acc" d="M550 350 L568 366 L551 383" />
+            <path id="arrow1" class="ink" d="M238 368 C258 362 276 370 296 364" />
+            <path id="head1" class="ink" d="M280 348 L298 364 L281 381" />
+            <path id="arrow2" class="ink" d="M508 368 C528 372 546 362 566 366" />
+            <path id="head2" class="ink" d="M550 350 L568 366 L551 383" />
 
             <!-- 3. back to the start -->
             <path id="loop" class="ink" d="M672 458 C686 540 560 550 401 550 C240 550 114 544 132 462" />
