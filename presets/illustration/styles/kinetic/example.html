@@ -16,29 +16,37 @@
       .kw { font-family: "brand-title"; font-weight: 800; line-height: 1; white-space: nowrap; color: var(--ink);
             letter-spacing: -0.01em; }
       .kw.acc { color: var(--key-ink, var(--accent-text)); }
-      /* on a light ground --key-fill is the accent: a block behind the word (.hug, .n: what its text takes; on a dark one
-         it is transparent). Out of the layout, its top and bottom clear of an "Ê" and a "ç" */
-      .acc .hug, .acc .n, #root[data-variant="stack"] .acc { position: relative; isolation: isolate; }
-      .acc .hug::before, .acc .n::before, #root[data-variant="stack"] .acc::before {
+      /* .block, set by the script on a light ground (--key-fill is the accent there, transparent on a dark one): a block
+         behind the key word, clear of an "Ê" above and a "ç" below. No other rule here changes the layout by palette */
+      .block .hug, .block .acc .n, .block[data-variant="stack"] .acc { position: relative; }
+      .block .hug::before, .block .acc .n::before, .block[data-variant="stack"] .acc::before {
         content: ""; position: absolute; z-index: -1; inset: -0.2em -0.16em; background: var(--key-fill); }
+      /* the final number, unseen, as wide as the block will be: it stays still while the number counts up */
+      .block .n[data-final]::after { content: attr(data-final); display: block; height: 0; overflow: hidden; visibility: hidden; }
       .n { font-variant-numeric: tabular-nums; }
 
       /* word: one keyword at a time, centred */
       #root[data-variant="word"] .kw { position: absolute; inset: 0; display: flex; flex-direction: column;
                                        align-items: center; justify-content: center; text-align: center; }
       #root[data-variant="word"] .kw .n { line-height: 0.9; }
-      /* digits have no descender, and the unit is right below, muted on the ground */
-      #root[data-variant="word"] .acc .n::before { inset: -0.05em -0.12em 0; }
+      /* the block is behind the number alone, down to the tail of a comma; its unit, muted on the ground, clear of it */
+      .block[data-variant="word"] .acc .n::before { inset: -0.05em -0.12em -0.04em; }
+      .block[data-variant="word"] .acc .n:not(:last-child) { margin-bottom: calc(0.04em + 5px); }
       #root[data-variant="word"] .kw .unit { font-family: "brand-text"; font-weight: 700; font-size: 72px;
                                              color: var(--muted); margin-top: 10px; }
 
       /* stack: keywords pile up top to bottom, left-aligned; the column is laid out from the start */
       #root[data-variant="stack"] #words { display: flex; flex-direction: column; justify-content: center;
                                            align-items: flex-start; padding: 0 61px; gap: 0.2em; }
-      /* the block is on the whole line, number and unit, and under a neighbour's descender or accent */
-      #root[data-variant="stack"] .acc::before { inset: -0.15em -0.16em; }
-      #root[data-variant="stack"] .kw:not(.acc) { z-index: 1; }
-      #root[data-variant="stack"] .acc .n::before { content: none; }
+      /* the block is on the whole line, number and unit, with room for a neighbour's descender or accent; one longer
+         than Poppins' is drawn over it */
+      .block[data-variant="stack"] .acc { margin: 0.2em 0; }
+      .block[data-variant="stack"] .acc:first-child { margin-top: 0; }
+      .block[data-variant="stack"] .acc:last-child { margin-bottom: 0; }
+      .block[data-variant="stack"] .acc::before { inset: -0.18em -0.16em -0.2em; }
+      .block[data-variant="stack"] .kw:not(.acc) { z-index: 1; }
+      .block[data-variant="stack"] .acc .n::before { content: none; }
+      .block[data-variant="stack"] .acc .n[data-final] { display: inline-grid; justify-items: end; }
     </style>
   </head>
   <body>
@@ -62,13 +70,17 @@
       window.__timelines = window.__timelines || {};
       const tl = gsap.timeline({ paused: true });
 
-      const variant = document.getElementById("root").dataset.variant;
+      const root = document.getElementById("root");
+      const variant = root.dataset.variant;
       const items = gsap.utils.toArray("#words .kw");
       const brand = getComputedStyle(document.documentElement);
       const muted = brand.getPropertyValue("--muted").trim();
 
+      const block = !["", "transparent"].includes(brand.getPropertyValue("--key-fill").trim());
+      root.classList.toggle("block", block);
+
       // In `word` a .kw fills the panel: the key word's block needs an element the size of its text.
-      if (variant === "word") items.forEach((el) => {
+      if (block && variant === "word") items.forEach((el) => {
         if (!el.matches(".acc") || el.querySelector(".n")) return;
         const hug = document.createElement("span");
         hug.className = "hug";
@@ -78,22 +90,27 @@
 
       // Size from the character count (no text measuring: fonts may still be loading when this runs), in the content
       // box less a 61 px margin each side and 60 px top and bottom. Tuned for Poppins ExtraBold; lower MAX if a wider
-      // brand font touches the edge.
+      // brand font touches the edge. A key word on its block has the block's sides in its width (0.16 em each) and, all in
+      // capitals, a wider letter: a long one would take the block to the panel's edge.
       const px = (v) => parseFloat(brand.getPropertyValue(v));
-      const WIDTH = px("--content-w") - 122, HEIGHT = px("--content-h") - 120, EM = 0.64,
+      const WIDTH = px("--content-w") - 122, HEIGHT = px("--content-h") - 120, EM = 0.64, CAPS_EM = 0.76,
             MAX = { word: 170, number: 280, stack: 100 };
       const label = (el) => el.textContent.trim().replace(/\s+/g, " ");
-      const fit = (chars, max) => Math.min(max, Math.floor(WIDTH / (chars * EM)));
+      const caps = (text) => text === text.toUpperCase() && text !== text.toLowerCase();
+      const fit = (text, max, key) =>
+        Math.min(max, Math.floor(WIDTH / (key ? text.length * (caps(text) ? CAPS_EM : EM) + 0.32 : text.length * EM)));
+      const onBlock = (el) => block && el.matches(".acc");
       if (variant === "stack") {
-        // one size for every line: the longest line fits the width, and all lines (1.2 em each) fit the height
-        const size = Math.min(Math.floor(HEIGHT / (items.length * 1.2)),
-                              ...items.map((el) => fit(label(el).length, MAX.stack)));
+        // one size for every line: the longest line fits the width, and all lines (1.2 em each, 0.4 more around
+        // the block) fit the height
+        const size = Math.min(Math.floor(HEIGHT / (items.length * 1.2 + (items.some(onBlock) ? 0.4 : 0))),
+                              ...items.map((el) => fit(label(el), MAX.stack, onBlock(el))));
         document.getElementById("words").style.fontSize = size + "px";
       } else {
         items.forEach((el) => {
           const n = el.querySelector(".n");
-          if (n) n.style.fontSize = fit(label(n).length, MAX.number) + "px";
-          else el.style.fontSize = fit(label(el).length, MAX.word) + "px";
+          if (n) n.style.fontSize = fit(label(n), MAX.number, onBlock(el)) + "px";
+          else el.style.fontSize = fit(label(el), MAX.word, onBlock(el)) + "px";
         });
       }
 
@@ -105,6 +122,7 @@
         const text = n.textContent.trim();
         if (!/^\d+(\.\d+)?$/.test(text)) return;
         const to = Number(text), decimals = (text.split(".")[1] || "").length, v = { x: 0 };
+        if (onBlock(el)) n.dataset.final = text;
         n.textContent = (0).toFixed(decimals);
         tl.to(v, { x: to, duration: 0.7, ease: "power1.out",
           onUpdate: () => { n.textContent = v.x.toFixed(decimals); } }, at);

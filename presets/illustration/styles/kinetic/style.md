@@ -32,14 +32,17 @@ light one dark on a block of the accent), and words already said fade to `--mute
   plain number only (`3`, `3.5`): `$`, `%` and thousands separators go outside it, in `.unit`
   (`<span class="n">9</span> <span class="unit">dollars</span>`); a `.n` that isn't a plain number is shown as
   written, without counting.
-- The word that matters: add `.acc`. One per illustration; it never dims. Its block is a `::before`, out of the layout:
-  behind the word in `word` (the script wraps it in `.hug`), behind the number alone when it has a `.n` (the unit stays
-  `--muted` below), behind the whole line in `stack`, under its neighbours' accents and descenders.
+- The word that matters: add `.acc`. One per illustration; it never dims. Its block is a `::before`: behind the word in
+  `word` (the script wraps it in `.hug`), behind the number alone when it has a `.n` (the unit stays `--muted` below),
+  behind the whole line in `stack`. Where there is a block, and only there, the script puts `.block` on `#root`: every
+  rule that makes room for it (around the line, above the unit, in the key word's size, for a number's final width) hangs
+  on that class, so a dark ground keeps its layout.
 - Fonts: keywords and numbers in `"brand-title"` (weight 800), the `word` variant's `.unit` in `"brand-text"`.
 - Size is set by the script from the character count, so long keywords shrink to fit the text width (the content
   box less 61 px each side: 760 px on the vertical, 1270 px on 16:9): `word` up to 170 px per keyword (numbers up to
   280 px), `stack` one size for every line (up to 100 px, set by the longest line and by the line count so the
-  column fits the text height, the content box less 120 px).
+  column fits the text height, the content box less 120 px). On a block, a long key word is a little smaller, more so all
+  in capitals, so the block stays off the panel's edge.
 
 ## Motion
 

@@ -127,6 +127,8 @@ class Catalog(unittest.TestCase):
                 size = re.search(r"font-size:\s*(\d+)px", rule)
                 self.assertTrue(size and int(size.group(1)) < illustration.LARGE, f"{s}: {rule}")
             self.assertEqual("var(--key-ink)" in html, "var(--key-fill)" in html, s)
+            # an older brand.css has no --key-ink: the word stays in its accent, not in the ink of the others
+            self.assertNotRegex(read(STYLES, s, "example.html"), r"var\(--key-ink(?!, var\(--accent-text\)\))", s)
 
     def test_the_whiteboard_draws_what_carries_meaning_in_ink(self):
         """The accent can be faint on a board: only what stresses something already drawn is in it."""

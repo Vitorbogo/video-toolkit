@@ -26,8 +26,8 @@
       /* outline: the icon alone on the ground, Lucide's 2 px stroke scaled up; the key icon in key-ink, on a
          block of key-fill (transparent on a dark ground), wide enough to clear its strokes and short of the arrows */
       #root[data-variant="outline"] .tile svg { width: 200px; height: 200px; }
-      #root[data-variant="outline"] .key .tile { color: var(--key-ink, var(--accent-text)); position: relative; isolation: isolate; }
-      #root[data-variant="outline"] .key .tile::before { content: ""; position: absolute; z-index: -1; inset: -12px;
+      #root[data-variant="outline"] .key .tile { color: var(--key-ink, var(--accent-text)); position: relative; }
+      #root[data-variant="outline"] .key .tile::before { content: ""; position: absolute; z-index: -1; inset: -8px;
                                                          border-radius: 48px; background: var(--key-fill); }
 
       /* tile: the outline icon on a solid rounded tile; surface + ink, the key tile accent + accent-ink */

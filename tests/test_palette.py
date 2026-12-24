@@ -459,13 +459,30 @@ class Illustration(Case):
         rule = "<style>\n.a { color: var(--accent-text);%s }\n</style>"
         for style, variant, size, named in (("kinetic", "word", "", True), ("kinetic", "stack", " font-size: 30px;", False),
                                             ("cards", "default", "", False), ("cards", "default", " font-size: 32px;", False),
-                                            ("cards", "default", " font-size: 90px;", True)):
+                                            ("cards", "default", " font-size: 90px;", True),
+                                            ("cards", "default", " font: 800 90px/1 serif;", True),
+                                            ("cards", "default", " font-size: 5rem;", True),
+                                            ("kinetic", "word", " font-size: 2rem;", False),
+                                            # as if not stated: unread() does not work out a function
+                                            ("kinetic", "word", " font-size: clamp(20px, 5vw, 30px);", True),
+                                            ("cards", "default", " font-size: clamp(60px, 5vw, 90px);", False)):
             with self.subTest(style=style, size=size):
                 v = self.made({}, style, variant, now={"palette": "light"}); write(v.path("illustration", "index.html"), rule % size)
                 said = re.findall(r"index\.html:(\d+) draws in --accent-text,.* use --key-ink on a --key-fill block", self.recolor()[1])
                 self.assertEqual(said, ["2"] if named else [])
                 self.video({"palette": "navy"}); self.assertNotIn("draws in", self.recolor()[1])
                 shutil.rmtree(v.path("illustration"))
+
+    def test_two_inline_styles_on_a_line_are_read_apart(self):
+        tag = '<b style="%s">x</b>'
+        for styles, found in ((("font-size: 90px; color: var(--accent-text)", "font-size: 20px; color: var(--accent-text)"),
+                               [(1, "accent-text", "key-ink")]),
+                              (("font-size: 20px; color: var(--accent-text)", "font-size: 90px; color: var(--ink)"), []),
+                              (("background: var(--accent)", "color: var(--ground)"), [])):
+            page = "".join(tag % s for s in styles)
+            c = palette.of(VERTICAL, None, "light")
+            want = brand.color_vars(c.brand, c.ground, illustration.style_vars(c.brand, c.ground, "cards", "default"))
+            self.assertEqual(illustration.unread(page, want, "default"), found, page)
 
     def test_the_catalogs_own_pages_have_nothing_to_name(self):
         for style in illustration.styles():

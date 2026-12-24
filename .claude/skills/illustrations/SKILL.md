@@ -86,7 +86,8 @@ is fine. A `rejected` style or variant is never proposed.
    far as it needs to read; shapes keep `--accent` / `--success`); a large word or icon that matters (a title, from
    `illustration.LARGE` px) uses `--key-ink` with a flat `--key-fill` block behind it, never `--accent-text`, which is
    brown at that size on a light palette (on a dark one the block is transparent and the word is the accent; copy
-   `kinetic`'s `.acc`, whose block is out of the layout; on a `whiteboard`, text is always `--board-ink`); derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
+   `kinetic`'s `.acc`, and give `isolation: isolate` to an element the timeline never moves, or its block is behind the
+   ground; on a `whiteboard`, text is always `--board-ink`); derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
    `stroke=` attributes with a color value.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.

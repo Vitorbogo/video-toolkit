@@ -416,17 +416,20 @@ def set_aside(mp4, why):
 def unread(html, colors, variant, key=False):
     """[(line, slot, use)]: where a page draws in a slot that has a better one in `colors` (brand.css's variables): text
     in --accent or --success (their -text), something large in the accent or its -text (--key-ink), or anything in
-    --ground on an accent fill (--accent-ink). Large: by the font-size its own rule states (LARGE); with none stated,
-    `key`, whether the style has a large key word (has_key). A rule only another variant takes is left out."""
+    --ground on an accent fill (--accent-ink). Large: by the size its own rule, or its tag's inline style, states in px or
+    rem (LARGE); with none stated, `key`, whether the style has a large key word (has_key). A rule only another variant
+    takes is left out.
+    It reads one rule at a time, so a size set in another rule, by the script, in em or vw or by a function (clamp, calc)
+    counts as not stated: in a style with a large key word it can name a small text, in another it misses a large one."""
     out = []
     for m in re.finditer(r"(?<![\w-])(color|fill|stroke):\s*var\(--([\w-]+)\)", html):
         prop, slot = m.groups()
         a, b = html.rfind("{", 0, m.start()), html.find("}", m.end())
-        if html.rfind("}", 0, m.start()) > a:  # in no rule: an inline style, on its line
-            a, b = html.rfind("\n", 0, m.start()), html.find("\n", m.end())
+        if html.rfind("}", 0, m.start()) >= a:  # in no rule: an inline style, in its tag
+            a, b = html.rfind("<", 0, m.start()), html.find(">", m.end())
         selector = html[max(html.rfind(c, 0, max(a, 0)) for c in ("{", "}", "*/")) + 1:max(a, 0)]
-        size = re.search(r"font-size:\s*([\d.]+)px", html[a + 1:b])
-        large = float(size.group(1)) >= LARGE if size else key
+        size = re.search(r"(?<![\w-])font(?:-size)?:[^;(]*?(?<![\w.])([\d.]+)(px|rem)\b", html[a + 1:b])
+        large = float(size.group(1)) * (16 if size.group(2) == "rem" else 1) >= LARGE if size else key
         if slot in ("accent", "accent-text") and prop == "color" and large: use = "key-ink"
         elif slot in brand_mod.TEXT_SLOTS and prop == "color": use = f"{slot}-text"
         elif slot == "ground" and re.search(r"background(-color)?:\s*var\(--accent\)", html[a + 1:b]): use = "accent-ink"
