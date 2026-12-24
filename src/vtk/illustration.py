@@ -54,9 +54,14 @@ BOARDS = {"white": "#FFFFFF", "black": "#161616"}
 INKS = {"light": "#1A1A1A", "dark": "#F5F5F5"}
 ROOT_TAG = re.compile(r'<[^>]*(?<![\w-])id="root"[^>]*>')
 TIMED_TAG = re.compile(r'<[^>]*(?<![\w-])data-duration="[^"]*"[^>]*>')
-# a literal color as the value of a property or an attribute (`: #FFF`, `="rgb(`); not a link (href="#fade") nor url(#fade)
-OWN_COLOR = re.compile(r"(?i)(?<!href)[:=]\s*[\"']?[^;{}\"'<>]*?(?:(?<!url\()#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b"
-                       r"|\b(?:rgb|hsl)a?\()|(?::|(?:fill|stroke)=)\s*[\"']?(?:[^;{}\"'<>]*\s)?(?:white|black)\s*(?:[;}\"'!]|$)")
+# own_colors blanks what holds no color of the page's. Outside the code (group 1): HTML comments and the text shown
+NOT_CODE = re.compile(r"(?is)<!--.*?-->|(<(style|script)\b.*?</\2\s*>|<[^>]*>)|[^<]+")
+# in it: comments (not a URL's //), references, attributes that name something, a var()'s fallback
+NO_COLOR = re.compile(r"""(?is)/\*.*?\*/|(?<![:"'\w])//[^\n]*|url\(\s*["']?\#[^)]*\)"""
+                      r"""|(?<![\w-])(?:href|id|class|data-[\w-]+)\s*=\s*(?:"[^"]*"|'[^']*')"""
+                      r"""|(?<=var\()\s*--[\w-]+\s*,[^()]*(?:\([^()]*\)[^()]*)*(?=\))""")
+OWN_COLOR = re.compile(r"(?i)(?<![\w&.])#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgb|hsl)a?\("
+                       r"|[:=(\"',\s](?:white|black)\s*(?:[;,)}\"'!\d]|$)")
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
 # check: the panel's edge against the frame around it. Both sides pass through the same yuv420 encode, so a panel
 # whose background is canvas.bg measures 0 (videos/grilling: 0.0 on every channel); 2 leaves room for the scaler.
@@ -446,9 +451,14 @@ def unread(html, colors, variant, key=False):
 
 
 def own_colors(html):
-    """The lines (from 1) where a page sets a color of its own (hex, rgb(), hsl(), white, black) in a rule, an attribute or
-    the script, which no palette changes. Other color names are not seen."""
-    return [n for n, line in enumerate(html.splitlines(), 1) if OWN_COLOR.search(line)]
+    """The lines (from 1) where a page's styles, attributes or script write a color out (hex, rgb(), hsl(), white, black):
+    no palette changes it. A hex that is also an id on the page (#add) is taken for the id. Other color names are not
+    seen, and a script's word or selector that looks like a color is named too."""
+    blank = lambda m: m.group(0) if m.lastindex else re.sub(r"[^\n]", " ", m.group(0))
+    ids = set(re.findall(r"""(?<![\w-])id=["']([\w-]+)""", html))
+    code = NO_COLOR.sub(blank, NOT_CODE.sub(blank, html))
+    return [n for n, line in enumerate(code.split("\n"), 1)
+            if any(m.group(1) not in ids for m in OWN_COLOR.finditer(line))]
 
 
 def recolor(name):
@@ -481,8 +491,9 @@ def recolor(name):
                         if use == "key-ink" else ("which doesn't read there", f"--{use}"))
             print(f"warning: index.html:{n} draws in --{slot}, {why} in these colors: use {use}: "
                   f"{html.splitlines()[n - 1].strip()}", file=sys.stderr)
+        lines = html.split("\n")
         for n in own_colors(html):
-            print(f"warning: index.html:{n} has a color of its own, which stays: {html.splitlines()[n - 1].strip()}", file=sys.stderr)
+            print(f"warning: index.html:{n} has a color of its own, which stays: {lines[n - 1].strip()}", file=sys.stderr)
     return path
 
 

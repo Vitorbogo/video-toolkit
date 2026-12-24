@@ -475,11 +475,41 @@ class Illustration(Case):
                 shutil.rmtree(v.path("illustration"))
 
     def test_recolor_names_the_colors_a_page_has_of_its_own(self):
-        own = ["color: #fff;", "background:rgba(0, 0, 0, .4);", 'tl.to(".a", { color: "#FF0000" });', '<path fill="#1a2b3c">',
-               "background: linear-gradient(#123456, var(--ink));", "color: white;", "border: 2px solid hsl(3 4% 5%);"]
-        brand_only = ["#fade { color: var(--ink); }", 'gsap.set("#bad", { x: 3 });', '<a href="#add">', '<b fill="url(#fade)">',
-                      "white-space: nowrap;", "<p>note: 12 white pages</p>", "color: color-mix(in srgb, var(--ink) 20%, transparent);"]
-        self.assertEqual(illustration.own_colors("\n".join(own + brand_only)), list(range(1, len(own) + 1)))
+        """Every line of the page below, in the block it would be in; a line that is named ends in OWN."""
+        page = """<!doctype html>
+<!-- drawn in #FF0000,
+     then white --><style>
+#fade { color: var(--ink); }
+.a { color: #fff; } OWN
+.b { background:rgba(0, 0, 0, .4); } OWN
+.c { background: linear-gradient(white, black); } OWN
+.d { background: linear-gradient(90deg,
+  #123456, OWN
+  var(--ink) 60%); }
+.e { border: 2px solid hsl(3 4% 5%); } OWN
+.f { color: var(--ink, #1a1a1a); background: var(--a, rgba(0, 0, 0, .5)); }
+.g { white-space: nowrap; /* was #FF0000 */ }
+.h { color: color-mix(in srgb, var(--ink) 20%, transparent); fill: url(#fade); mask: url(#dad); }
+[data-variant="white"] .card.black { color: var(--ink); }
+.i { background: url(https://example.com/a.png) #FFF; } OWN
+</style>
+<p id="fade" class="white">Ticket: #482, &#163;20 (white)</p>
+<a href="#add" title="&#163; 20">12 white pages: black</a>
+<svg><path fill="#1a2b3c"/> OWN
+<stop offset="1" stop-color="white"/> OWN
+<b style="color: black">x</b> OWN
+<b fill="url(#fade)" id="bad" data-shapes="#482">x</b></svg>
+<script>
+const el = "#bad"; // not "#FF0000"
+gsap.set("#fade", { x: 3 });
+const palette = ["#E11D48", "#2563EB"]; OWN
+el.setAttribute("fill", "#fff"); OWN
+const c = dark ? "#fff" : ink; OWN
+tl.to(".a", { color: "#FF0000" }); OWN
+if (a < 3 && b > 2) c = "white"; OWN
+</script>"""
+        lines = page.split("\n")
+        self.assertEqual(illustration.own_colors(page.replace(" OWN", "")), [n for n, line in enumerate(lines, 1) if line.endswith(" OWN")])
         v = self.made({}, now={"palette": "light"}); page = v.path("illustration", "index.html")
         self.assertNotIn("of its own", self.recolor()[1])
         write(page, text(page) + "\n<style>.a { color: #fff; }</style>")
