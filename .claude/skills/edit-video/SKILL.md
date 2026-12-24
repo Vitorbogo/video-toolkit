@@ -66,6 +66,7 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
    - **Hook** (text over the opening, `"hook"` in `edit.json`; a short), only if `profile/<author>/brand.md` ("Hook") is not
      `rejected`: at Review 1 propose one from the author's own first sentence (a few of its words, in the spoken
      language, never invented), in the style `profile/<author>/brand.md` names (`"boxed"` or `"quote"`; none named: ask).
+     On a light palette over a dark picture (a dark slide or camera), `"boxed"`: `"quote"` looks hollow there.
      Written only once approved; `"until"` (default 1.5 s) must end inside the first piece. Left out: no overlay.
    - **A Short derived from a long video** (`"derived"` in `edit.json`, written by `derive.py`, never by hand): picking the
      stretch, framing it and its shorter Review 1 are in `shorts-from-long.md`, in this folder.
@@ -91,8 +92,9 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
      together): when the author asks for another look for this video, or `profile/<author>/brand.md` ("Look") names
      the one they use; otherwise leave it out. The names: `presets/palettes/`, and the author's own in
      `profile/<author>/palettes/`. 👀 Show a frame before rendering the whole video: a few seconds with the screen in
-     view, `variants.py --name <name> --video RECORDING.mov --range T0,T1 --variants '[{"name": "<palette>"}]'` (one
-     file, captions burned in), and a frame of it. The author's slides keep their own colors: a dark slide on `light`
+     view, `variants.py --name <name> --video RECORDING.mov --range T0,T1 --variants '[{"name": "<palette>"}]'`, and a
+     frame of it. It draws no hook, and a long video's captions only with `"burn_captions": true`: judge a hook on
+     the preview. The author's slides keep their own colors: a dark slide on `light`
      can clash, and then the choice is theirs (another palette, or an illustration there). The covers keep the
      author's brand. With an illustration already made: `illustration.py recolor` (skill `illustrations`, Gotchas).
    - **Captions off a short** (`"burn_captions": false`): only on the author's request (a short is watched muted).

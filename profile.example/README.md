@@ -82,5 +82,5 @@ would freeze today's default into the profile. The `branding` skill writes it wi
 ## Palettes (optional)
 
 `profile/<author>/palettes/<name>.json` is a palette of the author's own: the background (`ground`) and the seven color
-slots, all of them, picked per video by its name in `edit.json` (`"palette"`), like the ones in `presets/palettes/`
+slots, all of them (`accent_text` is optional), picked per video by its name in `edit.json` (`"palette"`), like the ones in `presets/palettes/`
 (`src/vtk/palette.py`). The `branding` skill writes it with the author.

@@ -27,7 +27,9 @@ when they want to change their look.
    - `line`: the borders of those cards.
    - `ink`: main text and icons.
    - `muted`: secondary text, arrows, words already said.
-   - `accent`: the one thing that matters on screen (highlight, key icon, key word).
+   - `accent`: the one thing that matters on screen (highlight, key icon, key word). Written as text it is moved
+     towards `ink` until it reads; when that looks wrong on the previews (a yellow turned olive), give the text its own
+     color, the optional `accent_text`, here or in a palette (refused when it doesn't read).
    - `success`: "it worked".
    - `danger`: error or anger.
 
@@ -36,7 +38,7 @@ when they want to change their look.
    video (`"palette"` in `edit.json`). Show them the ones in `presets/palettes/` with step 6's `--palette <name>`, a
    contact sheet of every style each. None fits: write their own, `profile/<author>/palettes/<name>.json`, the seven
    slots plus `ground`, all of them (`src/vtk/palette.py` refuses a missing one, and an `ink` or `muted` that doesn't
-   read on `ground` and `surface`). A palette changes colors only: fonts and the whiteboard's `brand` board stay
+   read on `ground` and `surface`); its name is a slug. A palette changes colors only: fonts and the whiteboard's `brand` board stay
    `brand.json`'s, and the covers keep the brand. One they want on every video goes in `profile/<author>/brand.md` →
    "Look" (step 7's format); `edit-video` writes it into each video.
 3. **Fonts.** Two slots: `title` (titles, keywords, numbers) and `text` (labels and smaller text), each

@@ -73,7 +73,7 @@ The fixed names every style draws with: seven colors (surface, line, ink, muted,
 _Avoid_: theme, template
 
 **Palette**:
-A named set of colors one video picks (`"palette"` in edit.json): the background (`ground`) and the seven color slots, over the author's brand. It colors the background, the illustrations, the hook, the pip's frame and the caption highlight together; never the fonts or the covers. `presets/palettes/`, or the author's own in `profile/<author>/palettes/` (`src/vtk/palette.py`).
+A named set of colors one video picks (`"palette"` in edit.json): the background (`ground`) and the seven color slots (and an optional `accent_text`), over the author's brand. It colors the background, the illustrations, the hook, the pip's frame and the caption highlight together; never the fonts or the covers. `presets/palettes/`, or the author's own in `profile/<author>/palettes/` (`src/vtk/palette.py`).
 _Avoid_: theme, color scheme, skin
 
 ## Layout
