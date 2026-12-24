@@ -545,9 +545,17 @@ class Syntax(unittest.TestCase):
     def test_every_color_reads_on_every_ground(self):
         dark = {k: brand.load(None)["colors"][k] for k in ("surface", "ink", "muted", "accent", "success", "danger")}
         light = {"surface": "#FFFFFF", "ink": "#1B1F2A", "muted": "#8A90A0", "accent": "#F5A623", "success": "#34C759", "danger": "#FF3B30"}
+        dark, light = ({**{k: v for k, v in b.items() if k != "accent"}, "accentText": b["accent"]} for b in (dark, light))
         for b, out in zip((dark, light), run([{"brand": b} for b in (dark, light)])):
             self.assertEqual({k: v for k, v in out.items() if v < 4.5}, {}, b)
             self.assertGreater(len(out), 30)
+
+    def test_what_is_written_in_the_accent_starts_from_its_text_color(self):
+        """The keywords, the numbers and the prompt (the keywords' color): --accent-text, never the raw accent."""
+        with open(os.path.join(screens_node.STYLE, "src", "colors.ts"), encoding="utf-8") as f: src = f.read()
+        self.assertNotRegex(src, r"L\.accent\b")
+        with open(os.path.join(screens_node.STYLE, "src", "look.ts"), encoding="utf-8") as f:
+            self.assertIn("accentText: slot('accent-text')", f.read())
 
 
 if __name__ == "__main__":

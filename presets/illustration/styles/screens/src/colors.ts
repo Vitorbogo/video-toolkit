@@ -21,7 +21,7 @@ export const readable = (color: string, ink: string, grounds: string[]) => {
   return ink;
 };
 
-export type Brand = Pick<Look, 'surface' | 'ink' | 'muted' | 'accent' | 'success' | 'danger'>;
+export type Brand = Pick<Look, 'surface' | 'ink' | 'muted' | 'accentText' | 'success' | 'danger'>;
 
 /** The editor's and the terminal's: grounds (a highlighted, an added and a removed line) and what is written on them. */
 export const codeColors = (L: Brand) => {
@@ -40,9 +40,9 @@ export const codeColors = (L: Brand) => {
       name: L.ink,
       punct: on(mixColor(L.muted, L.ink, 0.45)),
       comment: on(L.muted),
-      keyword: on(L.accent),
+      keyword: on(L.accentText),
       string: on(L.success),
-      number: on(mixColor(L.accent, L.ink, 0.5)),
+      number: on(mixColor(L.accentText, L.ink, 0.5)),
     },
   };
 };

@@ -72,6 +72,6 @@ matters is `--accent`, arrows are `--muted`.
   icon, never on the paths.
 - Keep the icon's `stroke-width="2"` and scale the whole `<svg>`: the stroke grows with it and stays consistent
   between icons. A thinner stroke disappears on a phone; a different width per icon looks broken.
-- On an accent fill, an icon or text takes `--accent-ink` (black or white, `init` picks the one that reads), never
-  `--ground` or `--ink`: which of those reads changes with the palette.
+- On an accent fill, an icon or text takes `--accent-ink` (`init` picks whichever of `ground`, `surface` and
+  `ink` reads best on it), never one of those directly: which one reads changes with the palette.
 - Arrows stay `--muted`; the accent is for the one key icon or tile only, so it keeps meaning "this one".

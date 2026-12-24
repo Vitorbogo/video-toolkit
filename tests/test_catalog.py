@@ -116,6 +116,11 @@ class Catalog(unittest.TestCase):
             used = set(re.findall(r"var\(--(\w+)-text\)", html))
             self.assertLessEqual(used, set(brand.TEXT_SLOTS), s)
 
+    def test_the_whiteboard_draws_what_carries_meaning_in_ink(self):
+        """The accent can be faint on a board: only what stresses something already drawn is in it."""
+        html = read(STYLES, "whiteboard", "example.html")
+        self.assertEqual(re.findall(r'id="([\w-]+)" class="acc"', html), ["underline", "circle"])
+
     def test_fonts_only_brand(self):
         """The brand's two, or one of the style's own: declared from its assets/, its licence there and on record."""
         notices = read(ROOT, "THIRD_PARTY_LICENSES.md")
