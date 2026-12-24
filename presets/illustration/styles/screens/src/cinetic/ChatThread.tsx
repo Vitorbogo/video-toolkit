@@ -2,12 +2,12 @@
 // https://github.com/Leonxlnx/cinetic
 // skills/cinetic/kit/src/kit/library/ui/ChatThread.tsx at 3f7836b6b7b49f09c4b9768d8930b1ca8004164b
 // Changed: flat (no glow under a sent bubble, no gradient, no blur); sizes and motion in thread.ts; an icon for the
-// avatar's initials; every word is a prop; no zoom, push, speed or logo.
+// avatar's initials, in the header only; every word is a prop; no zoom, push, speed or logo.
 import React from 'react';
 import type { ChatPlan } from '../chat-plan';
 import { useFrame } from '../clock';
 import { Icon, type IconName } from '../icons';
-import { at, clamp, ease, mix, springAt } from './motion';
+import { at, clamp, ease, mix } from './motion';
 import { Caret, InkTyped, type Look, Presence, pressOf, surfaceStyle } from './shared';
 import { born, bubbleH, fadeAt, type Metrics, type Msg, READ_AFTER, receivedAt, scrollAt, sentAt, TRAVEL } from './thread';
 import { mixColor } from './type';
@@ -36,7 +36,7 @@ const Received: React.FC<{ L: Look; m: Metrics; msg: Msg; top: number; box: Retu
   const frame = useFrame();
   const pop = at(frame, born(msg), 7);
   return (
-    <div style={{ ...bubble(m, false), left: m.receivedX, top, width: box.width, height: box.height, background: L.fill, transform: `scale(${mix(pop, 0.6, 1)})`, transformOrigin: '0 100%', opacity: clamp(pop * 2) }}>
+    <div style={{ ...bubble(m, false), left: m.pad, top, width: box.width, height: box.height, background: L.fill, transform: `scale(${mix(pop, 0.6, 1)})`, transformOrigin: '0 100%', opacity: clamp(pop * 2) }}>
       {frame < msg.f + 1 && (
         <div style={{ position: 'absolute', left: 0, top: 0, width: m.dotsW, height: bubbleH(m, 1), display: 'flex', alignItems: 'center', justifyContent: 'center', gap: m.s * 0.26, opacity: 1 - at(frame, msg.f - 2, 3, ease.linear) }}>
           {[0, 1, 2].map((k) => {
@@ -67,14 +67,6 @@ export const ChatThread: React.FC<{ L: Look; plan: ChatPlan }> = ({ L, plan }) =
   // on its way from the composer a bubble is drawn over it; once in place, inside the thread, which clips and scrolls
   const travels = (o: Msg) => o.me && shown(o) && frame < o.f + TRAVEL;
 
-  // one avatar slides along each received run
-  const runs: { first: Msg; foot: number }[] = [];
-  msgs.forEach((o, i) => {
-    if (o.me || !shown(o)) return;
-    const foot = tops[i] + receivedAt(plan, i, frame).height;
-    if (i === 0 || msgs[i - 1].me) runs.push({ first: o, foot });
-    else runs[runs.length - 1].foot = mix(at(frame, born(o), 10), runs[runs.length - 1].foot, foot);
-  });
   const last = msgs.length - 1;
   const readP = read ? at(frame, msgs[last].f + READ_AFTER, 8) : 0;
 
@@ -100,11 +92,6 @@ export const ChatThread: React.FC<{ L: Look; plan: ChatPlan }> = ({ L, plan }) =
               <div style={{ flex: 1, height: 2, background: L.line }} />
             </div>
           )}
-          {runs.map((run, i) => (
-            <div key={i} style={{ position: 'absolute', left: m.pad, top: run.foot - m.face, transform: `scale(${springAt(frame, born(run.first) + 2)})` }}>
-              <Face L={L} icon={avatar} size={m.face} />
-            </div>
-          ))}
           {msgs.map((o, i) => shown(o) && !travels(o) && (o.me
             ? <Sent key={i} L={L} m={m} msg={o} box={{ ...sentAt(plan, i, frame), top: tops[i] }} />
             : <Received key={i} L={L} m={m} msg={o} top={tops[i]} box={receivedAt(plan, i, frame)} />))}
