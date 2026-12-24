@@ -55,7 +55,7 @@ React component; the video's content is data in `content.js`.
 
 - Content that can't be shown stops `snapshot` and `render` with a `content.js: ...` message saying what to change: an
   unknown field, a name too long for the header, a message over three lines, one too close to what comes before it, one
-  with too little time to be read before the end or `leave`.
+  with too little time to be read before the end, `leave` or the message that pushes it out of a full thread.
 - A closing message on the video's last word is refused for that reason: put its `at` earlier, on the sentence's first
   words.
 - `at` is when the message can be read, not when its typing starts: that is worked out backwards from it, as far back

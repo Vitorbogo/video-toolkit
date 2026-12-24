@@ -29,6 +29,7 @@ export const contentOf = (win: { CONTENT?: unknown }) =>
 export const fields = (value: unknown, where: string, required: string[], optional: string[] = []): Record<string, any> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return refuse(`${where} must be an object`);
   for (const k of Object.keys(value)) if (![...required, ...optional].includes(k)) refuse(`${where}: unknown key "${k}" (known: ${[...required, ...optional].join(', ')})`);
+  for (const [k, v] of Object.entries(value)) if (v === undefined) refuse(`${where}: "${k}" is undefined: look for a misspelt name in what it is set to`);
   for (const k of required) if (!(k in value)) refuse(`${where} needs "${k}"`);
   return value;
 };

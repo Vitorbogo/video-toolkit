@@ -19,7 +19,7 @@ const load = (js) => {
   } catch (e) {
     if (e.name !== 'SyntaxError') throw e;
   }
-  return JSON.parse(JSON.stringify(contentOf(window)));
+  return contentOf(window);
 };
 
 const frame = (plan, f) => {

@@ -24,7 +24,8 @@ authors; a video names its own); the agent creates the folder from the `profile.
 Requirements: `ffmpeg` (with `ffprobe`), Python 3 with `Pillow`, `numpy`, `sherpa-onnx` and `mediapipe` (only for `face.py`).
 Runs on macOS and Linux (Windows untested). ffmpeg: `brew install ffmpeg` (Mac), `sudo apt install ffmpeg python3-venv`
 (Debian/Ubuntu), `sudo dnf install ffmpeg` (Fedora, from RPM Fusion). The pinned Python packages have wheels for
-Linux x86_64 and ARM64. Illustrations also need Node 22+ (HyperFrames runs through `npx`).
+Linux x86_64 and ARM64. Illustrations also need Node 22+ (HyperFrames runs through `npx`); the
+tests of the `screens` style's chat need Node 22.18+, which runs TypeScript as it is, and are skipped without it.
 The Python packages live in a project environment, `.venv/` (outside git):
 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. The commands below run it through `bin/py`,
 which finds that environment from any checkout (the checkout's own `.venv/` first, else the main checkout's, so a git
@@ -142,7 +143,7 @@ bin/py src/vtk/illustration.py init --name <name> --style <style> --variant <var
 #    --force replaces an existing project. Styles and variants: presets/illustration/styles/*/style.md
 #    Sized from the video's preset (its layout.slide; on 16:9 the camera's corner reserved)
 bin/py src/vtk/illustration.py duration --name <name> --duration <final video s>   # the cuts changed: the new length,
-#    the project's content kept
+#    the project's content kept; names the clips that started later and ran to the old end, to move by hand
 bin/py src/vtk/illustration.py previews [--out work/previews] [--preset presets/youtube-horizontal.json]   # every style x variant in the author's brand:
 #    lint + snapshot each, prints the contact-sheet paths (skill branding)
 bin/py src/vtk/illustration.py check [--preset videos/<name>/preset.json] [--style S [--variant V]]
