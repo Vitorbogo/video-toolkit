@@ -2,7 +2,7 @@
 
 Line icons and flat shapes: a few Lucide icons, each with a one-word label, connected by flat arrows, appearing one
 at a time as the author names them. The ground is the video's (`var(--ground)`); icons are `--ink`, the one that
-matters is `--accent`, arrows are `--muted`.
+matters is in the accent or on it, arrows are `--muted`.
 
 ## Fits
 
@@ -48,7 +48,8 @@ matters is `--accent`, arrows are `--muted`.
 ## Variants
 
 - `outline`: icons alone on the ground, 200 px, Lucide's 2 px stroke scaled up (~17 px); `--ink`, the key icon
-  `--accent-text` (the accent, moved until it reads on the ground). Light and airy.
+  `--key-ink` on a `--key-fill` block: on a dark ground the accent and no block; on a light one, where the accent as a
+  stroke would be brown or too faint, dark on a block of the accent. Light and airy.
 - `tile`: the same outline icon (116 px) on a solid rounded tile (200 px, 48 px corners): `--surface` tile with
   an `--ink` icon, the key tile `--accent` with an `--accent-ink` icon. Heavier, reads like app icons.
 

@@ -82,8 +82,11 @@ is fine. A `rejected` style or variant is never proposed.
    timed element has `class="clip"`, `data-start` and `data-duration`. One paused GSAP timeline in
    `window.__timelines["main"]`. No `Math.random()`, `Date.now()` or fetch. Absolute times, taken from `marks` (the
    word, not the sentence). Colors and fonts only through the brand variables and the `brand-title` / `brand-text`
-   families: text in the accent or in success uses `--accent-text` / `--success-text` (the same color, moved only as
-   far as it needs to read; shapes keep `--accent` / `--success`), derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
+   families: small text in the accent or in success uses `--accent-text` / `--success-text` (the same color, moved only as
+   far as it needs to read; shapes keep `--accent` / `--success`); a large word or icon that matters (a title, from
+   `illustration.LARGE` px) uses `--key-ink` with a flat `--key-fill` block behind it, never `--accent-text`, which is
+   brown at that size on a light palette (on a dark one the block is transparent and the word is the accent; copy
+   `kinetic`'s `.acc`, whose block is out of the layout); derive shades with `color-mix(in srgb, ...)`, and color SVG through CSS classes, never `fill=` /
    `stroke=` attributes with a color value.
 4. **Check.** `npx hyperframes@0.9.16 lint`, then `npx hyperframes@0.9.16 snapshot --at <times>` and **look at
    `contact-sheet.jpg`** yourself before going on. A passing lint doesn't tell how it looks.
@@ -118,7 +121,7 @@ animation over.
   `assets/brand.css`, prints each one it changed and leaves the rest alone, your edits of that file included (never
   `init --force`); the old `illustration.mp4` is moved to `illustration.old-N.mp4`. Then snapshot and render again
   (steps 4 and 5). `check --name` and `render.py --panel` refuse an illustration drawn in the old colors. A warning names a line of `index.html` still drawn in a
-  color that doesn't read in the new ones, and the variable to use there.
+  color that doesn't read in the new ones, or large in the accent, and the variables to use there.
 - **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).

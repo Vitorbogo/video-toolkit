@@ -2,7 +2,8 @@
 
 A spreadsheet-like card with a character reacting beside it. Colors and fonts come from the brand
 (`assets/brand.css`): surface for the cards, line for borders, accent for highlights, success for "it worked",
-danger for error or anger; text in the accent or in success is `--accent-text` / `--success-text`.
+danger for error or anger; small text in the accent or in success is `--accent-text` / `--success-text`,
+and a large word that matters `--key-ink` on a `--key-fill` block.
 
 ## Fits
 

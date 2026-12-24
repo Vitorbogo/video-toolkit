@@ -15,19 +15,30 @@
       /* keywords: brand title font, ink; .acc is the one word that matters */
       .kw { font-family: "brand-title"; font-weight: 800; line-height: 1; white-space: nowrap; color: var(--ink);
             letter-spacing: -0.01em; }
-      .kw.acc { color: var(--accent-text); }
+      .kw.acc { color: var(--key-ink, var(--accent-text)); }
+      /* on a light ground --key-fill is the accent: a block behind the word (.hug, .n: what its text takes; on a dark one
+         it is transparent). Out of the layout, its top and bottom clear of an "Ê" and a "ç" */
+      .acc .hug, .acc .n, #root[data-variant="stack"] .acc { position: relative; isolation: isolate; }
+      .acc .hug::before, .acc .n::before, #root[data-variant="stack"] .acc::before {
+        content: ""; position: absolute; z-index: -1; inset: -0.2em -0.16em; background: var(--key-fill); }
       .n { font-variant-numeric: tabular-nums; }
 
       /* word: one keyword at a time, centred */
       #root[data-variant="word"] .kw { position: absolute; inset: 0; display: flex; flex-direction: column;
                                        align-items: center; justify-content: center; text-align: center; }
       #root[data-variant="word"] .kw .n { line-height: 0.9; }
+      /* digits have no descender, and the unit is right below, muted on the ground */
+      #root[data-variant="word"] .acc .n::before { inset: -0.05em -0.12em 0; }
       #root[data-variant="word"] .kw .unit { font-family: "brand-text"; font-weight: 700; font-size: 72px;
                                              color: var(--muted); margin-top: 10px; }
 
       /* stack: keywords pile up top to bottom, left-aligned; the column is laid out from the start */
       #root[data-variant="stack"] #words { display: flex; flex-direction: column; justify-content: center;
                                            align-items: flex-start; padding: 0 61px; gap: 0.2em; }
+      /* the block is on the whole line, number and unit, and under a neighbour's descender or accent */
+      #root[data-variant="stack"] .acc::before { inset: -0.15em -0.16em; }
+      #root[data-variant="stack"] .kw:not(.acc) { z-index: 1; }
+      #root[data-variant="stack"] .acc .n::before { content: none; }
     </style>
   </head>
   <body>
@@ -55,6 +66,15 @@
       const items = gsap.utils.toArray("#words .kw");
       const brand = getComputedStyle(document.documentElement);
       const muted = brand.getPropertyValue("--muted").trim();
+
+      // In `word` a .kw fills the panel: the key word's block needs an element the size of its text.
+      if (variant === "word") items.forEach((el) => {
+        if (!el.matches(".acc") || el.querySelector(".n")) return;
+        const hug = document.createElement("span");
+        hug.className = "hug";
+        hug.append(...el.childNodes);
+        el.append(hug);
+      });
 
       // Size from the character count (no text measuring: fonts may still be loading when this runs), in the content
       // box less a 61 px margin each side and 60 px top and bottom. Tuned for Poppins ExtraBold; lower MAX if a wider

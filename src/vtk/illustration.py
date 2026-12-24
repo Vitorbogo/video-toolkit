@@ -65,6 +65,9 @@ SEAM_DEPTH, SEAM_SKIP = 4, 40
 RESERVE_MAX, RESERVE_INSET, GROUND_MAX, BLANK_MAX = 1.0, 4, 3.0, 1.0
 # check --name: the video's illustration.mp4 is sampled every VIDEO_STEP seconds (catalog examples: 4 instants)
 VIDEO_STEP = 0.5
+# px (font-size) from which a word is large: in --key-ink, not --accent-text (accent_vars). A table's total (32 px)
+# passes for amber in it; a key word (about 100 px) is brown.
+LARGE = 48
 # HyperFrames init's canvas shapes (w / h); init takes the one closest to the panel's (in log ratio)
 HF_SHAPES = {"square": 1.0, "landscape": 16 / 9, "portrait": 9 / 16}
 
@@ -172,18 +175,25 @@ def board_vars(brand, style, variant):
 
 
 def accent_vars(brand, ground, style):
-    """--accent-ink, what is written or drawn on the accent, for a style that asks for it (a bundled script,
-    page_source, or an example.html with var(--accent-ink)): whichever of the brand's ground, surface and ink reads best
-    on it. Under 4.5:1 is a warning: only another accent fixes it."""
-    if not page_source(style) and "var(--accent-ink)" not in example(style):
-        return {}
+    """--accent-ink, what is written or drawn on the accent: whichever of the brand's ground, surface and ink reads best
+    on it. Under 4.5:1 is a warning in a style that uses it: only another accent fixes it.
+    --key-ink and --key-fill, the large word or icon that matters and the block behind it. Craft rule: on a light ground
+    (brand.light) nothing large is in --accent-text, since an accent darkened until it reads there is brown at that size:
+    it is in the accent-ink, on a block of the accent. On a dark ground it is in --accent-text, the block transparent."""
     c = brand["colors"]
     best = max((ground, c["surface"], c["ink"]), key=lambda x: brand_mod.contrast(x, c["accent"]))
+    light = brand_mod.light(ground, c["ink"])
     ratio = brand_mod.contrast(best, c["accent"])
-    if ratio < 4.5:
+    if ratio < 4.5 and (page_source(style) or "var(--accent-ink)" in example(style) or light and has_key(style)):
         print(f"warning: {style}: text on the accent {c['accent']} reaches {ratio:.2f}:1 at best (needs 4.5:1), in "
               f"{best}; a darker or lighter accent in the author's brand.json fixes it", file=sys.stderr)
-    return {"accent-ink": best}
+    return {"accent-ink": best, "key-ink": best if light else brand_mod.text_vars(brand, ground)["accent-text"],
+            "key-fill": c["accent"] if light else "transparent"}
+
+
+def has_key(style):
+    """Whether the style has a large word or icon in the key colors (accent_vars)."""
+    return "var(--key-ink" in example(style)
 
 
 def style_vars(brand, ground, style, variant):
@@ -403,10 +413,11 @@ def set_aside(mp4, why):
     print(f"{mp4} {why}: moved to {to}; render it again", file=sys.stderr)
 
 
-def unread(html, colors, variant):
+def unread(html, colors, variant, key=False):
     """[(line, slot, use)]: where a page draws in a slot that has a better one in `colors` (brand.css's variables): text
-    in --accent or --success (their -text), or anything in --ground on an accent fill (--accent-ink). A rule only
-    another variant takes is left out."""
+    in --accent or --success (their -text), something large in the accent or its -text (--key-ink), or anything in
+    --ground on an accent fill (--accent-ink). Large: by the font-size its own rule states (LARGE); with none stated,
+    `key`, whether the style has a large key word (has_key). A rule only another variant takes is left out."""
     out = []
     for m in re.finditer(r"(?<![\w-])(color|fill|stroke):\s*var\(--([\w-]+)\)", html):
         prop, slot = m.groups()
@@ -414,7 +425,10 @@ def unread(html, colors, variant):
         if html.rfind("}", 0, m.start()) > a:  # in no rule: an inline style, on its line
             a, b = html.rfind("\n", 0, m.start()), html.find("\n", m.end())
         selector = html[max(html.rfind(c, 0, max(a, 0)) for c in ("{", "}", "*/")) + 1:max(a, 0)]
-        if slot in brand_mod.TEXT_SLOTS and prop == "color": use = f"{slot}-text"
+        size = re.search(r"font-size:\s*([\d.]+)px", html[a + 1:b])
+        large = float(size.group(1)) >= LARGE if size else key
+        if slot in ("accent", "accent-text") and prop == "color" and large: use = "key-ink"
+        elif slot in brand_mod.TEXT_SLOTS and prop == "color": use = f"{slot}-text"
         elif slot == "ground" and re.search(r"background(-color)?:\s*var\(--accent\)", html[a + 1:b]): use = "accent-ink"
         else: continue
         named = [re.findall(r'\[data-variant="?([\w-]+)', s) for s in selector.split(",")]
@@ -448,8 +462,10 @@ def recolor(name):
     page = os.path.join(project, "index.html")
     if os.path.exists(page):
         with open(page, encoding="utf-8") as f: html = f.read()
-        for n, slot, use in unread(html, want, record["variant"]):
-            print(f"warning: index.html:{n} draws in --{slot}, which doesn't read there in these colors: use --{use}: "
+        for n, slot, use in unread(html, want, record["variant"], has_key(record["style"])):
+            why, use = (("too dull or too faint for something large", "--key-ink on a --key-fill block, as kinetic's .acc")
+                        if use == "key-ink" else ("which doesn't read there", f"--{use}"))
+            print(f"warning: index.html:{n} draws in --{slot}, {why} in these colors: use {use}: "
                   f"{html.splitlines()[n - 1].strip()}", file=sys.stderr)
     return path
 

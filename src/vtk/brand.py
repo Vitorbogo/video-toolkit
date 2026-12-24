@@ -13,7 +13,8 @@ palette goes over these colors: src/vtk/palette.py, the one place that resolves 
 A slot a style also writes text in has a readable twin, --accent-text and --success-text (text_vars). Craft rule: text
 reads at READ (4.5:1) on the ground and on the surface; the slot itself when it already does, so only a color that
 doesn't is moved. The optional color "accent_text" (OPTIONAL) is --accent-text chosen by hand, for an accent whose moved
-version looks wrong; refused when it doesn't read. write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
+version looks wrong; refused when it doesn't read. Large text is in neither on a light ground: --key-ink on --key-fill
+(illustration.accent_vars). write_css() copies the fonts next to the illustration and writes brand.css (variables, @font-face as
 "brand-title"/"brand-text", and warm-up rules so the fonts are loaded before the first frame). Each @font-face
 covers every weight (font-weight: 1 1000), so the file is drawn as is at the 700/800 the styles ask for, never
 faux-bolded; a font's `weight` is metadata only. recolor_css() changes the colors of a written one in place: the file
@@ -119,6 +120,11 @@ def luminance(hex):
     c = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
     r, g, b = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def light(ground, ink):
+    """A light ground: lighter than what is written on it. By the colors, never by a palette's name."""
+    return luminance(ground) > luminance(ink)
 
 
 def contrast(a, b):

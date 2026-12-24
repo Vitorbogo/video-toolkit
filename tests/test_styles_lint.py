@@ -2,7 +2,7 @@
 (882x850) and the 16:9 canvas (1920x1080) (needs Node and network for npx), and the GSAP version our styles load
 matches the one HyperFrames vendors. For a style drawn by a bundled script: the same frames whatever the order they
 are asked for in, and content it can't show stopping the run; for the chat, the accent of a sent bubble from its first
-frame on; for the editor and the terminal, the diff's colors under a highlight and the weight of the signs. (Timing, layout and every other refusal: tests/test_screens_chat.py and
+frame on; for kinetic, the key word's block on a light ground; for the editor and the terminal, the diff's colors under a highlight and the weight of the signs. (Timing, layout and every other refusal: tests/test_screens_chat.py and
 tests/test_screens_code.py, without a browser.)
 
     VTK_HF_TESTS=1 bin/test tests.test_styles_lint -v
@@ -12,7 +12,7 @@ import glob, json, os, re, shutil, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import screens_node
-from vtk import brand, illustration, preset
+from vtk import brand, illustration, palette, preset
 
 PRESETS = [os.path.join(illustration.ROOT, "presets", n + ".json") for n in ("tiktok-vertical", "youtube-horizontal")]
 # seconds of each bundled variant's example with something moving, no two alike
@@ -48,6 +48,37 @@ class StylesLint(unittest.TestCase):
             with self.subTest(preset=os.path.basename(path)), tempfile.TemporaryDirectory() as tmp:
                 results = illustration.check(tmp, b, path)
                 self.assertEqual({n: p for n, p in results.items() if p}, {})
+
+    def test_the_key_word_on_a_light_ground(self):
+        """kinetic: the word is dark, where the dark ground has it, on a block of the accent that is around all of it."""
+        import numpy as np
+        from PIL import Image
+        panel = illustration.panel_of(preset.load(PRESETS[0]))
+        rgb = lambda c: [int(c[i:i + 2], 16) for i in (1, 3, 5)]
+        def box(img, color):
+            ys, xs = np.where(abs(img.astype(int) - rgb(color)).max(2) < 40)
+            return np.array([xs.min(), ys.min(), xs.max(), ys.max()])
+        for variant in ("word", "stack"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
+                shots = {}
+                for name in ("navy", "light"):
+                    c, project = palette.of(PRESETS[0], None, name), os.path.join(tmp, name)
+                    illustration.scaffold(project, "kinetic", variant, 12, c.brand, c.ground, panel)
+                    page = os.path.join(project, "index.html")
+                    with open(page, encoding="utf-8") as f: html = f.read()
+                    # the key word alone
+                    html = re.sub(r'<div class="kw" .*</div>', "", html).replace(">consistency<", ">Ligação Ê<")
+                    with open(page, "w", encoding="utf-8") as f: f.write(html)
+                    r = self.snapshot(project, [11.5], os.path.join(project, "shots"))
+                    self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                    path, = glob.glob(os.path.join(project, "shots", "frame-*-at-11.5s.png"))
+                    shots[name] = np.asarray(Image.open(path).convert("RGB"))
+                word, block = box(shots["light"], "#1D1D1A"), box(shots["light"], "#FFC021")
+                self.assertLessEqual(abs(word - box(shots["navy"], "#F5A623")).max(), 2)
+                room = np.array([*(word - block)[:2], *(block - word)[2:]])
+                self.assertGreater(room.min(), 0)
+                self.assertLessEqual(abs(room[0] - room[2]), 4)  # centred on the word
+                self.assertTrue((block[:2] > 0).all() and block[2] < panel.w - 1 and block[3] < panel.h - 1)
 
     def bundled(self, tmp):
         """(name, project) of every variant drawn by a bundled script, scaffolded at the vertical panel."""

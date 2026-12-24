@@ -1,8 +1,9 @@
 # kinetic
 
 Typography only: the keywords and numbers the author says land on screen on the spoken word, large, in the brand's
-title font. No pictures, no icons, no shapes. The ground is the video's (`var(--ground)`); words are `--ink`, the one
-word that matters is `--accent-text`, and words already said fade to `--muted` in `stack`.
+title font. No pictures, no icons, no shapes but the key word's block. The ground is the video's (`var(--ground)`); words
+are `--ink`, the one word that matters is `--key-ink` on `--key-fill` (on a dark ground the accent and no block, on a
+light one dark on a block of the accent), and words already said fade to `--muted` in `stack`.
 
 ## Fits
 
@@ -31,7 +32,9 @@ word that matters is `--accent-text`, and words already said fade to `--muted` i
   plain number only (`3`, `3.5`): `$`, `%` and thousands separators go outside it, in `.unit`
   (`<span class="n">9</span> <span class="unit">dollars</span>`); a `.n` that isn't a plain number is shown as
   written, without counting.
-- The word that matters: add `.acc` (`--accent-text`: the accent, moved until it reads on the ground). One per illustration; it never dims.
+- The word that matters: add `.acc`. One per illustration; it never dims. Its block is a `::before`, out of the layout:
+  behind the word in `word` (the script wraps it in `.hug`), behind the number alone when it has a `.n` (the unit stays
+  `--muted` below), behind the whole line in `stack`, under its neighbours' accents and descenders.
 - Fonts: keywords and numbers in `"brand-title"` (weight 800), the `word` variant's `.unit` in `"brand-text"`.
 - Size is set by the script from the character count, so long keywords shrink to fit the text width (the content
   box less 61 px each side: 760 px on the vertical, 1270 px on 16:9): `word` up to 170 px per keyword (numbers up to
@@ -71,4 +74,6 @@ word that matters is `--accent-text`, and words already said fade to `--muted` i
   to count it, write `1000` and put the symbol or unit in `.unit`.
 - Use the words the author actually says, at the times they say them (from the transcript), so screen and voice
   agree; a synonym on screen reads as a mistake.
+- Never write the key word in `--accent-text`: at this size a light palette's is brown (`illustration.accent_vars`).
+  The look comes from `.acc` in every palette, so `recolor` needs no edit of the page.
 - The dim color is read from the brand variables in the script (`getComputedStyle`), never written as a literal.
