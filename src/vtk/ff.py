@@ -3,7 +3,8 @@ stay outside for now: face.frames (a stream read frame by frame) and clock.audio
 (`bin/py src/vtk/x.py`) has src/vtk/ first on sys.path, so a vtk/ffmpeg.py would shadow a top-level `ffmpeg` package.
 
     run(args, cwd=None, binary=False, loglevel="error") -> CompletedProcess  ("ffmpeg" and its quiet flags prepended)
-    probe(path) -> Probe(w, h, duration, fps)   1st video stream; w/h swapped for a 90/270 rotation
+    probe(path) -> Probe(w, h, duration, fps, color)   1st video stream; w/h swapped for a 90/270 rotation;
+                                                color = Color(matrix, range, transfer, primaries), "" where untagged
     tags(path) -> {key: value}                  the container's metadata tags (device make/model...), {} if none
     frames(path) -> [Frame(pts, crc)]           every decoded video frame (framecrc)
     measure(path, ar=48000) -> (frames, audio samples)
@@ -17,7 +18,8 @@ CLI).
 import json, subprocess
 from collections import namedtuple
 
-Probe = namedtuple("Probe", "w h duration fps")
+Color = namedtuple("Color", "matrix range transfer primaries", defaults=("",) * 4)  # ffprobe's names, "" untagged
+Probe = namedtuple("Probe", "w h duration fps color", defaults=(Color(),))
 Frame = namedtuple("Frame", "pts crc")
 INSTALL = "Mac: brew install ffmpeg; Windows: winget install ffmpeg; Linux: sudo apt install ffmpeg"
 TAIL = 400  # characters of stderr kept in the message
@@ -49,11 +51,11 @@ def run(args, *, cwd=None, binary=False, loglevel="error"):
 
 
 def probe(path):
-    """Size, duration (s) and frame rate of the 1st video stream. A recording with a 90/270 rotation (tag or display
+    """Size, duration (s), frame rate and colour tags of the 1st video stream. A recording with a 90/270 rotation (tag or display
     matrix) reports its upright size. A frame rate outside 23.5-60.5 (a variable-rate phone file's odd average)
     reads as 30."""
     r, err = _call(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                    "stream=width,height,r_frame_rate:stream_tags=rotate:stream_side_data=rotation:format=duration",
+                    "stream=width,height,r_frame_rate,color_space,color_range,color_transfer,color_primaries:stream_tags=rotate:stream_side_data=rotation:format=duration",
                     "-of", "json", path])
     try:
         out = json.loads(r.stdout or b"{}")
@@ -70,7 +72,9 @@ def probe(path):
         fps = float(num) / float(den or 1)
     except (ValueError, ZeroDivisionError):
         fps = 30.0
-    return Probe(w, h, dur, fps if 23.5 <= fps <= 60.5 else 30.0)
+    color = Color(*("" if st.get(k) in (None, "unknown", "unspecified") else st[k]
+                    for k in ("color_space", "color_range", "color_transfer", "color_primaries")))
+    return Probe(w, h, dur, fps if 23.5 <= fps <= 60.5 else 30.0, color)
 
 
 def tags(path):
