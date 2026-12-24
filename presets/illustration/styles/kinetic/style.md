@@ -17,8 +17,8 @@ word that matters is `--accent`, and words already said fade to `--muted` in `st
   per keyword.
 - More than ~6 words on screen at once (in `stack`, about 6 lines of short keywords). More than that, split it in
   two illustrations or use `word`.
-- Anything that needs to be seen, not read (an interface, a process with arrows, a reaction): use `cards` or
-  `whiteboard`.
+- Anything that needs to be seen, not read (an interface, a process with arrows, a reaction): use `screens` (a
+  chat), `cards` or `whiteboard`.
 
 ## Structure
 

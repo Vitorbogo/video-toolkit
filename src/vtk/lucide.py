@@ -1,16 +1,17 @@
 """Lucide icons for the flat-icons illustration style, downloaded on first use (not in git).
 
 The pinned npm package `lucide-static` is fetched once with `npm pack` (npm checks the tarball's integrity) and
-only its `icons/*.svg`, `tags.json` and `LICENSE` are kept, in `.cache/lucide-static-<version>/` (gitignored).
+only its `icons/*.svg`, `tags.json` and `LICENSE` are kept, in `.cache/lucide-static-<version>/` (gitignored; the
+main checkout's, src/vtk/models.py).
 After that, everything works offline. Commands: `illustration.py icons find|add`.
 """
 import json, os, re, shutil, subprocess, sys, tarfile, tempfile
 
+from vtk import models
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VERSION = "1.73.0"
 PACKAGE = f"lucide-static@{VERSION}"
-CACHE = os.path.join(ROOT, ".cache", f"lucide-static-{VERSION}")
+CACHE = os.path.join(models.cache(), f"lucide-static-{VERSION}")
 ICON = re.compile(r"^package/icons/([a-z0-9]+(?:-[a-z0-9]+)*)\.svg$")
 KEEP = {"package/tags.json": "tags.json", "package/LICENSE": "LICENSE"}
 
@@ -71,7 +72,11 @@ def ensure(cache=None):
             raise SystemExit(f"lucide: npm pack did not write {os.path.basename(tgz)}")
         out = os.path.join(work, "out")
         _extract(tgz, out)
-        os.rename(out, cache)
+        try:
+            os.rename(out, cache)
+        except OSError:
+            if not _complete(cache):  # else another run downloaded it meanwhile: use that one
+                raise
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return cache

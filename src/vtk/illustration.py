@@ -1,13 +1,16 @@
 """Illustration styles: the catalog under presets/illustration/styles/ and the scaffold.
 
   bin/py src/vtk/illustration.py init --name N --style S --variant V --duration D [--force]
+  bin/py src/vtk/illustration.py duration --name N --duration D
   bin/py src/vtk/illustration.py previews [--out <repo>/work/previews] [--preset P] [--author A]
   bin/py src/vtk/illustration.py check [--out <repo>/work/check] [--preset P] [--style S [--variant V]] [--author A]
   bin/py src/vtk/illustration.py check --name N
   bin/py src/vtk/illustration.py icons find <word>...
   bin/py src/vtk/illustration.py icons add --name N <icon>...
 
-`init` scaffolds videos/<name>/illustration/ from a style; `previews` (contact sheets of every
+`init` scaffolds videos/<name>/illustration/ from a style; `duration` gives that project another length once the cuts
+change, #root and the clips that last all of it, and touches nothing else (what appears when is the timeline's, or
+content.js's, to change), but names on stderr the clips that start later and ran to the old end; `previews` (contact sheets of every
 style x variant in the author's brand, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
@@ -15,6 +18,10 @@ blank or the camera's reserved area is anything but the ground (canvas.bg); `che
 videos/<name>/illustration.mp4 the same way (blank, reserved area), every 0.5 s, against its preset; `icons` finds
 Lucide icons by name or tag and copies them into a video's illustration/assets/ (flat-icons style). `init` below
 the "illustration" step's edit level (edit.json "level", src/vtk/levels.py) scaffolds nothing and says it skipped.
+
+A style is its example.html, or a script that draws from data (screens): with a src/page.tsx, `init` bundles it into the
+project's assets/page.js (src/vtk/jsbundle.py), and copies content/<variant>.js, the example's content, as the project's
+content.js, the one file to edit. The bundle holds no content, so editing content.js needs no new bundle.
 
 The panel is sized from the video's preset (panel_of): layout.slide, 882x850 on tiktok-vertical, the whole 1920x1080
 canvas on youtube-horizontal. A camera-only preset has no panel and is refused. Where the camera box overlaps the
@@ -32,7 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 AUTHOR_HELP = "whose brand (a profile/<author>/ slug); default: the only profile (src/vtk/authors.py)"
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import authors, brand as brand_mod, ff, levels, lucide, preset, video as workspace  # noqa: E402
+from vtk import authors, brand as brand_mod, ff, jsbundle, levels, lucide, preset, video as workspace  # noqa: E402
 STYLES_DIR = "presets/illustration/styles"
 GSAP_URL = "https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"
 HF = ["npx", "hyperframes@0.9.16"]
@@ -158,6 +165,20 @@ def board_vars(brand, style, variant):
     return {"board": board, "board-ink": ink}
 
 
+def accent_vars(brand, ground, style):
+    """--accent-ink, the text on the accent, for a style drawn by a bundled script (page_source): whichever of the
+    brand's ground, surface and ink reads best on it. Under 4.5:1 is a warning: only another accent fixes it."""
+    if not page_source(style):
+        return {}
+    c = brand["colors"]
+    best = max((ground, c["surface"], c["ink"]), key=lambda x: brand_mod.contrast(x, c["accent"]))
+    ratio = brand_mod.contrast(best, c["accent"])
+    if ratio < 4.5:
+        print(f"warning: {style}: text on the accent {c['accent']} reaches {ratio:.2f}:1 at best (needs 4.5:1), in "
+              f"{best}; a darker or lighter accent in the author's brand.json fixes it", file=sys.stderr)
+    return {"accent-ink": best}
+
+
 def example_duration(style):
     """data-duration of the #root in the style's example.html."""
     with open(os.path.join(ROOT, STYLES_DIR, style, "example.html"), encoding="utf-8") as f:
@@ -170,6 +191,12 @@ def example_duration(style):
 
 
 
+def page_source(style):
+    """The entry of a style drawn by a bundled script (src/page.tsx), or None (a style that is only example.html)."""
+    p = os.path.join(ROOT, STYLES_DIR, style, "src", "page.tsx")
+    return p if os.path.isfile(p) else None
+
+
 def _num_attr(tag, name):
     """The numeric value of attribute `name` in an HTML tag, or None (missing or not a number)."""
     m = re.search(rf'(?<![\w-]){name}="([^"]*)"', tag)
@@ -179,32 +206,43 @@ def _num_attr(tag, name):
         return None
 
 
-def _rewrite(html, variant, duration, panel):
-    """The example with #root's variant and duration set, full-length clips (start 0, the root's duration) following,
-    and {{panel-w}}/{{panel-h}} filled with the panel's size. An example whose #root doesn't take the size is
-    refused: it would render at a fixed one."""
+def _set_duration(html, duration, where):
+    """The page with #root's duration set, and the full-length clips' (start 0, the root's duration) with it. `where`:
+    the file, for the errors."""
     m = ROOT_TAG.search(html)
     if not m:
-        raise SystemExit("illustration: example.html has no #root")
-    if 'data-width="{{panel-w}}"' not in m.group(0) or 'data-height="{{panel-h}}"' not in m.group(0):
-        raise SystemExit('illustration: example.html: #root needs data-width="{{panel-w}}" data-height="{{panel-h}}" '
-                         "(init fills in the panel's size)")
+        raise SystemExit(f"illustration: {where} has no #root")
     orig = _num_attr(m.group(0), "data-duration")
     if orig is None:
-        raise SystemExit("illustration: example.html: #root has no data-duration")
-    new = f'data-duration="{duration:g}"'
+        raise SystemExit(f"illustration: {where}: #root has no data-duration")
 
     def fix(tm):
         tag = tm.group(0)
-        is_root = tm.start() == m.start()
-        full = _num_attr(tag, "data-duration") == orig and (is_root or _num_attr(tag, "data-start") == 0)
-        if full:
-            tag = re.sub(r'(?<![\w-])data-duration="[^"]*"', new, tag)
-        if is_root:
-            tag = re.sub(r'(?<![\w-])data-variant="[^"]*"', f'data-variant="{variant}"', tag)
+        if _num_attr(tag, "data-duration") == orig and (tm.start() == m.start() or _num_attr(tag, "data-start") == 0):
+            tag = re.sub(r'(?<![\w-])data-duration="[^"]*"', f'data-duration="{duration:g}"', tag)
         return tag
 
-    html = TIMED_TAG.sub(fix, html)
+    return TIMED_TAG.sub(fix, html)
+
+
+def _late_clips(html):
+    """(line number, tag) of the clips that start after 0 and run to #root's end: _set_duration leaves them as they are."""
+    end = _num_attr(ROOT_TAG.search(html).group(0), "data-duration")
+    clips = [(m, _num_attr(m.group(0), "data-start"), _num_attr(m.group(0), "data-duration")) for m in TIMED_TAG.finditer(html)]
+    return [(html.count("\n", 0, m.start()) + 1, m.group(0)) for m, start, length in clips
+            if start and length and start + length >= end - 0.001]
+
+
+def _rewrite(html, variant, duration, panel):
+    """The example with #root's variant and duration set (_set_duration), and {{panel-w}}/{{panel-h}} filled with the
+    panel's size. An example whose #root doesn't take the size is refused: it would render at a fixed one."""
+    html = _set_duration(html, duration, "example.html")
+    m = ROOT_TAG.search(html)
+    if 'data-width="{{panel-w}}"' not in m.group(0) or 'data-height="{{panel-h}}"' not in m.group(0):
+        raise SystemExit('illustration: example.html: #root needs data-width="{{panel-w}}" data-height="{{panel-h}}" '
+                         "(init fills in the panel's size)")
+    root = re.sub(r'(?<![\w-])data-variant="[^"]*"', f'data-variant="{variant}"', m.group(0))
+    html = html[:m.start()] + root + html[m.end():]
     return html.replace("{{panel-w}}", str(panel.w)).replace("{{panel-h}}", str(panel.h))
 
 
@@ -221,7 +259,7 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
         if variant in variants(style):
             hint = " ('brand' needs styles.whiteboard.board in the author's brand.json)"
         raise SystemExit(f"unknown variant '{variant}' for style '{style}'; variants: {', '.join(vs)}{hint}")
-    extra = {**board_vars(brand, style, variant), **panel.css_vars()}
+    extra = {**board_vars(brand, style, variant), **accent_vars(brand, ground, style), **panel.css_vars()}
     brand_mod.check_fonts(brand)
     tmp, old = project + ".new", project + ".old"
     if os.path.exists(old):  # a crash mid-swap in an earlier run: the old project is the one to keep
@@ -250,6 +288,11 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
         os.makedirs(assets, exist_ok=True)
         if os.path.isdir(os.path.join(src, "assets")):
             shutil.copytree(os.path.join(src, "assets"), assets, dirs_exist_ok=True)
+        content = os.path.join(src, "content", variant + ".js")
+        if os.path.isfile(content):
+            shutil.copyfile(content, os.path.join(built, "content.js"))
+        if page_source(style):
+            jsbundle.bundle(page_source(style), os.path.join(assets, "page.js"))
         brand_mod.write_css(brand, ground, assets, extra)
         if os.path.exists(project):
             os.rename(project, old)
@@ -273,10 +316,33 @@ def video_of(name):
         raise SystemExit(f"--name {e}")
 
 
-def init(name, style, variant, duration, force=False):
-    v = video_of(name).require()  # a mistyped --name exits listing the folders, instead of starting a new one
+def check_duration(duration):
     if not duration > 0:
         raise SystemExit(f"--duration must be greater than 0 (seconds), got {duration:g}")
+
+
+def set_duration(name, duration):
+    """Another length for a video's project (the cuts changed), its content kept: only the durations in index.html.
+    The page is written whole or not at all: for most styles it is the only copy of the hand-written timeline."""
+    check_duration(duration)
+    page = video_of(name).require().path("illustration", "index.html")
+    if not os.path.exists(page):
+        raise SystemExit(f"illustration: {page} doesn't exist; run `init` first")
+    with open(page, encoding="utf-8") as f:
+        old = f.read()
+    html = _set_duration(old, duration, page)
+    with open(page + ".tmp", "w", encoding="utf-8") as f:
+        f.write(html)
+    os.replace(page + ".tmp", page)
+    if html != old:
+        for line, tag in _late_clips(old):
+            print(f"warning: this clip ran to the old end and keeps its times, change them by hand: index.html:{line}: {tag}", file=sys.stderr)
+    return page
+
+
+def init(name, style, variant, duration, force=False):
+    v = video_of(name).require()  # a mistyped --name exits listing the folders, instead of starting a new one
+    check_duration(duration)
     project = v.path("illustration")
     P = v.preset()
     panel = panel_of(P)  # a camera-only preset exits here, before anything is built
@@ -514,6 +580,9 @@ def main(argv=None):
     i.add_argument("--variant", required=True)
     i.add_argument("--duration", type=float, required=True)
     i.add_argument("--force", action="store_true")
+    du = sub.add_parser("duration", help="another length for a video's illustration, its content kept")
+    du.add_argument("--name", required=True)
+    du.add_argument("--duration", type=float, required=True)
     pv = sub.add_parser("previews", help="contact sheet of every style x variant in the author's brand")
     pv.add_argument("--out", default=os.path.join(ROOT, "work", "previews"))
     pv.add_argument("--preset", default=workspace.BASE_PRESET,
@@ -545,6 +614,9 @@ def main(argv=None):
             raise SystemExit(f"illustration: {project} doesn't exist; run `init` first")
         for p in lucide.add(a.icons, os.path.join(project, "assets")):
             print(p)
+        return
+    if a.cmd == "duration":
+        print(set_duration(a.name, a.duration))
         return
     if a.cmd == "check":
         if a.name:

@@ -3,11 +3,11 @@ the panel and the seam with the camera, and check's measures of the rendered ill
 
     bin/test tests.test_illustration
 """
-import contextlib, io, json, os, re, subprocess, sys, tempfile, unittest
+import contextlib, errno, io, json, os, re, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 from unittest import mock
-from vtk import brand, illustration, preset, video
+from vtk import brand, illustration, jsbundle, preset, video
 
 VERTICAL = os.path.join(illustration.ROOT, "presets", "tiktok-vertical.json")
 HORIZONTAL = os.path.join(illustration.ROOT, "presets", "youtube-horizontal.json")
@@ -29,6 +29,13 @@ class Init(unittest.TestCase):
         self.addCleanup(lambda: setattr(illustration, "run_hf", self._orig))
         self.brand = brand.load("/nonexistent.json")
         p = mock.patch.object(video, "VIDEOS", self.tmp.name); p.start(); self.addCleanup(p.stop)
+        self.bundled = []
+        p = mock.patch.object(jsbundle, "bundle", self.fake_bundle); p.start(); self.addCleanup(p.stop)
+
+    def fake_bundle(self, entry, out):
+        self.bundled.append(entry)
+        with open(out, "w") as f:
+            f.write("page")
 
     def fake_hf(self, args, cwd):
         self.calls.append(args)
@@ -55,6 +62,29 @@ class Init(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(p, "assets", "man_office_worker_3d_default.png")))
         self.assertEqual(self.calls, [["init", "illustration", "--example", "blank", "--non-interactive",
                                        "--skip-skills", "--resolution", "square"]])
+
+    def test_scaffold_a_bundled_style(self):
+        """screens: the example's content as content.js, the one file to edit, and its page bundled into assets/."""
+        self.scaffold(style="screens", variant="chat")
+        p = self.project()
+        self.assertEqual(self.bundled, [illustration.page_source("screens")])
+        self.assertEqual(read(os.path.join(p, "assets", "page.js")), "page")
+        self.assertIn("window.CONTENT", read(os.path.join(p, "content.js")))
+        html = read(os.path.join(p, "index.html"))
+        self.assertLess(html.index('src="content.js"'), html.index('src="assets/page.js"'))  # the page reads it as it loads
+        self.assertFalse(os.path.exists(os.path.join(p, "src")))
+
+    def test_a_style_without_a_page_bundles_nothing(self):
+        self.scaffold()
+        self.assertEqual(self.bundled, [])
+        self.assertFalse(os.path.exists(os.path.join(self.project(), "content.js")))
+
+    def test_force_bundle_failure_keeps_old(self):
+        p = self.old_project()
+        with mock.patch.object(jsbundle, "bundle", side_effect=SystemExit("jsbundle: npm not found")):
+            with self.assertRaises(SystemExit):
+                self.scaffold(style="screens", variant="chat", force=True)
+        self.assert_untouched(p)
 
     def test_only_full_length_clips_rewritten(self):
         root = os.path.join(self.tmp.name, "repo")
@@ -256,6 +286,62 @@ class Init(unittest.TestCase):
         if make: os.makedirs(name if os.path.isabs(name) else os.path.join(self.tmp.name, name), exist_ok=True)
         return illustration.init(name, "cards", "default", duration, **kw)
 
+    def test_duration_keeps_the_content(self):
+        """The cuts changed after the illustration was written, for a style of each kind."""
+        for style, variant, edited in (("cards", "default", "index.html"), ("screens", "chat", "content.js")):
+            with self.subTest(style=style):
+                p = os.path.join(self.tmp.name, style, "illustration")
+                os.makedirs(os.path.dirname(p))
+                self.scaffold(project=p, style=style, variant=variant, duration=12.5)
+                with open(os.path.join(p, edited), "a", encoding="utf-8") as f:
+                    f.write("\n<!-- the video's own content -->\n")
+                before = {f: read(os.path.join(p, f)) for f in {"index.html", edited}}
+                with contextlib.redirect_stdout(io.StringIO()):
+                    illustration.main(["duration", "--name", style, "--duration", "14.25"])
+                self.assertIn('data-duration="12.5"', before["index.html"])
+                for f, text in before.items():
+                    self.assertEqual(read(os.path.join(p, f)), text.replace('data-duration="12.5"', 'data-duration="14.25"'), f)
+
+    def test_duration_on_a_full_disk_keeps_the_page(self):
+        """For most styles index.html holds the only copy of the hand-written timeline."""
+        p = os.path.join(self.init(), "index.html")
+        before = read(p)
+
+        def full(path, mode="r", **kw):
+            f = open(path, mode, **kw)
+            if "w" in mode:
+                self.addCleanup(f.close)
+                f = mock.Mock(wraps=f, __enter__=lambda s: s, __exit__=lambda s, *a: None)
+                f.write.side_effect = OSError(errno.ENOSPC, "No space left on device")
+            return f
+        with mock.patch.object(illustration, "open", full, create=True), self.assertRaises(OSError):
+            illustration.set_duration("vid", 14)
+        self.assertEqual(read(p), before)
+
+    def test_duration_names_the_clips_that_ran_to_the_old_end(self):
+        p = os.path.join(self.init(duration=12.5), "index.html")
+        clips = ('<p id="to-the-end" data-start="8.2" data-duration="4.3"></p>\n'
+                 '<p id="in-the-middle" data-start="2" data-duration="3"></p>\n')
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(clips)
+        line = read(p).split("\n").index(clips.split("\n")[0]) + 1
+        for duration, told in ((12.5, False), (14, True)):  # the first keeps the length it has
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                illustration.main(["duration", "--name", "vid", "--duration", str(duration)])
+            self.assertEqual(out.getvalue(), p + "\n")
+            self.assertEqual(f'index.html:{line}: <p id="to-the-end" data-start="8.2" data-duration="4.3">' in err.getvalue(), told)
+            self.assertEqual(err.getvalue().count("index.html:"), int(told))
+        self.assertTrue(read(p).endswith(clips))  # named, not changed
+
+    def test_duration_needs_a_project_and_a_length(self):
+        self.init()
+        os.makedirs(os.path.join(self.tmp.name, "empty"))
+        for name, d, message in (("empty", "3", "run `init` first"), ("vid", "0", "greater than 0"), ("typo", "3", "typo")):
+            with self.subTest(name), self.assertRaises(SystemExit) as c:
+                illustration.main(["duration", "--name", name, "--duration", d])
+            self.assertIn(message, str(c.exception))
+
     def test_init_writes_style_json(self):
         p = self.init()
         self.assertEqual(p, os.path.join(self.tmp.name, "vid", "illustration"))
@@ -278,7 +364,7 @@ class Init(unittest.TestCase):
             paths = illustration.previews(out, self.brand, "#141B2D", PANEL)
         names = sorted(os.listdir(out))
         self.assertEqual(names, ["cards-default", "flat-icons-outline", "flat-icons-tile", "kinetic-stack",
-                                 "kinetic-word", "whiteboard-black", "whiteboard-white"])
+                                 "kinetic-word", "screens-chat", "whiteboard-black", "whiteboard-white"])
         for kind in ("lint", "snapshot"):
             self.assertEqual(len([c for c in self.calls if c[0] == kind]), len(names))
         snap = next(c for c in self.calls if c[0] == "snapshot")
@@ -293,7 +379,7 @@ class Init(unittest.TestCase):
             illustration.previews(os.path.join(self.tmp.name, "pv"), self.brand, "#141B2D", PANEL)
         heads = re.findall(r"(?m)^== (\S+)$", err.getvalue())
         self.assertEqual(heads[:2], ["cards-default", "flat-icons-outline"])
-        self.assertEqual(len(heads), 7)
+        self.assertEqual(len(heads), 8)
 
     def test_previews_failure_names_project(self):
         for kind in ("lint", "snapshot"):
@@ -385,6 +471,31 @@ class Board(unittest.TestCase):
         self.assertIn("--board: #161616", css)
         self.assertIn("--board-ink: #F5F5F5", css)
         self.assertIn('data-variant="black"', html)
+
+
+class AccentInk(unittest.TestCase):
+    """The text on the accent, for a style drawn by a bundled script (screens): a sent bubble's."""
+    def ink(self, ground, style="screens", **colors):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            v = illustration.accent_vars(brand.merge(brand.load(None), {"colors": colors}), ground, style)
+        return v, err.getvalue()
+
+    def test_the_default_brand(self):
+        self.assertEqual(self.ink("#141B2D"), ({"accent-ink": "#141B2D"}, ""))
+
+    def test_a_light_brand_takes_its_surface(self):
+        """On #2B66F5: the white surface 4.9:1, the grey ground 4.3:1, the ink 3.2:1."""
+        v, err = self.ink("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#2B66F5")
+        self.assertEqual((v, err), ({"accent-ink": "#FFFFFF"}, ""))
+
+    def test_an_accent_nothing_reads_on_is_a_warning(self):
+        v, err = self.ink("#EEF1F7", surface="#FFFFFF", ink="#1B2440", accent="#5B84E0")
+        self.assertEqual(list(v), ["accent-ink"])
+        self.assertRegex(err, r"warning: screens: text on the accent #5B84E0 reaches [34]\.\d\d:1 at best")
+
+    def test_other_styles_have_none(self):
+        self.assertEqual(self.ink("#141B2D", style="cards"), ({}, ""))
 
 
 class Panel(unittest.TestCase):
