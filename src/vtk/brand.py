@@ -70,6 +70,12 @@ def for_author(author):
     return load(authors.file(author, "brand.json"))
 
 
+def sets_colors(author):
+    """Whether author's brand.json sets colors: they have chosen how their videos with no palette look."""
+    path = authors.file(author, "brand.json")
+    return bool(path and os.path.exists(path) and _read(path).get("colors"))
+
+
 def load(profile_path):
     """The default brand with the brand.json at profile_path over it (None or a missing file: the default alone)."""
     base = _read(resolve(DEFAULT))

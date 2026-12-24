@@ -14,7 +14,7 @@ import media
 from media import dump
 from vtk import authors, brand, ff, illustration, palette, preset, render, thumb, variants, video
 
-SHIPPED = ("black", "graphite", "light", "navy")
+SHIPPED = ("graphite", "black", "light", "navy")  # in the order an author is shown them
 SLOTS = ("ground", "surface", "line", "ink", "muted", "accent", "success", "danger")
 VERTICAL, HORIZONTAL = (os.path.join(ROOT, "presets", f"{n}.json") for n in ("tiktok-vertical", "youtube-horizontal"))
 HOOK = {"text": "Nobody tells you", "style": "boxed", "until": 0.5}
@@ -65,7 +65,7 @@ class Case(unittest.TestCase):
 
 class Shipped(Case):
     def test_the_four_and_their_slots(self):
-        self.assertEqual(palette.names(), sorted(SHIPPED))
+        self.assertEqual(palette.names(), list(SHIPPED))
         for n in SHIPPED: self.assertEqual(set(palette.load(n)) - {"accent_text"}, set(SLOTS), n)
 
     def test_only_light_moves_the_accent_for_text(self):
@@ -125,7 +125,7 @@ class Order(Case):
         self.own("sand", ground="#201810"); self.own("x", author="bia")
         self.assertEqual(palette.of_video(self.video({"author": "ana", "palette": "sand"})).ground, "#201810")
         msg = self.refused(palette.of_video, self.video({"author": "bia", "palette": "sand"}))
-        self.assertIn("'sand'", msg); self.assertIn("black, graphite, light, navy, x", msg)
+        self.assertIn("'sand'", msg); self.assertIn("graphite, black, light, navy, x", msg)
 
 
     def test_the_authors_file_wins_over_a_shipped_one_of_the_same_name(self):
@@ -473,6 +473,55 @@ class Illustration(Case):
                 self.assertEqual(said, ["2"] if named else [])
                 self.video({"palette": "navy"}); self.assertNotIn("draws in", self.recolor()[1])
                 shutil.rmtree(v.path("illustration"))
+
+    def test_recolor_names_the_colors_a_page_has_of_its_own(self):
+        """Every line of the page below, in the block it would be in; a line that is named ends in OWN."""
+        page = """<!doctype html>
+<!-- drawn in #FF0000,
+     then white --><style>
+#fade { color: var(--ink); }
+.a { color: #fff; } OWN
+.b { background:rgba(0, 0, 0, .4); } OWN
+.c { background: linear-gradient(white, black); } OWN
+.d { background: linear-gradient(90deg,
+  #123456, OWN
+  var(--ink) 60%); }
+.e { border: 2px solid hsl(3 4% 5%); } OWN
+.f { color: var(--ink, #1a1a1a); background: var(--a, rgba(0, 0, 0, .5)); }
+.g { white-space: nowrap; /* was #FF0000 */ }
+.h { color: color-mix(in srgb, var(--ink) 20%, transparent); fill: url(#fade); mask: url(#dad); }
+[data-variant="white"] .card.black { color: var(--ink); }
+.i { background: url(https://example.com/a.png) #FFF; } OWN
+</style>
+<p id="fade" class="white">Ticket: #482, &#163;20 (white)</p>
+<a href="#add" title="&#163; 20">12 white pages: black</a>
+<svg><path fill="#1a2b3c"/> OWN
+<stop offset="1" stop-color="white"/> OWN
+<b style="color: black">x</b> OWN
+<b fill="url(#fade)" id="bad" data-shapes="#482">x</b></svg>
+<script>
+const el = "#bad"; // not "#FF0000"
+gsap.set("#fade", { x: 3 });
+const palette = ["#E11D48", "#2563EB"]; OWN
+el.setAttribute("fill", "#fff"); OWN
+const c = dark ? "#fff" : ink; OWN
+tl.to(".a", { color: "#FF0000" }); OWN
+if (a < 3 && b > 2) c = "white"; OWN
+</script>"""
+        lines = page.split("\n")
+        self.assertEqual(illustration.own_colors(page.replace(" OWN", "")), [n for n, line in enumerate(lines, 1) if line.endswith(" OWN")])
+        v = self.made({}, now={"palette": "light"}); page = v.path("illustration", "index.html")
+        self.assertNotIn("of its own", self.recolor()[1])
+        write(page, text(page) + "\n<style>.a { color: #fff; }</style>")
+        self.assertRegex(self.recolor()[1], r"index\.html:\d+ has a color of its own, which stays: <style>\.a \{ color: #fff; \}")
+        for s in illustration.styles(): self.assertEqual(illustration.own_colors(illustration.example(s)), [], s)
+
+    def test_recolor_says_little_of_an_inlined_svg(self):
+        v = self.made({}, now={"palette": "light"}); page = v.path("illustration", "index.html")
+        write(page, text(page) + "\n<svg>" + ('<path fill="#1a2b3c" d="' + "M1 1" * 5000 + '"/>\n') * 25 + "</svg>")
+        said = [line for line in self.recolor()[1].splitlines() if "of its own" in line or "of their own" in line]
+        self.assertEqual(len(said), 11); self.assertLess(max(map(len, said)), 200)
+        self.assertRegex(said[0], r"index\.html:\d+ .*#1a2b3c.*\.\.\.$"); self.assertIn("and 15 more lines", said[-1])
 
     def test_two_inline_styles_on_a_line_are_read_apart(self):
         tag = '<b style="%s">x</b>'

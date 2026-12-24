@@ -57,13 +57,15 @@ it belongs to, the moment the author decides it (usually at a review checkpoint)
 - **rejected**: the author heard it and turned it down. Keep it, so it is never proposed again (a rejected hashtag
   is on the never-use list that `publish.py` enforces).
 
-For a set of options the agent picks from per video (the illustration styles), `decided` means **in the pool**, not
+For a set of options the agent picks from per video (the illustration styles, the palettes), `decided` means **in the pool**, not
 used every time: one pool entry listing every approved option, updated when the pool changes, and one `rejected`
-entry per option turned down (a whole style, or one style + variant):
+entry per option turned down (a palette, a whole style, or one style + variant):
 
 ```md
 - **Style pool**: cards, whiteboard (`white`, `black`). decided, <YYYY-MM-DD>, video "<name>".
 - **kinetic `stack`**. rejected, <YYYY-MM-DD>, video "<name>". <the author's reason>
+- **Palette pool**: <name>, <name>. decided, <YYYY-MM-DD>, video "<name>".
+- **Palette `<name>`**. rejected, <YYYY-MM-DD>, video "<name>". <the author's reason>
 ```
 
 An option with no entry was never rated: the agent may propose it, flagged as new.
@@ -83,4 +85,5 @@ would freeze today's default into the profile. The `branding` skill writes it wi
 
 `profile/<author>/palettes/<name>.json` is a palette of the author's own: the background (`ground`) and the seven color
 slots, all of them (`accent_text` is optional), picked per video by its name in `edit.json` (`"palette"`), like the ones in `presets/palettes/`
-(`src/vtk/palette.py`). The `branding` skill writes it with the author.
+(`src/vtk/palette.py`). The `branding` skill writes it with the author. Which palettes they like, shipped or their own:
+`brand.md`, "Look", as a pool (above).

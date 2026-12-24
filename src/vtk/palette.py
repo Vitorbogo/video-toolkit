@@ -34,6 +34,9 @@ from vtk import video as workspace
 
 DIR = os.path.join(preset.ROOT, "presets", "palettes")
 SETS = (("canvas", "bg"), ("subtitles", "highlight"), ("subtitles", "outline_color"))  # the preset keys it replaces
+# the shipped ones as they are shown to an author: the neutral ones, then the default brand's own colors. The first is the
+# neutral default the edit-video skill writes on a new video whose author has chosen none
+ORDER = ("graphite", "black", "light", "navy")
 
 
 def _folders(author):
@@ -42,9 +45,9 @@ def _folders(author):
 
 
 def names(author=None):
-    """The palettes a video of author's can take: the shipped ones and the author's own."""
-    return sorted({os.path.splitext(os.path.basename(p))[0] for d in _folders(author)
-                   for p in glob.glob(os.path.join(d, "*.json"))})
+    """The palettes a video of author's can take: the shipped ones in ORDER, then the author's own."""
+    found = {os.path.splitext(os.path.basename(p))[0] for d in _folders(author) for p in glob.glob(os.path.join(d, "*.json"))}
+    return sorted(found, key=lambda n: (ORDER.index(n) if n in ORDER else len(ORDER), n))
 
 
 def load(name, author=None):

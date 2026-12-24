@@ -44,7 +44,7 @@ The author's setup and habits on camera, and where their recordings and finished
 
 **Status**:
 Where a preference stands: decided, testing (still being compared across videos) or rejected (heard and turned down, never proposed again). A setup fact has no status, only when it was seen.
-For a set of options (illustration styles), decided means in the pool the agent picks from, not used every time.
+For a set of options (illustration styles, palettes), decided means in the pool the agent picks from, not used every time.
 
 **Spoken language**:
 The language a video is spoken in, detected per video from its audio. A property of the toolkit, not a preference.

@@ -13,7 +13,8 @@
 change, #root and the clips that last all of it, and touches nothing else (what appears when is the timeline's, or
 content.js's, to change), but names on stderr the clips that start later and ran to the old end; `recolor` gives it the video's colors as they are
 now (edit.json "palette", src/vtk/palette.py): only the colors of its assets/brand.css, each printed old -> new, every
-other byte of the project kept, and the illustration.mp4 drawn in the old ones moved to illustration.old-N.mp4; `previews` (contact sheets of every
+other byte of the project kept, and the illustration.mp4 drawn in the old ones moved to illustration.old-N.mp4 (it names the
+lines of index.html that keep a color of their own); `previews` (contact sheets of every
 style x variant in the author's brand, or in it with --palette's colors, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
@@ -53,6 +54,15 @@ BOARDS = {"white": "#FFFFFF", "black": "#161616"}
 INKS = {"light": "#1A1A1A", "dark": "#F5F5F5"}
 ROOT_TAG = re.compile(r'<[^>]*(?<![\w-])id="root"[^>]*>')
 TIMED_TAG = re.compile(r'<[^>]*(?<![\w-])data-duration="[^"]*"[^>]*>')
+# own_colors blanks what holds no color of the page's. Outside the code (group 1): HTML comments and the text shown
+NOT_CODE = re.compile(r"(?is)<!--.*?-->|(<(style|script)\b.*?</\2\s*>|<[^>]*>)|[^<]+")
+# in it: comments (not a URL's //), references, attributes that name something, a var()'s fallback
+NO_COLOR = re.compile(r"""(?is)/\*.*?\*/|(?<![:"'\w])//[^\n]*|url\(\s*["']?\#[^)]*\)"""
+                      r"""|(?<![\w-])(?:href|id|class|data-[\w-]+)\s*=\s*(?:"[^"]*"|'[^']*')"""
+                      r"""|(?<=var\()\s*--[\w-]+\s*,[^()]*(?:\([^()]*\)[^()]*)*(?=\))""")
+OWN_COLOR = re.compile(r"(?i)(?<![\w&.])#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![\w-])|\b(?:rgb|hsl)a?\("
+                       r"|[:=(\"',\s](?:white|black)\s*(?:[;,)}\"'!\d]|$)")
+OWN_SHOWN, OWN_CHARS = 10, 120  # recolor's warnings: lines named, characters of each (an inlined SVG has thousands)
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
 # check: the panel's edge against the frame around it. Both sides pass through the same yuv420 encode, so a panel
 # whose background is canvas.bg measures 0 (videos/grilling: 0.0 on every channel); 2 leaves room for the scaler.
@@ -144,9 +154,10 @@ def available_variants(style, brand):
     return vs
 
 
-def run_hf(args, cwd):
-    """HyperFrames with its output on stderr (fd 2), so stdout carries only this script's results."""
-    subprocess.run(HF + args, cwd=cwd, check=True, stdout=2)
+def run_hf(args, cwd, quiet=False):
+    """HyperFrames with its output on stderr (fd 2), so stdout carries only this script's results. quiet: nothing shown,
+    the output in the CalledProcessError."""
+    subprocess.run(HF + args, cwd=cwd, check=True, **({"capture_output": True, "text": True} if quiet else {"stdout": 2}))
 
 
 def board_vars(brand, style, variant):
@@ -440,6 +451,17 @@ def unread(html, colors, variant, key=False):
     return out
 
 
+def own_colors(html):
+    """The lines (from 1) where a page's styles, attributes or script write a color out (hex, rgb(), hsl(), white, black):
+    no palette changes it. A hex that is also an id on the page (#add) is taken for the id. Approximate: other
+    color names are not seen, and a word of an attribute or the script that looks like a color is named too."""
+    blank = lambda m: m.group(0) if m.lastindex else re.sub(r"[^\n]", " ", m.group(0))
+    ids = set(re.findall(r"""(?<![\w-])id=["']([\w-]+)""", html))
+    code = NO_COLOR.sub(blank, NOT_CODE.sub(blank, html))
+    return [n for n, line in enumerate(code.split("\n"), 1)
+            if any(m.group(1) not in ids for m in OWN_COLOR.finditer(line))]
+
+
 def recolor(name):
     """A video's project in the video's colors as they are now (its palette, else the author's brand): the colors in
     assets/brand.css, in place (brand.recolor_css), and the record of them in style.json; never the content. Prints each
@@ -470,6 +492,12 @@ def recolor(name):
                         if use == "key-ink" else ("which doesn't read there", f"--{use}"))
             print(f"warning: index.html:{n} draws in --{slot}, {why} in these colors: use {use}: "
                   f"{html.splitlines()[n - 1].strip()}", file=sys.stderr)
+        lines, own = html.split("\n"), own_colors(html)
+        for n in own[:OWN_SHOWN]:
+            line = lines[n - 1].strip()
+            print(f"warning: index.html:{n} has a color of its own, which stays: {line[:OWN_CHARS]}"
+                  + ("..." if len(line) > OWN_CHARS else ""), file=sys.stderr)
+        if len(own) > OWN_SHOWN: print(f"warning: index.html: and {len(own) - OWN_SHOWN} more lines with a color of their own", file=sys.stderr)
     return path
 
 

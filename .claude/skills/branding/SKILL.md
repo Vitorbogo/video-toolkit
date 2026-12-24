@@ -1,6 +1,6 @@
 ---
 name: branding
-description: "Sets the author's brand for video-toolkit illustrations with them (profile/<author>/brand.json colors and fonts) and records which illustration styles they approve or reject. Use when the author wants to set or change their brand, colors or fonts, see the illustration styles in their colors, or approve or reject a style (PT: marca, branding, cores, fontes, estilo das ilustrações)."
+description: "Sets the author's brand for video-toolkit illustrations with them (profile/<author>/brand.json colors and fonts) and records which illustration styles and palettes they approve or reject. Use when the author wants to set or change their brand, colors or fonts, see the illustration styles in their colors, or approve or reject a style or a palette (PT: marca, branding, cores, fontes, paleta, estilo das ilustrações)."
 ---
 
 # Branding
@@ -34,13 +34,15 @@ when they want to change their look.
    - `danger`: error or anger.
 
    The background is not a brand slot: it is the video's own (`canvas.bg` of its preset), so the panel always matches
-   the frame. An author who wants another one picks a **palette**: background and the seven colors together, per
-   video (`"palette"` in `edit.json`). Show them the ones in `presets/palettes/` with step 6's `--palette <name>`, a
-   contact sheet of every style each. None fits: write their own, `profile/<author>/palettes/<name>.json`, the seven
+   the frame. It comes with a **palette**: background and the seven colors together, per video (`"palette"` in
+   `edit.json`). To choose, show them on a video of theirs with a reviewed plan: `bin/py src/vtk/palette_sheet.py
+   --name <name>`, one image with the same instant in each, their own included, and first the colors of their
+   `brand.json` when it sets any (`--at` for another instant). With no
+   video yet: `illustration.py previews --palette <name>` (step 6), a contact sheet of every style each. None fits: write their own, `profile/<author>/palettes/<name>.json`, the seven
    slots plus `ground`, all of them (`src/vtk/palette.py` refuses a missing one, and an `ink` or `muted` that doesn't
    read on `ground` and `surface`); its name is a slug. A palette changes colors only: fonts and the whiteboard's `brand` board stay
-   `brand.json`'s, and the covers keep the brand. One they want on every video goes in `profile/<author>/brand.md` →
-   "Look" (step 7's format); `edit-video` writes it into each video.
+   `brand.json`'s, and the covers keep the brand. The ones they like and the ones they turn down go in
+   `profile/<author>/brand.md` → "Look" (step 7); `edit-video` picks from that pool for each video.
 3. **Fonts.** Two slots: `title` (titles, keywords, numbers) and `text` (labels and smaller text), each
    `{"family", "file", "weight"}`. Only a font whose license allows use in published videos (SIL OFL or similar;
    check its license file). The font file goes in `profile/<author>/fonts/` (outside git), and `file` points there
@@ -62,6 +64,11 @@ when they want to change their look.
      "styles": {"whiteboard": {"board": "#0F3D2E"}}
    }
    ```
+
+   **Colors set, and a palette pool in `profile/<author>/brand.md` ("Look"):** every video takes a palette from the pool, and
+   it replaces these colors: they would reach no video, though the previews show them. Tell the author, and ask which:
+   retire the pool (delete its entry, keep the rejections: `edit-video` then leaves `"palette"` out), or write these
+   colors as a palette of their own (step 2) and add it to the pool.
 6. **Previews.** `bin/py src/vtk/illustration.py previews [--author <slug>]` (output in the repo's `work/previews/`, outside git).
    That is the vertical panel (the default preset's `layout.slide`); for the 16:9 look (the camera's corner left
    empty), add `--preset presets/youtube-horizontal.json` and a different `--out` (e.g. `work/previews-16x9`).
@@ -79,7 +86,7 @@ when they want to change their look.
    👀 Give the author the contact-sheet paths. For each style (and variant), they say: in the pool, rejected, or no
    opinion yet. Changes to colors or fonts go back to step 2. **Done when** the author has seen every sheet and the
    brand looks right to them.
-7. **Record** in `profile/<author>/brand.md` → "Illustrations", in the entry format of `profile.example/README.md`:
+7. **Record** in `profile/<author>/brand.md` → "Illustrations" (a palette: "Look", as a pool and rejections of its own), in the entry format of `profile.example/README.md`:
    - **One pool entry** with every approved style (and variant, when only some are approved), `decided`. Update
      that entry when the pool changes; don't add a second one.
    - **One entry per rejection**, `rejected`: a whole style, or one style + variant. With the author's reason.
@@ -91,7 +98,9 @@ when they want to change their look.
    ```md
    - **Style pool**: cards, whiteboard (`white`, `black`), flat-icons. decided, 2026-12-01, branding.
    - **kinetic `stack`**. rejected, 2026-12-01, branding. "too much text at once"
+   - **Palette pool**: graphite, light. decided, 2026-12-01, video "<name>".
+   - **Palette `black`**. rejected, 2026-12-01, video "<name>". "too heavy"
    ```
 
 **Done when** `profile/<author>/brand.json` holds every slot that differs from the default (no file when none differs) and
-the "Illustrations" section has the pool entry and one entry per rejection.
+the section of what was rated ("Illustrations", "Look") has its pool entry and one entry per rejection.
