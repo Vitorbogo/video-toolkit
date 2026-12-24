@@ -38,10 +38,10 @@ a copy of a real product. The window is a React component; the video's content i
 
   | | vertical | 16:9 |
   |---|---|---|
-  | `code` | 11 lines of 28 characters, indent included | 14 of 50 |
-  | `terminal` | 11 rows of 29 characters (a command: 28) | 14 of 50 (49) |
+  | `code` | 11 lines of 28 characters, indent included | 14 of 49 |
+  | `terminal` | 11 rows of 28 characters (a command: 27) | 14 of 49 (48) |
 
-  Each digit more in the line numbers takes one character (with a line 10: 27 and 49). Nothing scrolls. A longer line of
+  Each digit more in the line numbers takes one character (with a line 10: 27 and 48). Nothing scrolls. A longer line of
   code is refused, since where to break it is the author's; a longer terminal line takes a second row, and is refused
   past that.
 - Syntax colors by the `file`'s extension: JavaScript and TypeScript (`js`, `jsx`, `mjs`, `cjs`, `ts`, `tsx`, `mts`,
@@ -60,7 +60,8 @@ a copy of a real product. The window is a React component; the video's content i
 - The thread fills from the top and scrolls only once it is full; the window is no taller than the thread needs. It
   comes to rest with every message whole, so one that no longer fits goes completely and leaves room below.
 - `code`: a line typed is all there on its `at`; a highlight is over its line on its `at` and stays until the next step
-  starts; a change makes room first, and on its `at` the old line is marked removed and the new one is under it.
+  starts, 1 s at least (what is typed after it is typed faster, or refused); on an added or a removed line it is only the
+  bar at the edge, and the line keeps its own color; a change makes room first, and on its `at` the old line is marked removed and the new one is under it.
 - `terminal`: a command is typed just before its `at`, when it is entered; an output line is there on its `at`. The
   prompt comes back after the last output before the next command.
 - `enter` brings the window in on the word that introduces it; `leave` takes it away. The window keeps one size.
@@ -90,7 +91,10 @@ a copy of a real product. The window is a React component; the video's content i
   words.
 - `at` is when the message can be read, not when its typing starts: that is worked out backwards from it, as far back
   as the message above allows. Two messages on close words: join them, or move the first earlier.
-- A step of `code` names its line by a part of its text at that moment: after a change, the new line's text.
+- A step of `code` names its line by a part of its text at that moment: after a change, the new line's text. Of several
+  alike (`}`, a repeated `save();`), `nth: 2` is the second from the top; `through` takes the first from its start down.
+- `terminal` lines on close words, or on the same one, are read one after another: 1 s for the first row and 0.33 s for
+  each one more, all before the end or `leave`.
 - The comments in `content.js` say how to write a backtick or a `${` inside the code.
 - Messages that set the scene go in with `at` at or before `enter`: they are there when the window shows, and an empty
   thread is not left waiting for the first word.

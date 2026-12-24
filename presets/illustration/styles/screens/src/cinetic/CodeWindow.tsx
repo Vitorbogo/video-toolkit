@@ -6,13 +6,13 @@
 // syntax colours are the brand's (../tokens.ts, ../colors.ts).
 import React from 'react';
 import { useFrame } from '../clock';
-import { caretAt, markAt, rowsAt } from '../code-motion';
+import { caretAt, fillsOf, markAt, rowsAt } from '../code-motion';
 import type { CodePlan } from '../code-plan';
 import { codeColors } from '../colors';
 import { Icon } from '../icons';
 import { type Token, tokenize } from '../tokens';
 import { presence } from '../window';
-import { CODE_WEIGHT, type Look, surfaceStyle } from './shared';
+import { CODE_STROKE, CODE_WEIGHT, type Look, surfaceStyle } from './shared';
 import { chars, mixColor } from './type';
 
 /** Every line's tokens: a removed line is read with the file as it was, the others with the file as it became. */
@@ -52,7 +52,8 @@ export const CodeWindow: React.FC<{ L: Look; plan: CodePlan }> = ({ L, plan }) =
   return (
     <div style={{ ...surfaceStyle(L, ui * 0.9), position: 'absolute', left: win.x, top: plan.y, width: win.w, height: plan.h, ...presence(plan.enter, plan.leave, frame, ui) }}>
       <div style={{ ...line, top: 0, height: win.headH, boxSizing: 'border-box', background: strip, borderBottom: `2px solid ${L.line}`, display: 'flex', alignItems: 'center', fontSize: ui, whiteSpace: 'nowrap' }}>
-        <div style={{ alignSelf: 'stretch', marginBottom: -2, display: 'flex', alignItems: 'center', gap: ui * 0.4, padding: `0 ${win.headPad}px`, background: L.surface, borderRight: `2px solid ${L.line}`, borderTop: `4px solid ${L.accent}`, boxSizing: 'border-box' }}>
+        <div style={{ position: 'relative', alignSelf: 'stretch', marginBottom: -2, display: 'flex', alignItems: 'center', gap: ui * 0.4, padding: `0 ${win.headPad}px 2px`, background: L.surface, borderRight: `2px solid ${L.line}`, boxSizing: 'border-box' }}>
+          <div style={{ ...line, top: 0, height: 4, background: L.accent }} />
           <div style={{ display: 'flex', color: L.muted }}><Icon name="file-code" size={ui * 0.95} /></div>
           {file}
         </div>
@@ -73,18 +74,20 @@ export const CodeWindow: React.FC<{ L: Look; plan: CodePlan }> = ({ L, plan }) =
           const top = lines[k.from].top;
           return width > 0 && opacity > 0 && (
             <div key={i} style={{ ...line, top, height: lines[k.to].top + lines[k.to].height - top, opacity }}>
-              <div style={{ position: 'absolute', inset: 0, background: C.band, transformOrigin: '0 50%', transform: `scaleX(${width})` }} />
+              {fillsOf(k, lines).map((b) => (
+                <div key={b.top} style={{ ...line, top: b.top - top, height: b.height, background: C.band, opacity: b.opacity, transformOrigin: '0 50%', transform: `scaleX(${width})` }} />
+              ))}
               <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: m.s * 0.16, background: L.accent }} />
             </div>
           );
         })}
         {rows.map((r, i) => {
           const { top, number, typed, opacity, removed } = lines[i];
-          const sign = removed > 0 ? { text: '−', color: C.minus, opacity: removed } : { text: '+', color: C.plus, opacity: r.added === undefined ? 0 : opacity };
+          const sign = removed > 0 ? { icon: 'minus' as const, color: C.minus, opacity: removed } : { icon: 'plus' as const, color: C.plus, opacity: r.added === undefined ? 0 : opacity };
           return frame >= r.begun - 4 && (
             <div key={i} style={{ ...line, top, height: m.lineH }}>
               {number !== undefined && <span style={{ position: 'absolute', left: m.pad, width: plan.digits * m.cell, textAlign: 'right', color: C.lineNumber }}>{number}</span>}
-              {sign.opacity > 0 && <span style={{ position: 'absolute', left: m.signX, color: sign.color, opacity: sign.opacity }}>{sign.text}</span>}
+              {sign.opacity > 0 && <span style={{ position: 'absolute', left: m.signX, width: m.cell, height: m.lineH, display: 'flex', alignItems: 'center', justifyContent: 'center', color: sign.color, opacity: sign.opacity }}><Icon name={sign.icon} size={m.s * 0.74} stroke={m.s * CODE_STROKE} /></span>}
               <span style={{ position: 'absolute', left: m.codeX, height: m.lineH, opacity }}>
                 <Tokens tokens={tokens[i]} n={typed} colors={C.token} />
                 {i === caret && <span style={{ position: 'absolute', marginLeft: 2, top: '50%', height: m.s * 1.1, marginTop: -m.s * 0.55, width: m.s * 0.09, borderRadius: m.s, background: L.accent }} />}

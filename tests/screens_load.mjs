@@ -9,15 +9,15 @@ const { contentOf } = await source('stage.ts');
 // every character of the code font (JetBrains Mono) is 0.6 em; Poppins Bold is about that on average
 export const measure = (text, size) => [...text].length * size * 0.6;
 
-/** content.js run as the page's script: a file with a syntax error leaves no CONTENT. */
-export const load = (js) => {
+/** content.js run as the page's script: a file that cannot be read leaves no CONTENT. */
+export const load = (js, variant) => {
   const window = {};
   try {
     vm.runInNewContext(js, { window });
   } catch (e) {
-    if (e.name !== 'SyntaxError') throw e;
+    if (!['SyntaxError', 'ReferenceError'].includes(e.name)) throw e;
   }
-  return contentOf(window);
+  return contentOf(window, variant);
 };
 
 /** stdin: a list of cases; stdout: per case what `run` returns, or the refusal's message. */

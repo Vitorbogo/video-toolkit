@@ -53,7 +53,8 @@ const setUp = async () => {
   for (const f of [`700 ${MIN_TEXT}px ${L.font}`, `${CODE_WEIGHT} ${MIN_TEXT}px ${L.code}`]) {
     if (!(await document.fonts.load(f)).length) throw new Error(`screens: no @font-face for ${f}`);
   }
-  const screen = SCREENS[root.dataset.variant!](contentOf(window as { CONTENT?: unknown }), {
+  const variant = root.dataset.variant!;
+  const screen = SCREENS[variant](contentOf(window as { CONTENT?: unknown }, variant), {
     L, w: mount.clientWidth, h: mount.clientHeight, margin: margin(), duration: Number(root.dataset.duration), measure: ruler(L.font), code: ruler(L.code, CODE_WEIGHT),
   });
   view = screen.view;

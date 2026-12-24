@@ -25,7 +25,7 @@ Requirements: `ffmpeg` (with `ffprobe`), Python 3 with `Pillow`, `numpy`, `sherp
 Runs on macOS and Linux (Windows untested). ffmpeg: `brew install ffmpeg` (Mac), `sudo apt install ffmpeg python3-venv`
 (Debian/Ubuntu), `sudo dnf install ffmpeg` (Fedora, from RPM Fusion). The pinned Python packages have wheels for
 Linux x86_64 and ARM64. Illustrations also need Node 22+ (HyperFrames runs through `npx`); the
-tests of the `screens` style's chat need Node 22.18+, which runs TypeScript as it is, and are skipped without it.
+tests of the `screens` style need Node 22.18+, which runs TypeScript as it is, and are skipped without it.
 The Python packages live in a project environment, `.venv/` (outside git):
 `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`. The commands below run it through `bin/py`,
 which finds that environment from any checkout (the checkout's own `.venv/` first, else the main checkout's, so a git

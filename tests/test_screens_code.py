@@ -49,17 +49,28 @@ CODE_REFUSED = [
     ("unknown step key", code({"at": 2, "highlight": "one"}), 'unknown key "highlight"'),
     ("time as a text", code({"at": "2", "mark": "one"}), 'step 1: "at" must be a number of seconds'),
     ("no such line", code({"at": 2, "mark": "four"}), 'step 1: no line has "four" at that point'),
-    ("two such lines", code({"at": 2, "mark": "= "}), '"= " is in 3 lines'.replace("= ", "=")),
+    ("two such lines", code({"at": 2, "mark": "= "}), 'step 1: "=" is in 3 lines: write more of the one it means, or add which one it is from the top, "nth: 2" for the second'),
+    ("more than there are", code({"at": 2, "mark": "=", "nth": 4}), '"nth" is 4, and 3 lines have "=" at that point'),
+    ("the second of one", code({"at": 2, "mark": "two", "nth": 2}), '"nth" is 2, and only one line has "two"'),
+    ("nth as a text", code({"at": 2, "mark": "=", "nth": "2"}), 'step 1: "nth" must be 1 or more'),
+    ("nth of nothing", code({"at": 5, "type": "x", "nth": 2}), 'step 1: "nth" goes with "mark", "remove" or "after"'),
     ("a line already removed", code({"at": 2, "remove": "two"}, {"at": 4, "mark": "two"}), 'step 2: no line has "two"'),
     ("a line not there yet", code({"at": 2, "mark": "four"}, {"at": 5, "type": "four = 4;"}), 'step 1: no line has "four"'),
-    ("through goes up", code({"at": 2, "mark": "two", "through": "one"}), 'names a line above "mark"'),
+    ("through goes up", code({"at": 2, "mark": "two", "through": "one"}), 'step 1: no line from "two = 2;" on has "one" at that point'),
     ("after with a mark", code({"at": 2, "mark": "two", "after": "one"}), '"after" says where'),
     ("after with a change", code({"at": 2, "remove": "two", "add": "x", "after": "one"}), '"after" says where'),
     ("through with typing", code({"at": 5, "type": "x", "through": "one"}), '"through" goes with'),
     ("empty text", code({"at": 5, "type": " \n "}), 'step 1: "type" must be a text'),
     ("too close to the start", code({"at": .1, "type": "four = 4;"}), 'step 1: "at" 0.1 is too close to what comes before it: 0.47 at the earliest'),
-    ("too close to the step above", code({"at": 2, "mark": "one"}, {"at": 2.3, "mark": "two"}), 'step 2: "at" 2.3 is too close to what comes before it: 2.5 at the earliest'),
-    ("out of order", code({"at": 5, "mark": "one"}, {"at": 2, "mark": "two"}), "too close to what comes before it"),
+    ("28 characters typed faster than can be followed", code({"at": .5, "type": "x" * 28}), "0.6 at the earliest"),
+    ("too close to the step above", code({"at": 2, "add": "a"}, {"at": 2.3, "mark": "two"}), 'step 2: "at" 2.3 is too close to what comes before it: 2.5 at the earliest'),
+    ("a highlight gone at once", code({"at": 2, "mark": "one"}, {"at": 2.9, "mark": "two"}), 'step 2: "at" 2.9 is too close to the highlight before it, which stays 1 s at least: 3 at the earliest'),
+    ("a highlight gone for the typing", code({"at": 2, "mark": "one"}, {"at": 3.4, "type": "x"}), "which stays 1 s at least: 3.47 at the earliest"),
+    ("during the entrance", code({"at": 2.3, "mark": "one"}, enter=2), "too close to what comes before it: 2.4 at the earliest"),
+    ("lines on close words", code({"at": 17.9, "add": "a\nb\nc\nd"}, {"at": 18.7, "add": "e"}), 'step 2: "at" 18.7 is too late to be read before the illustration ends (20 s), with the lines of step 1 still being read'),
+    ("a backtick of its own", "window.CONTENT = { file: 'a.ts', steps: [], code: `a = `b`; ${c}` };", "an unescaped backtick or ${ in the code"),
+    ("a template's name", "window.CONTENT = { file: 'a.ts', steps: [], code: `a ${user}` };", "write \\` and \\${"),
+    ("out of order", code({"at": 5, "mark": "one"}, {"at": 2, "mark": "two"}), "too close to the highlight before it"),
     ("past the end", code({"at": 21, "mark": "one"}), "past the illustration's end (20 s)"),
     ("no time to read it", code({"at": 19.5, "mark": "one"}), "less than 1 s before the illustration ends (20 s), too late to be read: 19 at the latest"),
     ("no time to read three lines", code({"at": 18.9, "type": "a\nb\nc"}), "less than 1.67 s before the illustration ends (20 s), too late to be read: 18.33 at the latest"),
@@ -89,8 +100,12 @@ TERM_REFUSED = [
     ("past the end", term({"at": 21, "print": "a"}), "past the illustration's end (20 s)"),
     ("no time to read it", term({"at": 19.5, "print": "a"}), "too late to be read: 19 at the latest"),
     ("gone with the window", term({"at": 5, "print": "a"}, leave=5.5), '4.5 at the latest, or a later "leave"'),
-    ("over two rows", term({"at": 5, "print": "word " * 14}), "takes 3 rows, 2 at most (29 characters each)"),
-    ("a word too wide", term({"at": 5, "print": "x" * 30}), "a word wider than its line"),
+    ("no time to read two rows", term({"at": 18.8, "print": "a\nb"}), "less than 1.34 s before the illustration ends (20 s), too late to be read: 18.66 at the latest"),
+    ("no time to read nine lines", term(*[{"at": 19, "print": "a"}] * 9), "lines 1 to 9 take 3.67 s to read one after another (9 rows), with 1 s left before the illustration ends (20 s): line 1 at 16.33 at the latest"),
+    ("lines on close words", term({"at": 18, "print": "a\nb\nc"}, {"at": 18.4, "print": "d"}, {"at": 18.8, "ok": "e"}, {"at": 19, "ok": "f"}), "lines 1 to 4 take 2.67 s to read one after another (6 rows), with 2 s left"),
+    ("too much there at once", term(*[{"at": 0, "print": "a"}] * 9, enter=18), '"enter" at 16.33 at the latest'),
+    ("over two rows", term({"at": 5, "print": "word " * 14}), "takes 3 rows, 2 at most (28 characters each)"),
+    ("a word too wide", term({"at": 5, "print": "x" * 29}), "a word wider than its line"),
     ("too many rows", term({"at": 5, "print": rows(12)}), "12 rows, 11 fit"),
     ("a prompt too wide", term({"at": 5, "run": "ls"}, prompt="~/projects/login-service $"), '"prompt"'),
     ("a title too wide", term({"at": 5, "run": "ls"}, title="the login service of the shop"), '"title"'),
@@ -118,11 +133,15 @@ class Refused(unittest.TestCase):
 
     def test_the_times_it_names_are_accepted(self):
         self.accepted("code", [
-            code({"at": .47, "type": "four = 4;"}), code({"at": 2, "mark": "one"}, {"at": 2.5, "mark": "two"}),
+            code({"at": .47, "type": "four = 4;"}), code({"at": 2, "add": "a"}, {"at": 2.5, "mark": "two"}),
+            code({"at": 2, "mark": "one"}, {"at": 3, "mark": "two"}, {"at": 4.47, "type": "x"}), code({"at": .6, "type": "x" * 28}),
+            code({"at": 2.4, "mark": "one"}, enter=2), code({"at": 17.5, "add": "a\nb\nc\nd"}, {"at": 18, "mark": "one"}),
             code({"at": 19, "mark": "one"}), code({"at": 18.33, "type": "a\nb\nc"}), code({"at": 4.5, "mark": "one"}, leave=5.5)])
         self.accepted("terminal", [
             term({"at": .2, "run": "npm test"}), term({"at": 2, "print": "a"}, {"at": 2.6, "run": "ls"}),
-            term({"at": 2.4, "print": "a"}, enter=2), term({"at": 19, "print": "a"}), term({"at": 4.5, "print": "a"}, leave=5.5)])
+            term({"at": 2.4, "print": "a"}, enter=2), term({"at": 19, "print": "a"}), term({"at": 4.5, "print": "a"}, leave=5.5),
+            term(*[{"at": 16.33, "print": "a"}] * 9), term(*[{"at": 0, "print": "a"}] * 9, enter=16.33),
+            term({"at": 1, "run": "ls"}, {"at": 1.57, "print": "a"}, {"at": 2.17, "run": "ls"})])
 
     def test_what_style_md_says_fits_does_and_not_one_more(self):
         with open(os.path.join(screens_node.STYLE, "style.md"), encoding="utf-8") as f:
@@ -131,7 +150,6 @@ class Refused(unittest.TestCase):
         r1, c1, r2, c2 = table["code"]
         for box, n, w in ((VERTICAL, r1, c1), (WIDE, r2, c2)):
             full = "\n".join(["x" * w] + [f"y{i}" for i in range(n - 1)])
-            # two digits of line numbers take one more character than one
             narrow = "\n".join(["x" * (w - 1)] + [f"y{i}" for i in range(n - 1)])
             few = "\n".join(["x" * w] + [f"y{i}" for i in range(8)])
             ok, more, wide = plans("code", [code(code=narrow), code(code=narrow + "\nz"), code(code=full)], box)
@@ -154,10 +172,47 @@ class Refused(unittest.TestCase):
         p, = self.accepted("code", [code({"at": 2, "mark": "}"}, code="if (a) { b }\n}")])
         self.assertEqual(p["marks"][0]["from"], 1)
 
+    def test_one_of_several_lines_alike(self):
+        """A name every line shares: "nth" counts from the top what is still in the file, "through" goes down."""
+        two = "function a() {\n  save();\n}\nfunction b() {\n  save();\n}"
+        p, q = self.accepted("code", [
+            code({"at": 2, "mark": "function b", "through": "}"}, {"at": 4, "mark": "function a", "through": "}"},
+                 {"at": 6, "mark": "save();", "nth": 2}, code=two),
+            code({"at": 2, "remove": "save();", "nth": 1}, {"at": 4, "mark": "save();"}, {"at": 9, "type": "// end", "after": "}", "nth": 2}, code=two)])
+        self.assertEqual([(k["from"], k["to"]) for k in p["marks"]], [(3, 5), (0, 2), (4, 4)])
+        self.assertEqual([(k["from"], k["to"]) for k in q["marks"]], [(4, 4)])
+        self.assertEqual(q["rows"][6]["text"], "// end")
+
+    def test_the_gutter_is_as_wide_as_the_highest_number(self):
+        """Nine lines and a change: ten rows, and no number over 9."""
+        p, q = self.accepted("code", [code({"at": 5, "remove": "x3", "add": "y"}, code=rows(9)), code({"at": 5, "add": "y"}, code=rows(9))])
+        self.assertEqual((p["digits"], q["digits"]), (1, 2))
+
     def test_line_breaks_around_a_backtick_block_are_not_lines(self):
         p, q = self.accepted("code", [code({"at": 9, "type": "\na\n\n  b\n"}, code="\none\n"), code({"at": 9, "type": "\na"}, code="one")])
         self.assertEqual([r["text"] for r in p["rows"]], ["one", "a", "", "  b"])
         self.assertEqual([r["text"] for r in q["rows"]], ["one", "", "a"])  # one on purpose
+
+    def test_a_tab_is_two_spaces(self):
+        p, = self.accepted("code", [code({"at": 9, "type": "\tb"}, code="a\n\tc")])
+        self.assertEqual([r["text"] for r in p["rows"]], ["a", "  c", "  b"])
+        p, = self.accepted("terminal", [term({"at": 5, "print": "a\n\tb"})])
+        self.assertEqual(p["lines"][0]["rows"], ["a", "  b"])
+
+    def test_a_long_line_fills_its_row_and_keeps_its_indent(self):
+        """28 characters a row, a command 27: every row takes the words that fit, as a terminal does."""
+        p, = self.accepted("terminal", [term(
+            {"at": 5, "run": "deploy --env production --region south"}, {"at": 7, "print": "  expected 8 hours and got a quarter"})])
+        self.assertEqual([x["rows"] for x in p["lines"]],
+                         [["deploy --env production", "--region south"], ["  expected 8 hours and got a", "  quarter"]])
+
+    def test_the_prompt_comes_back_only_with_a_row_for_it(self):
+        p, *full = self.accepted("terminal", [term({"at": 5, "print": rows(n)}) for n in (8, 9, 11)])
+        self.assertEqual(p["back"], {"row": 8, "f": 158})
+        for q in [p] + full:
+            self.assertLessEqual(q["h"], VERTICAL["h"] - 2 * VERTICAL["margin"])
+        for q in full:
+            self.assertNotIn("back", q)
 
     def test_a_long_output_line_takes_a_second_row(self):
         p, = self.accepted("terminal", [term({"at": 5, "print": "expected 8 hours and got a quarter of one"}, {"at": 7, "ok": "✓ done"})])
@@ -226,24 +281,75 @@ class Motion(unittest.TestCase):
             p, last = r["plan"], r["frames"][-1]["rows"]
             now = [at["number"] for row, at in zip(p["rows"], last) if "removed" not in row]
             self.assertEqual(now, list(range(p["first"], p["first"] + len(now))))
-            for i, row in enumerate(p["rows"]):
-                if "removed" in row and i + 1 < len(last):
-                    f = row["removed"]
-                    self.assertEqual(r["frames"][f - 1]["rows"][i]["number"], r["frames"][f]["rows"][i]["number"])
+
+    def test_a_removed_line_keeps_its_number_through_every_change(self):
+        """Counted by hand: the numbers on screen 1 s after each step, None before a line is there."""
+        seven = "\n".join(f"l{i}" for i in range(1, 8))
+        cases = [
+            # change line 6, then replace 3 to 6 by two lines, then remove line 1
+            (code({"at": 2, "remove": "l6", "add": "new6"}, {"at": 4, "remove": "l3", "through": "new6", "add": "a\nb"},
+                  {"at": 6, "remove": "l1"}, code=seven),
+             ["l1", "l2", "l3", "l4", "l5", "l6", "new6", "a", "b", "l7"],
+             [[1, 2, 3, 4, 5, 6, 6, None, None, 7], [1, 2, 3, 4, 5, 6, 6, 3, 4, 5], [1, 1, 3, 4, 5, 6, 6, 2, 3, 4]]),
+            # change line 2, remove line 1, then type a line on top of what was line 3
+            (code({"at": 2, "remove": "l2", "add": "new2"}, {"at": 4, "remove": "l1"}, {"at": 7, "type": "x", "after": "new2"},
+                  code="l1\nl2\nl3"),
+             ["l1", "l2", "new2", "x", "l3"],
+             [[1, 2, 2, None, 3], [1, 2, 1, None, 2], [1, 2, 1, 2, 3]]),
+        ]
+        for (js, texts, want), r in zip(cases, run([{"variant": "code", "content": js, "box": VERTICAL} for js, _, _ in cases]), strict=True):
+            self.assertEqual([x["text"] for x in r["plan"]["rows"]], texts)
+            at = [step["at"] for step in json.loads(js.split(" = ", 1)[1])["steps"]]
+            self.assertEqual([[x.get("number") for x in r["frames"][(t + 1) * 30]["rows"]] for t in at], want)
+
+    def test_a_highlight_leaves_the_diff_its_colors(self):
+        """Over a plain line, a removed one, an added one and a plain one: it fills the first and the last."""
+        r, = run([{"variant": "code", "box": VERTICAL, "content": code(
+            {"at": 2, "remove": "two", "add": "2"}, {"at": 4, "mark": "one", "through": "three"}, {"at": 6, "mark": "2"},
+            {"at": 8, "mark": "three"}, {"at": 10, "remove": "three"})}])
+        lineH, frames = r["plan"]["m"]["lineH"], r["frames"]
+        fills = lambda t, k: [(b["top"], b["height"], b["opacity"]) for b in frames[round(t * 30)]["marks"][k]["fills"]]
+        self.assertEqual(fills(5, 0), [(0, lineH, 1), (3 * lineH, lineH, 1)])
+        self.assertEqual(fills(7, 1), [])
+        self.assertEqual(frames[210]["marks"][1]["width"], 1)  # the bar is there
+        self.assertEqual(fills(9, 2), [(3 * lineH, lineH, 1)])
+        self.assertEqual(fills(10, 2), [])  # removed while still lit: the red takes over
+        plain, = run([{"variant": "code", "box": VERTICAL, "content": code({"at": 2, "mark": "one", "through": "three"})}])
+        self.assertEqual([b["height"] for b in plain["frames"][90]["marks"][0]["fills"]], [3 * lineH])  # one block, no seam
 
     def test_a_highlight_is_over_its_line_on_its_frame_and_goes_with_the_next_step(self):
         n = 0
         for r in self.runs:
+            # what each later step changes first: a line's slot opening, a line removed, another highlight
+            starts = [f for x in r["plan"]["rows"] for f in (x["open"], x.get("removed", THERE))] + [k["f"] for k in r["plan"]["marks"]]
             for i, k in enumerate(r["plan"]["marks"]):
                 n += 1
                 on = r["frames"][k["f"]]["marks"][i]
                 self.assertGreater(on["width"], .85)
                 self.assertEqual(on["opacity"], 1)
                 self.assertEqual(r["frames"][k["f"] - 3]["marks"][i]["width"], 0)
-                self.assertGreaterEqual(min(k["until"], 600) - k["f"], 15)
-                if k["until"] < 600:
-                    self.assertEqual(r["frames"][int(k["until"]) + 6]["marks"][i]["opacity"], 0)
+                self.assertGreaterEqual(min(k["until"], 600) - k["f"], 30)
+                gone = [fr["f"] for fr in r["frames"] if fr["marks"][i]["opacity"] == 0]
+                later = [f for f in starts if f > k["f"]]
+                self.assertEqual(bool(gone), bool(later))  # the last step's stays
+                if later:
+                    self.assertLessEqual(gone[0], min(later) + 6)
         self.assertGreater(n, 4)
+
+    def test_typing_after_a_highlight_goes_faster_rather_than_cut_it(self):
+        slow, fast = run([{"variant": "code", "box": VERTICAL, "content": code({"at": 2, "mark": "one"}, {"at": t, "type": "x" * 20})}
+                          for t in (9, 3.8)])
+        self.assertEqual(fast["plan"]["marks"][0]["until"], 90)
+        took = [r["plan"]["rows"][-1]["times"][-1] - r["plan"]["rows"][-1]["begun"] for r in (slow, fast)]
+        self.assertGreater(took[0], took[1] + 5)
+
+    def test_a_window_at_rest_carries_no_transform(self):
+        """Even one of 0 px made text a shade off by the frames drawn before (tests/test_styles_lint.py, order)."""
+        still, never, moving = run([{"window": {"enter": 30, "leave": 90, "frames": [42, 60, 90]}},
+                                    {"window": {"frames": [0, 60]}}, {"window": {"enter": 30, "leave": 90, "frames": [31, 95]}}])
+        self.assertEqual(still + never, [{}] * 5)
+        for style in moving:
+            self.assertIn("translateY", style["transform"])
 
     def test_the_caret_is_at_the_line_being_typed(self):
         for r in self.runs:
@@ -292,6 +398,7 @@ class Syntax(unittest.TestCase):
             ("a.py", "def f(): return None # x", {"def": "keyword", "None": "number", "# x": "comment"}),
             ("a.json", '{"a": "b", "c": true}', {'"b"': "string", "true": "number", '"a"': "name"}),
             ("a.sql", "SELECT id FROM t -- x", {"SELECT": "keyword", "id": "name", "FROM": "keyword", "-- x": "comment"}),
+            ("a.js", "[...new Set(x)]", {"new": "keyword", "Set": "name"}),
             ("a.sh", "if true; then echo a#b # x", {"if": "keyword", "true": "number", "# x": "comment"}),
         ):
             got = self.kinds(file, line)

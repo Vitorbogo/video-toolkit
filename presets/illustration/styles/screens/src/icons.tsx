@@ -4,6 +4,7 @@ import React from 'react';
 
 const PATHS = {
   'chevron-left': <path d="m15 18-6-6 6-6" />,
+  minus: <path d="M5 12h14" />,
   plus: <><path d="M5 12h14" /><path d="M12 5v14" /></>,
   'arrow-up': <><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></>,
   search: <><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></>,
@@ -19,8 +20,9 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export const Icon: React.FC<{ name: IconName; size: number }> = ({ name, size }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', flexShrink: 0 }}>
+/** `stroke`: the line's width in px, for an icon beside text as heavy as itself. */
+export const Icon: React.FC<{ name: IconName; size: number; stroke?: number }> = ({ name, size, stroke = (size * 2.2) / 24 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={(stroke * 24) / size} strokeLinecap="round" strokeLinejoin="round" style={{ display: 'block', flexShrink: 0 }}>
     {PATHS[name]}
   </svg>
 );

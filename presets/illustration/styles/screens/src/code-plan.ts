@@ -1,15 +1,13 @@
 // The `code` variant's window.CONTENT (content/code.js documents it) checked, timed and laid out. What would not fit,
 // or not stay long enough to be read, is refused: nothing scrolls and nothing is cut.
-import { HOLD, sec, seconds, stay } from './checks.ts';
+import { before, HOLD, reading, sec, seconds, stay } from './checks.ts';
 import { FPS, frames } from './frame.ts';
 import { type Box, fields, MIN_TEXT, refuse } from './stage.ts';
 import { typeLines, typingLead } from './typing.ts';
 import { grid, inOut, largest, OPEN, windowAt } from './window.ts';
 
-/** The least frames a step stays before the next one starts. */
+/** The least frames before the next step starts. After a highlight it is HOLD: nothing of it stays on screen. */
 const BEAT = 15;
-/** Frames a line longer than one takes to be read, on top of HOLD. */
-const MORE = 10;
 
 /** A line of the file, from the first frame it may show to the last. Frames are -1000 for what is there from the start. */
 export type Row = {
@@ -24,6 +22,8 @@ export type Row = {
   /** Shown as a line added, or removed, from this frame. */
   added?: number;
   removed?: number;
+  /** Removed: the number it had, and keeps. */
+  was?: number;
 };
 /** Lines `from` to `to` (indexes) highlighted from `f` until the next step starts. */
 export type Mark = { from: number; to: number; f: number; until: number };
@@ -51,45 +51,55 @@ export const planCode = (content: unknown, box: Box) => {
   while (rows.length && !rows[0].text) rows.shift(); // the line break after the opening `
   if (!rows.length && !c.steps.length) refuse('nothing to show: give it "code", or a step that types some');
 
-  const find = (o: Record<string, any>, k: string, where: string): Row => {
+  /** The line `o[k]` names among those still in the file: "nth" says which of several alike; "through" is the first
+   * one from the line `from` on. */
+  const find = (o: Record<string, any>, k: string, where: string, from?: Row): Row => {
     if (typeof o[k] !== 'string' || !o[k].trim()) refuse(`${where}"${k}" must be a text: part of the line it names`);
     const want = o[k].trim();
-    const live = rows.filter((r) => r.removed === undefined);
+    const live = rows.slice(from ? rows.indexOf(from) : 0).filter((r) => r.removed === undefined);
     const whole = live.filter((r) => r.text.trim() === want);
     const found = whole.length ? whole : live.filter((r) => r.text.includes(want));
-    if (!found.length) refuse(`${where}no line has "${want}" at that point`);
-    if (found.length > 1) refuse(`${where}"${want}" is in ${found.length} lines: write more of the one it means`);
-    return found[0];
+    if (!found.length) refuse(`${where}no line ${from ? `from "${from.text.trim()}" on ` : ''}has "${want}" at that point`);
+    if (from) return found[0];
+    if (o.nth > found.length) refuse(`${where}"nth" is ${o.nth}, and ${found.length === 1 ? 'only one line has' : `${found.length} lines have`} "${want}" at that point`);
+    if (found.length > 1 && o.nth === undefined) refuse(`${where}"${want}" is in ${found.length} lines: write more of the one it means, or add which one it is from the top, "nth: 2" for the second`);
+    return found[(o.nth ?? 1) - 1];
   };
 
   let free = enter > 0 ? frames(enter) + 12 : 0;
+  let lit = false;
   const marks: { rows: Row[]; f: number; until: number }[] = [];
   const instants: number[] = [];
+  const read = reading();
+  let most = rows.length;
   (c.steps as unknown[]).forEach((raw, i) => {
     const name = `step ${i + 1}`;
     const where = `${name}: `;
-    const o = fields(raw, name, ['at'], ['type', 'after', 'mark', 'through', 'remove', 'add']);
+    const o = fields(raw, name, ['at'], ['type', 'after', 'mark', 'through', 'remove', 'add', 'nth']);
     const kinds = [o.type !== undefined, o.mark !== undefined, o.remove !== undefined || o.add !== undefined];
     if (kinds.filter(Boolean).length !== 1) refuse(`${where}needs one of "type", "mark", or "remove" and "add"`);
     const t = seconds(o, 'at', where)!;
     if (t > duration) refuse(`${where}"at" ${t} is past the illustration's end (${duration} s)`);
     if (o.after !== undefined && (o.mark !== undefined || o.remove !== undefined)) refuse(`${where}"after" says where "type" or "add" puts new lines; with "remove" they take its place`);
     if (o.through !== undefined && o.mark === undefined && o.remove === undefined) refuse(`${where}"through" goes with "mark" or "remove": the last of several lines`);
+    if (o.nth !== undefined && !(Number.isInteger(o.nth) && o.nth >= 1)) refuse(`${where}"nth" must be 1 or more: which of the lines alike, from the top`);
+    if (o.nth !== undefined && o.mark === undefined && o.remove === undefined && o.after === undefined) refuse(`${where}"nth" goes with "mark", "remove" or "after": which of the lines alike`);
 
     const f = frames(t);
     const range = (k: string) => {
-      const a = rows.indexOf(find(o, k, where));
-      const b = o.through === undefined ? a : rows.indexOf(find(o, 'through', where));
-      if (b < a) refuse(`${where}"through" names a line above "${k}"`);
-      return rows.slice(a, b + 1).filter((r) => r.removed === undefined);
+      const start = find(o, k, where);
+      const stop = o.through === undefined ? start : find(o, 'through', where, start);
+      return rows.slice(rows.indexOf(start), rows.indexOf(stop) + 1).filter((r) => r.removed === undefined);
     };
     const lines = o.type !== undefined ? block(o, 'type', where) : o.add !== undefined ? block(o, 'add', where) : [];
     const typing = o.type !== undefined ? typingLead(lines, i + 1) : { least: 0, natural: 0 };
     const opening = lines.length ? OPEN : 0;
     const early = free + opening + typing.least;
-    if (f < early) refuse(`${where}"at" ${t} is too close to what comes before it: ${sec(early, Math.ceil)} at the earliest`);
-    const hold = HOLD + MORE * Math.max(0, lines.length - 1);
-    if (f + hold > end) refuse(`${where}"at" ${t} is less than ${sec(hold, Math.ceil)} s before ${until}, too late to be read: ${sec(end - hold)} at the latest${later}`);
+    if (before(f, early)) refuse(`${where}"at" ${t} is too close to ${lit ? `the highlight before it, which stays ${HOLD / FPS} s at least` : 'what comes before it'}: ${sec(early, Math.ceil)} at the earliest`);
+    const { done, from } = read(i, f, lines.length);
+    if (before(end, done)) refuse(from === i
+      ? `${where}"at" ${t} is less than ${sec(done - f, Math.ceil)} s before ${until}, too late to be read: ${sec(end - done + f)} at the latest${later}`
+      : `${where}"at" ${t} is too late to be read before ${until}, with the lines of step ${from + 1} still being read: move both ${sec(done - end, Math.ceil)} s earlier${later}`);
     const start = Math.max(free, f - opening - typing.natural);
     for (const m of marks) m.until = Math.min(m.until, start);
 
@@ -97,24 +107,27 @@ export const planCode = (content: unknown, box: Box) => {
     else {
       const gone = o.remove === undefined ? [] : range('remove');
       const after = gone.length ? gone[gone.length - 1] : o.after === undefined ? rows[rows.length - 1] : find(o, 'after', where);
-      for (const r of gone) r.removed = f;
+      const live = rows.filter((r) => r.removed === undefined);
+      for (const r of gone) Object.assign(r, { removed: f, was: first + live.indexOf(r) });
       const typed = o.type === undefined ? undefined : typeLines(lines, i + 1, start + opening, f - 2);
       rows.splice(after ? rows.indexOf(after) + 1 : 0, 0, ...lines.map((text, k) => (typed
         ? { text, open: start, counts: typed[k].begun, begun: typed[k].begun, times: typed[k].times }
         : { text, open: start, counts: f, begun: f, added: f })));
     }
-    free = f + BEAT;
+    most = Math.max(most, rows.filter((r) => r.removed === undefined).length);
+    lit = o.mark !== undefined;
+    free = f + (lit ? HOLD : BEAT);
     instants.push((f + 1) / FPS, f / FPS + 0.5);
   });
 
   const win = windowAt(box);
-  const digits = String(first + rows.length - 1).length;
+  const digits = String(first + most - 1).length; // the highest number shown
   const area = (s: number) => {
     const g = grid(win, s, code);
-    const pad = s * 0.4;
-    const signX = pad + digits * g.cell + g.cell * 0.55;
-    const codeX = pad + digits * g.cell + g.cell * 2.05;
-    return { ...g, pad, signX, codeX, codeW: win.inner - codeX - pad };
+    const pad = win.headPad; // on the header's margin; less on the right, where a line seldom ends
+    const signX = pad + (digits + 0.4) * g.cell; // nearer the number than the code
+    const codeX = pad + (digits + 2) * g.cell;
+    return { ...g, pad, signX, codeX, codeW: win.inner - codeX - s * 0.4 };
   };
   const wide = (s: number) => rows.find((r) => code(r.text, s) > area(s).codeW);
   const least = area(MIN_TEXT);

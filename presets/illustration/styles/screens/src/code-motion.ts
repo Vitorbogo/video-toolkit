@@ -9,25 +9,25 @@ const SHOW = 4;
 const THERE = -1000;
 const openAt = (r: Row, frame: number) => (r.open < 0 ? 1 : at(frame, r.open, OPEN, ease.travel));
 
-/** Per line: its top and height (px, from the first line's top), and its number, blank until it is written. */
+/** Per line: its top and height (px, from the first line's top), and its number, blank until it is written; a removed
+ * one keeps the one it had. `tint`: how much of an added or a removed line's ground is there. */
 export const rowsAt = ({ rows, m, first }: Pick<CodePlan, 'rows' | 'm' | 'first'>, frame: number) => {
   let y = 0;
   let number = first;
-  let gone = 0; // lines removed together keep the numbers they had: 8 and 9, then the new 8
-  return rows.map((r, i) => {
+  return rows.map((r) => {
     const height = openAt(r, frame) * m.lineH;
     const top = y;
     y += height;
     const out = r.removed !== undefined && frame >= r.removed;
-    gone = out && rows[i - 1]?.removed === r.removed ? gone + 1 : 0;
-    const own = number + gone;
+    const own = out ? r.was : number;
     if (frame >= r.counts && !out) number++;
+    const opacity = r.added === undefined ? 1 : at(frame, r.added - SHOW, SHOW, ease.linear);
+    const removed = r.removed === undefined ? 0 : at(frame, r.removed - SHOW, SHOW, ease.linear);
     return {
-      top, height,
+      top, height, opacity, removed,
+      tint: Math.max(r.added === undefined ? 0 : opacity, removed),
       number: frame >= Math.max(r.begun, r.counts) ? own : undefined,
       typed: r.times ? r.times.filter((k) => frame >= k).length : Infinity,
-      opacity: r.added === undefined ? 1 : at(frame, r.added - SHOW, SHOW, ease.linear),
-      removed: r.removed === undefined ? 0 : at(frame, r.removed - SHOW, SHOW, ease.linear),
     };
   });
 };
@@ -38,6 +38,20 @@ export const markAt = (mark: { f: number; until: number }, frame: number) => ({
   width: at(frame, mark.f - 2, 6),
   opacity: 1 - at(frame, mark.until, 5, ease.linear),
 });
+
+/** Where a highlight fills, from the lines' places: its plain lines. An added or a removed one keeps its own ground,
+ * which says more, and gets only the bar at the edge. Lines alike are one block, so no seam shows between them. */
+export const fillsOf = (mark: { from: number; to: number }, lines: { top: number; height: number; tint: number }[]) => {
+  const out: { top: number; height: number; opacity: number }[] = [];
+  let last = -1;
+  for (const { top, height, tint } of lines.slice(mark.from, mark.to + 1)) {
+    const opacity = 1 - tint;
+    if (opacity && opacity === last) out[out.length - 1].height += height;
+    else if (opacity) out.push({ top, height, opacity });
+    last = opacity;
+  }
+  return out;
+};
 
 /** The line being typed, or typed last while nothing else has started: where the caret is. */
 export const caretAt = ({ rows, marks }: Pick<CodePlan, 'rows' | 'marks'>, frame: number) => {

@@ -112,7 +112,7 @@ export const tokenize = (lines: string[], file: string): Token[][] => {
       const text = space ?? number ?? word ?? line[i];
       let kind: Kind = number ? 'number' : word ? 'name' : 'punct';
       if (space) kind = out[out.length - 1]?.kind ?? 'name';
-      if (word && line[i - 1] !== '.') {
+      if (word && (line[i - 1] !== '.' || line[i - 2] === '.')) {
         const w = language.anyCase ? word.toLowerCase() : word;
         const key = language.keys && w !== 'default' && /^\??:/.test(line.slice(i + word.length));
         if (language.literals.has(w)) kind = 'number';

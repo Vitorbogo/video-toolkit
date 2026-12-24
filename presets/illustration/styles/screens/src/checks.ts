@@ -4,6 +4,24 @@ import { refuse } from './stage.ts';
 
 /** The least frames something new stays before the window or the video goes: enough to be read. */
 export const HOLD = 30;
+/** Frames each line after the first takes to be read, on top of HOLD. */
+const MORE = 10;
+
+/** Whether frame `a` comes before `b`: past the float error that would refuse the very time a refusal names. */
+export const before = (a: number, b: number) => a < b - 1e-6;
+
+/** Follows what is still to be read as lines land one after another: those that come before the ones above them are
+ * read queue behind them. Give it each landing (its index, frame and lines); it answers the frame all is read by,
+ * and the landing the queue starts at with the lines in it. */
+export const reading = () => {
+  let queue = { done: -Infinity, from: 0, lines: 0 };
+  return (i: number, f: number, lines: number) => {
+    const alone = f + HOLD + MORE * Math.max(0, lines - 1);
+    const behind = before(f, queue.done) ? queue.done + MORE * lines : -Infinity;
+    queue = behind > alone ? { done: behind, from: queue.from, lines: queue.lines + lines } : { done: alone, from: i, lines };
+    return queue;
+  };
+};
 
 export const text = (o: Record<string, any>, k: string, where: string): string | undefined => {
   if (o[k] === undefined) return undefined;

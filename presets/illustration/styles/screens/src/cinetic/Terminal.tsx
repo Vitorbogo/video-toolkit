@@ -10,7 +10,7 @@ import { Icon } from '../icons';
 import type { TerminalPlan } from '../terminal-plan';
 import { presence } from '../window';
 import { at, ease, mix } from './motion';
-import { CODE_WEIGHT, type Look, surfaceStyle } from './shared';
+import { CODE_STROKE, CODE_WEIGHT, type Look, surfaceStyle } from './shared';
 import { chars } from './type';
 
 /** A terminal's window: commands typed at the prompt, and what they print. */
@@ -55,7 +55,7 @@ export const Terminal: React.FC<{ L: Look; plan: TerminalPlan }> = ({ L, plan })
           const moving: React.CSSProperties = rise > 0 ? { opacity: p, transform: `translateY(${rise}px)` } : {};
           return p > 0 && l.rows.map((r, k) => (
             <div key={`${i}.${k}`} style={{ ...line, top: top(l.row + k), ...moving, color: color[l.kind] }}>
-              {k === 0 && l.kind !== 'print' && <span style={{ position: 'absolute', left: -m.cell * 0.1, top: (m.lineH - m.s * 0.9) / 2, display: 'flex' }}><Icon name={l.kind === 'ok' ? 'check' : 'x'} size={m.s * 0.9} /></span>}
+              {k === 0 && l.kind !== 'print' && <span style={{ position: 'absolute', width: m.cell, height: m.lineH, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name={l.kind === 'ok' ? 'check' : 'x'} size={m.s * 0.9} stroke={m.s * CODE_STROKE} /></span>}
               <span style={{ position: 'absolute', left: m.markW }}>{r}</span>
             </div>
           ));
