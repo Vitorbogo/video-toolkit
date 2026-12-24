@@ -35,8 +35,8 @@ light one dark on a block of the accent), and words already said fade to `--mute
 - The word that matters: add `.acc`. One per illustration; it never dims. Its block is a `::before`: behind the word in
   `word` (the script wraps it in `.hug`), behind the number alone when it has a `.n` (the unit stays `--muted` below),
   behind the whole line in `stack`. Where there is a block, and only there, the script puts `.block` on `#root`: every
-  rule that makes room for it (around the line, above the unit, in the key word's size, for a number's final width) hangs
-  on that class, so a dark ground keeps its layout.
+  rule that makes room for it (around the line, above the unit, in the key word's size, for the widest number a count can
+  show) hangs on that class, so a dark ground keeps its layout.
 - Fonts: keywords and numbers in `"brand-title"` (weight 800), the `word` variant's `.unit` in `"brand-text"`.
 - Size is set by the script from the character count, so long keywords shrink to fit the text width (the content
   box less 61 px each side: 760 px on the vertical, 1270 px on 16:9): `word` up to 170 px per keyword (numbers up to
@@ -49,6 +49,8 @@ light one dark on a block of the accent), and words already said fade to `--mute
 - Each keyword enters on its `data-at`: 0.3-0.35 s, from slightly lower and smaller, `back.out`. Fully legible
   within ~0.2 s of the word being spoken.
 - Numbers count up in 0.7 s (`power1.out`) from the same moment, with `onUpdate`, never with timers.
+  A block behind one has a single width from the first number to the last, the one its widest digits need, so a final
+  number with a "1" has some room to spare: around it in `word`, before the unit in `stack`.
 - `word`: the previous keyword leaves in 0.15 s (up and out) just before the next one arrives; the last one stays
   to the end.
 - `stack`: when a keyword enters, the one before it dims to `--muted` (0.3 s), so every earlier line is muted.
@@ -73,6 +75,8 @@ light one dark on a block of the accent), and words already said fade to `--mute
   before the first frame, so no fallback font shows.
 - The size-from-character-count rule is tuned for Poppins ExtraBold; a wider brand font can overflow. Check the
   snapshot and lower the `MAX` sizes in the script if a word touches the edge.
+- The number's block ends just under Poppins' comma. A title font whose comma or old-style digits hang lower (Arial Black,
+  Georgia) needs its bottom `inset` checked, and the `margin-bottom` that keeps the unit clear of it.
 - `.n` is a plain number (`^\d+(\.\d+)?$`). `1,000` or `$9` inside `.n` is never counted (it shows as written, static);
   to count it, write `1000` and put the symbol or unit in `.unit`.
 - Use the words the author actually says, at the times they say them (from the transcript), so screen and voice

@@ -15,6 +15,7 @@ from vtk import illustration, preset
 FONTS = os.path.join(ROOT, "assets", "fonts")
 STACK = '.block[data-variant="stack"] '
 WORD = '.block[data-variant="word"] '
+HUG = ".block .hug::before"
 EDGE = 30  # px of ground at least between a block and the panel's edge
 
 
@@ -29,13 +30,17 @@ def rules(style):
             for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css)]
 
 
-def css(style, selector, prop):
-    return [d[prop] for sels, d in rules(style) if selector in sels and prop in d][-1]
+def css(style, selector, prop, shared=False):
+    """The value in the one rule for this selector alone (shared: for it among others). None there is an error, not the
+    value of a rule it shares: a selector spelled another way would leave the test reading another rule."""
+    found = [d[prop] for sels, d in rules(style) if prop in d and (selector in sels if shared else sels == [selector])]
+    if len(found) != 1: raise AssertionError(f"{style}: {len(found)} rules set {prop} for {selector!r}: update this test")
+    return found[0]
 
 
-def inset(style, selector, unit="em"):
+def inset(style, selector, unit="em", shared=False):
     """How far a block goes past its element: (top, side, bottom)."""
-    v = [-float(x) for x in re.findall(rf"(-?[\d.]+)(?:{unit})?(?=\s|$)", css(style, selector, "inset"))]
+    v = [-float(x) for x in re.findall(rf"(-?[\d.]+)(?:{unit})?(?=\s|$)", css(style, selector, "inset", shared))]
     return v[0], v[1] if len(v) > 1 else v[0], v[2] if len(v) > 2 else v[0]
 
 
@@ -59,7 +64,7 @@ class Kinetic(unittest.TestCase):
             if any(".acc" in s and ".block" not in s for s in sels): self.assertEqual(list(d), ["color"], sels)
 
     def test_the_word_is_covered(self):
-        top, _, bottom = inset("kinetic", ".block .hug::before")
+        top, _, bottom = inset("kinetic", HUG, shared=True)
         for text in ("\u00caxito", "\u00c0s", "liga\u00e7\u00e3o", "Qgjpy"): self.covers(top, bottom, text)
 
     def test_a_number_is_covered_and_clear_of_its_unit(self):
@@ -92,7 +97,7 @@ class Kinetic(unittest.TestCase):
         script = page("kinetic")
         em, caps, side, most = (float(re.search(p, script).group(1)) for p in
                                 (r"\bEM = ([\d.]+)", r"CAPS_EM = ([\d.]+)", r": EM\) \+ ([\d.]+)", r"word: (\d+)"))
-        self.assertAlmostEqual(side, 2 * inset("kinetic", ".block .hug::before")[1])
+        self.assertAlmostEqual(side, 2 * inset("kinetic", HUG, shared=True)[1])
         f = ImageFont.truetype(os.path.join(FONTS, "Poppins-ExtraBold.ttf"), 1000)
         for name in ("tiktok-vertical", "youtube-horizontal"):
             w = illustration.panel_of(preset.load(os.path.join(ROOT, "presets", name + ".json"))).content[2]
@@ -100,6 +105,12 @@ class Kinetic(unittest.TestCase):
                 size = min(most, (w - 122) // (len(text) * (caps if text.isupper() else em) + side))
                 room = (w - (f.getlength(text) / 1000 - 0.01 * len(text) + side) * size) / 2  # its letter-spacing
                 self.assertGreaterEqual(room, EDGE, (name, text))
+            # a number's block is as wide as its widest digits, all of them (0 to 9 in turn)
+            most_n, side_n = int(re.search(r"number: (\d+)", script).group(1)), 2 * inset("kinetic", WORD + ".acc .n::before")[1]
+            for n in range(1, 11):
+                size = min(most_n, (w - 122) // (n * em + side))
+                widest = max(f.getlength(d * n) for d in "0123456789") / 1000 - 0.01 * n
+                self.assertGreaterEqual((w - (widest + side_n) * size) / 2, EDGE, (name, n))
 
 
 class FlatIcons(unittest.TestCase):

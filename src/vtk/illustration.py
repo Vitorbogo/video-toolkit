@@ -428,7 +428,7 @@ def unread(html, colors, variant, key=False):
         if html.rfind("}", 0, m.start()) >= a:  # in no rule: an inline style, in its tag
             a, b = html.rfind("<", 0, m.start()), html.find(">", m.end())
         selector = html[max(html.rfind(c, 0, max(a, 0)) for c in ("{", "}", "*/")) + 1:max(a, 0)]
-        size = re.search(r"(?<![\w-])font(?:-size)?:[^;(]*?(?<![\w.])([\d.]+)(px|rem)\b", html[a + 1:b])
+        size = re.search(r"(?<![\w-])font(?:-size)?:[^;(/]*?(?<![\w.])([\d.]+)(px|rem)\b", html[a + 1:b])
         large = float(size.group(1)) * (16 if size.group(2) == "rem" else 1) >= LARGE if size else key
         if slot in ("accent", "accent-text") and prop == "color" and large: use = "key-ink"
         elif slot in brand_mod.TEXT_SLOTS and prop == "color": use = f"{slot}-text"

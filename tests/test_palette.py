@@ -461,6 +461,7 @@ class Illustration(Case):
                                             ("cards", "default", "", False), ("cards", "default", " font-size: 32px;", False),
                                             ("cards", "default", " font-size: 90px;", True),
                                             ("cards", "default", " font: 800 90px/1 serif;", True),
+                                            ("cards", "default", " font: 800 1em/90px serif;", False),  # 90: the line's height
                                             ("cards", "default", " font-size: 5rem;", True),
                                             ("kinetic", "word", " font-size: 2rem;", False),
                                             # as if not stated: unread() does not work out a function

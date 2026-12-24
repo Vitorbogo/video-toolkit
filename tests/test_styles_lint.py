@@ -15,6 +15,7 @@ import screens_node
 from vtk import brand, illustration, palette, preset
 
 INK, MUTED, ACCENT = "#1D1D1A", "#64645C", "#FFC021"  # presets/palettes/light.json
+NUMBER = '<span class="n">%s</span> <span class="unit">horas</span>*'
 PRESETS = [os.path.join(illustration.ROOT, "presets", n + ".json") for n in ("tiktok-vertical", "youtube-horizontal")]
 # seconds of each bundled variant's example with something moving, no two alike
 MOVING = {
@@ -96,17 +97,45 @@ class StylesLint(unittest.TestCase):
                 self.assertLessEqual(abs(middle).max(), 2)
 
     def test_a_key_number_on_a_light_ground(self):
-        """Its block is around a comma's tail, clear of the unit, and as wide while it counts as at the end."""
-        number = '<span class="n">%s</span> <span class="unit">horas</span>*'
+        """Its block is around a comma's tail and clear of the unit."""
         with tempfile.TemporaryDirectory() as tmp:
-            img, = self.key_word(tmp, "comma", "light", "word", [number % "3,5"], [6])
+            img, = self.key_word(tmp, "comma", "light", "word", [NUMBER % "3,5"], [6])
             block = self.around(img)[1]
             self.assertIn(self.box(img[block[3] + 4:], MUTED, 8)[1] + 4, range(18, 27))
-            for variant in ("word", "stack"):
-                # from the end of the entrance (0.35 s) to past the count's (0.7 s): 2 digits, then 3
-                frames = self.key_word(tmp, "count-" + variant, "light", variant, [number % "120"], [1.36, 1.4, 6])
+
+    def count(self, variant):
+        """One width of the block from the end of its entrance (0.35 s) on: at 17, 20 and 21, and at 9, 10 and
+        11 (in Poppins a "1" is little more than half a "0"). As high as a number that is not
+        counted ("2,1"), so what sets the width takes no height and is not seen."""
+        lines = ["HH"] * (variant == "stack")  # a line above, to align with
+        at = len(lines) + 1
+        with tempfile.TemporaryDirectory() as tmp:
+            still, = self.key_word(tmp, "still", "light", variant, [*lines, NUMBER % "2,1"], [6])
+            height = self.box(still, ACCENT)[[1, 3]]
+            for number, times in (("21", (0.4, 0.55)), ("11", (0.4, 0.5))):
+                frames = self.key_word(tmp, number, "light", variant, [*lines, NUMBER % number], [*(at + t for t in times), 6])
                 blocks = [self.box(f, ACCENT) for f in frames]
-                for b in blocks[:2]: self.assertLessEqual(abs(b - blocks[2]).max(), 1, variant)
+                for b in blocks: self.assertLessEqual(abs(b - blocks[-1]).max(), 1, (number, blocks))
+                self.assertLessEqual(abs(blocks[-1][[1, 3]] - height).max(), 1, number)
+                words = [self.box(f, INK) for f in frames]
+                for w, b in zip(words, blocks): self.assertTrue((w[:2] > b[:2]).all() and (w[2:] < b[2:]).all(), number)
+                if variant == "word":  # the number in the middle
+                    self.assertLessEqual(abs(words[-1][0] - blocks[-1][0] - blocks[-1][2] + words[-1][2]), 12)
+                else:  # it starts where the line above does, and the unit stays where it is
+                    self.assertLessEqual(abs(words[-1][0] - self.box(frames[-1], MUTED, 8)[0]), 8, number)
+                    for w in words: self.assertLessEqual(abs(w[2] - words[-1][2]), 1, number)
+
+    def test_a_count_in_word(self): self.count("word")
+
+    def test_a_count_in_stack(self): self.count("stack")
+
+    def test_a_full_column_keeps_its_margins(self):
+        """Eight lines, the block's own room among them: 60 px above and below, and an "H" starts 0.145 em (10 px) into
+        its line."""
+        with tempfile.TemporaryDirectory() as tmp:
+            img, = self.key_word(tmp, "full", "light", "stack", ["HH"] * 4 + ["HH*"] + ["HH"] * 3, [11])
+            self.assertGreaterEqual(self.box(img, MUTED, 8)[1], 70)
+            self.assertLessEqual(self.box(img, INK)[3], img.shape[0] - 1 - 70)
 
     def test_the_block_between_two_lines(self):
         """Nothing of the lines around it is on it; what a longer tail or accent would put there is drawn over it."""
@@ -121,10 +150,11 @@ class StylesLint(unittest.TestCase):
                 self.assertEqual(on, [name == "over"] * 2, name)
 
     def test_a_long_key_word_in_capitals(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            img, = self.key_word(tmp, "caps", "light", "word", ["COMUNICA\u00c7\u00c3O*"], [6])
-            block = self.around(img)[1]
-            self.assertGreaterEqual(min(block[0], img.shape[1] - 1 - block[2]), 30)
+        for variant in ("word", "stack"):
+            with self.subTest(variant=variant), tempfile.TemporaryDirectory() as tmp:
+                img, = self.key_word(tmp, "caps", "light", variant, ["COMUNICA\u00c7\u00c3O*"], [6])
+                block = self.around(img)[1]
+                self.assertGreaterEqual(min(block[0], img.shape[1] - 1 - block[2]), 30)
 
     def bundled(self, tmp):
         """(name, project) of every variant drawn by a bundled script, scaffolded at the vertical panel."""

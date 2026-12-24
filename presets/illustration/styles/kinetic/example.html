@@ -21,8 +21,10 @@
       .block .hug, .block .acc .n, .block[data-variant="stack"] .acc { position: relative; }
       .block .hug::before, .block .acc .n::before, .block[data-variant="stack"] .acc::before {
         content: ""; position: absolute; z-index: -1; inset: -0.2em -0.16em; background: var(--key-fill); }
-      /* the final number, unseen, as wide as the block will be: it stays still while the number counts up */
-      .block .n[data-final]::after { content: attr(data-final); display: block; height: 0; overflow: hidden; visibility: hidden; }
+      /* a number that counts up, unseen, in 0s, in 1s... a line each: the widest sets the block's width, so it is the same
+         from the first number to the last whatever the font (tabular-nums does nothing in one without them, like Poppins) */
+      .block .n[data-shapes]::after { content: attr(data-shapes); display: block; white-space: pre; height: 0;
+                                      visibility: hidden; }
       .n { font-variant-numeric: tabular-nums; }
 
       /* word: one keyword at a time, centred */
@@ -46,7 +48,8 @@
       .block[data-variant="stack"] .acc::before { inset: -0.18em -0.16em -0.2em; }
       .block[data-variant="stack"] .kw:not(.acc) { z-index: 1; }
       .block[data-variant="stack"] .acc .n::before { content: none; }
-      .block[data-variant="stack"] .acc .n[data-final] { display: inline-grid; justify-items: end; }
+      /* a counted number starts where the lines do, and what it leaves of its width is before the unit, which stays put */
+      .block[data-variant="stack"] .acc .n[data-shapes] { display: inline-grid; }
     </style>
   </head>
   <body>
@@ -122,7 +125,7 @@
         const text = n.textContent.trim();
         if (!/^\d+(\.\d+)?$/.test(text)) return;
         const to = Number(text), decimals = (text.split(".")[1] || "").length, v = { x: 0 };
-        if (onBlock(el)) n.dataset.final = text;
+        if (onBlock(el)) n.dataset.shapes = [..."0123456789"].map((d) => text.replace(/\d/g, d)).join("\n");
         n.textContent = (0).toFixed(decimals);
         tl.to(v, { x: to, duration: 0.7, ease: "power1.out",
           onUpdate: () => { n.textContent = v.x.toFixed(decimals); } }, at);
