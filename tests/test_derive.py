@@ -352,6 +352,14 @@ class Create(Case):
         self.assertIn("shots, punch (framing", self.create())
         self.assertNotIn("punch", self.read(1, "edit.json"))
 
+    def test_the_palette_comes_along_and_the_short_can_set_its_own(self):
+        self.write(self.parent, edit=dict(EDIT, palette="graphite"))
+        self.create()
+        self.assertEqual(self.read(1, "edit.json")["palette"], "graphite")
+        media.dump({**self.read(1, "edit.json"), "palette": "light"}, self.parent + "-short-1/edit.json")
+        self.assertIn("kept as the Short has it: palette", self.create(*RANGE, "--n", "1", "--force"))
+        self.assertEqual(self.read(1, "edit.json")["palette"], "light")
+
     def test_every_key_left_behind_has_a_reason(self):
         """A new edit.json key has to be placed: carried, or left behind and why."""
         placed = {*derive.SETTLED, *derive.FRAMING, *derive.OWN, *derive.CARRIED, *derive.SPLIT, "blur", "derived"}

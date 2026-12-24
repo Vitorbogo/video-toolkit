@@ -135,6 +135,13 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             a recording under 3840x2160 or a vertical canvas (src/vtk/preset.py output_scale), and
                             by render.py with an illustration (--panel, drawn at 1920x1080: no upscaling). The
                             preview stays light; the covers stay 1280x720. Left out: the preset's canvas
+  "palette": "graphite"     the video's colors: background, illustrations, hook and caption highlight and outline
+                            together (src/vtk/palette.py). A name in presets/palettes/ or, the author's own, in
+                            profile/<author>/palettes/. Set it when the author wants another look than their brand's
+                            for this video; the covers keep the brand. Left out: the preset's background and captions
+                            and the author's brand. render.py and illustration.py refuse an unknown name, a file with
+                            a missing slot or a bad color, and one next to a canvas.bg, subtitles.highlight or
+                            subtitles.outline_color in the video's own preset.json. cuts.py never reads it
   "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [...], "words": [...], "carried": {...}}  a Short
                             made from a stretch of an edited long video, with no new recording. src/vtk/derive.py writes
                             it, never by hand (form: src/vtk/derived.py). The cuts start from "pieces" and "words", the
@@ -229,6 +236,7 @@ EDIT_KEYS += ("chapters",)  # a long video's (src/vtk/chapters.py): the review b
 EDIT_KEYS += ("shots",)  # checked and placed here for edit-plan.md, drawn by render.py (src/vtk/shots.py)
 EDIT_KEYS += ("punch",)  # listed here (edit-plan.md "Punch-in"), drawn by render.py (src/vtk/punch.py)
 EDIT_KEYS += ("resolution",)  # checked here against the recording, used by render.py's final render (preset.output_scale)
+EDIT_KEYS += ("palette",)  # read by src/vtk/palette.py (render.py, variants.py, illustration.py), not here
 EDIT_KEYS += ("derived",)  # a Short made from a long video (src/vtk/derived.py), written by src/vtk/derive.py
 # a derived Short: the keys that only steer the automatic cuts, which don't run on it, and a long video's own
 DERIVED_REFUSES = ("keep", "pause", "style", "pauses", "stutters", "retakes", "voiced_gaps", *PRESET_LISTS, "chapters",

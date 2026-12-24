@@ -43,7 +43,7 @@ rounded, gives the same words. The range is then widened to what the parent keep
 
 Create: videos/<long>-short-<n>/, beside the parent's folder; n = the first free number, or --n. Four files:
   - edit.json: "derived" (src/vtk/derived.py: the parent, the range, the parent's pieces and words in it), and from the parent
-    "author", "lang", "level", "replace", "punch": false, its "blur" items in the range or derived.BLUR_PAD s around it
+    "author", "lang", "level", "replace", "palette", "punch": false, its "blur" items in the range or derived.BLUR_PAD s around it
     (sensitive data on screen: an "outro" or a J/L-cut the Short adds later can show a little more than the range), and
     its "jcut"/"lcut" items whose join is in the range. The rest stays behind, and is printed: cuts, trims and pauses
     are already in the pieces, the framing was judged on 16:9, the chapters and lengths are the long video's own;
@@ -75,7 +75,7 @@ WT_SLACK = 0.0006  # s: plan.json rounds word starts to 1 ms
 FACE_FRAMES = 30  # most frames measured for the face: one every 2 s of a 60 s Short, about 2 s of work on an Apple M4
 FACE_EVERY = 0.5  # s between two of them, at least
 FACE_JOBS = 4     # frames read at once: each opens the recording and the model again (~0.16 s one by one)
-CARRIED = ("author", "lang", "level", "replace")  # whole; "blur", "jcut", "lcut" and "punch": false, in part
+CARRIED = ("author", "lang", "level", "replace", "palette")  # whole; "blur", "jcut", "lcut" and "punch": false, in part
 SPLIT = ("jcut", "lcut")
 # the parent's edit.json keys left behind -> why. A key in none of them is the long video's own too
 SETTLED = ("cut", "keep", "trim", "pause", "intro", "outro", *cuts.PRESET_LISTS, "style", "pauses", "stutters",
