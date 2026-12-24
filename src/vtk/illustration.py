@@ -13,7 +13,8 @@
 change, #root and the clips that last all of it, and touches nothing else (what appears when is the timeline's, or
 content.js's, to change), but names on stderr the clips that start later and ran to the old end; `recolor` gives it the video's colors as they are
 now (edit.json "palette", src/vtk/palette.py): only the colors of its assets/brand.css, each printed old -> new, every
-other byte of the project kept, and the illustration.mp4 drawn in the old ones moved to illustration.old-N.mp4; `previews` (contact sheets of every
+other byte of the project kept, and the illustration.mp4 drawn in the old ones moved to illustration.old-N.mp4 (it names the
+lines of index.html that keep a color of their own); `previews` (contact sheets of every
 style x variant in the author's brand, or in it with --palette's colors, one contact sheet each) renders them for review; `check` renders
 every style x variant, puts it in a video with render.py --panel (a stand-in gray recording, one piece,
 no captions) and fails when the panel's edge differs from canvas.bg (it shows as a box), the content box is
@@ -53,6 +54,9 @@ BOARDS = {"white": "#FFFFFF", "black": "#161616"}
 INKS = {"light": "#1A1A1A", "dark": "#F5F5F5"}
 ROOT_TAG = re.compile(r'<[^>]*(?<![\w-])id="root"[^>]*>')
 TIMED_TAG = re.compile(r'<[^>]*(?<![\w-])data-duration="[^"]*"[^>]*>')
+# a literal color as the value of a property or an attribute (`: #FFF`, `="rgb(`); not a link (href="#fade") nor url(#fade)
+OWN_COLOR = re.compile(r"(?i)(?<!href)[:=]\s*[\"']?[^;{}\"'<>]*?(?:(?<!url\()#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b"
+                       r"|\b(?:rgb|hsl)a?\()|(?::|(?:fill|stroke)=)\s*[\"']?(?:[^;{}\"'<>]*\s)?(?:white|black)\s*(?:[;}\"'!]|$)")
 HEADINGS = ["Fits", "Doesn't fit", "Structure", "Motion", "Variants", "Assets", "Gotchas"]
 # check: the panel's edge against the frame around it. Both sides pass through the same yuv420 encode, so a panel
 # whose background is canvas.bg measures 0 (videos/grilling: 0.0 on every channel); 2 leaves room for the scaler.
@@ -144,9 +148,10 @@ def available_variants(style, brand):
     return vs
 
 
-def run_hf(args, cwd):
-    """HyperFrames with its output on stderr (fd 2), so stdout carries only this script's results."""
-    subprocess.run(HF + args, cwd=cwd, check=True, stdout=2)
+def run_hf(args, cwd, quiet=False):
+    """HyperFrames with its output on stderr (fd 2), so stdout carries only this script's results. quiet: nothing shown,
+    the output in the CalledProcessError."""
+    subprocess.run(HF + args, cwd=cwd, check=True, **({"capture_output": True, "text": True} if quiet else {"stdout": 2}))
 
 
 def board_vars(brand, style, variant):
@@ -440,6 +445,12 @@ def unread(html, colors, variant, key=False):
     return out
 
 
+def own_colors(html):
+    """The lines (from 1) where a page sets a color of its own (hex, rgb(), hsl(), white, black) in a rule, an attribute or
+    the script, which no palette changes. Other color names are not seen."""
+    return [n for n, line in enumerate(html.splitlines(), 1) if OWN_COLOR.search(line)]
+
+
 def recolor(name):
     """A video's project in the video's colors as they are now (its palette, else the author's brand): the colors in
     assets/brand.css, in place (brand.recolor_css), and the record of them in style.json; never the content. Prints each
@@ -470,6 +481,8 @@ def recolor(name):
                         if use == "key-ink" else ("which doesn't read there", f"--{use}"))
             print(f"warning: index.html:{n} draws in --{slot}, {why} in these colors: use {use}: "
                   f"{html.splitlines()[n - 1].strip()}", file=sys.stderr)
+        for n in own_colors(html):
+            print(f"warning: index.html:{n} has a color of its own, which stays: {html.splitlines()[n - 1].strip()}", file=sys.stderr)
     return path
 
 

@@ -14,7 +14,7 @@ import media
 from media import dump
 from vtk import authors, brand, ff, illustration, palette, preset, render, thumb, variants, video
 
-SHIPPED = ("black", "graphite", "light", "navy")
+SHIPPED = ("graphite", "black", "light", "navy")  # in the order an author is shown them
 SLOTS = ("ground", "surface", "line", "ink", "muted", "accent", "success", "danger")
 VERTICAL, HORIZONTAL = (os.path.join(ROOT, "presets", f"{n}.json") for n in ("tiktok-vertical", "youtube-horizontal"))
 HOOK = {"text": "Nobody tells you", "style": "boxed", "until": 0.5}
@@ -65,7 +65,7 @@ class Case(unittest.TestCase):
 
 class Shipped(Case):
     def test_the_four_and_their_slots(self):
-        self.assertEqual(palette.names(), sorted(SHIPPED))
+        self.assertEqual(palette.names(), list(SHIPPED))
         for n in SHIPPED: self.assertEqual(set(palette.load(n)) - {"accent_text"}, set(SLOTS), n)
 
     def test_only_light_moves_the_accent_for_text(self):
@@ -125,7 +125,7 @@ class Order(Case):
         self.own("sand", ground="#201810"); self.own("x", author="bia")
         self.assertEqual(palette.of_video(self.video({"author": "ana", "palette": "sand"})).ground, "#201810")
         msg = self.refused(palette.of_video, self.video({"author": "bia", "palette": "sand"}))
-        self.assertIn("'sand'", msg); self.assertIn("black, graphite, light, navy, x", msg)
+        self.assertIn("'sand'", msg); self.assertIn("graphite, black, light, navy, x", msg)
 
 
     def test_the_authors_file_wins_over_a_shipped_one_of_the_same_name(self):
@@ -473,6 +473,18 @@ class Illustration(Case):
                 self.assertEqual(said, ["2"] if named else [])
                 self.video({"palette": "navy"}); self.assertNotIn("draws in", self.recolor()[1])
                 shutil.rmtree(v.path("illustration"))
+
+    def test_recolor_names_the_colors_a_page_has_of_its_own(self):
+        own = ["color: #fff;", "background:rgba(0, 0, 0, .4);", 'tl.to(".a", { color: "#FF0000" });', '<path fill="#1a2b3c">',
+               "background: linear-gradient(#123456, var(--ink));", "color: white;", "border: 2px solid hsl(3 4% 5%);"]
+        brand_only = ["#fade { color: var(--ink); }", 'gsap.set("#bad", { x: 3 });', '<a href="#add">', '<b fill="url(#fade)">',
+                      "white-space: nowrap;", "<p>note: 12 white pages</p>", "color: color-mix(in srgb, var(--ink) 20%, transparent);"]
+        self.assertEqual(illustration.own_colors("\n".join(own + brand_only)), list(range(1, len(own) + 1)))
+        v = self.made({}, now={"palette": "light"}); page = v.path("illustration", "index.html")
+        self.assertNotIn("of its own", self.recolor()[1])
+        write(page, text(page) + "\n<style>.a { color: #fff; }</style>")
+        self.assertRegex(self.recolor()[1], r"index\.html:\d+ has a color of its own, which stays: <style>\.a \{ color: #fff; \}")
+        for s in illustration.styles(): self.assertEqual(illustration.own_colors(illustration.example(s)), [], s)
 
     def test_two_inline_styles_on_a_line_are_read_apart(self):
         tag = '<b style="%s">x</b>'
