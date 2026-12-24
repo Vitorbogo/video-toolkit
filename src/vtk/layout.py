@@ -13,6 +13,7 @@ agent confirms the format with the author, then runs again with --format. The pr
   - landscape (or square) and longer than a Short can be (limits.youtube.short_max_duration_s in
     presets/publish.json, 3 min): horizontal;
   - landscape and shorter: none, the author's choice (a Short or a horizontal video).
+An HDR recording is refused first, with the command that makes its SDR copy (src/vtk/color.py).
 The format picks the canvas (vertical 9:16, horizontal 16:9) and so the base presets (BASES); the layout (screen +
 camera or camera only) comes from the picture:
   - portrait: camera only (presets/camera-vertical.json or camera-horizontal.json), with the largest centered crop
@@ -58,7 +59,7 @@ from typing import NamedTuple
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import face, ff, preset, shots, video as workspace
+from vtk import color, face, ff, preset, shots, video as workspace
 
 FORMATS = ("vertical", "horizontal")
 BASES = {  # (format, layout) -> base preset
@@ -266,6 +267,8 @@ def main(argv=None):
         p = ff.probe(a.video)
     except ff.FFmpegError as e:
         raise SystemExit(f"layout: {e}")
+    refused = color.hdr(a.video, p.color)
+    if refused: raise SystemExit(f"layout: {refused}")
     proposed, why = propose(p.w, p.h, p.duration)
     if not a.format:
         print(f"proposed format: {proposed or 'ask the author'} ({why}).")

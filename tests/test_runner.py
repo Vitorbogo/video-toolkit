@@ -180,8 +180,9 @@ class Runner(unittest.TestCase):
 
     def test_the_three_slowest_modules_end_the_run_and_bin_ci_shows_them(self):
         """A test that slows the suite shows up in the push that adds it: bin/ci's green line names the slowest."""
+        # 1 s apart: on a loaded GitHub runner a module that does nothing took 1 s
         nap = lambda s: MARK + "import time\ntime.sleep(%s)\n" % s + PASS
-        self.modules(test_one=nap(1.2), test_two=nap(0.8), test_three=nap(0.4), test_four=PASS)
+        self.modules(test_one=nap(3), test_two=nap(2), test_three=nap(1), test_four=PASS)
         r = self.run_test("-j", "4")
         self.assertEqual(r.returncode, 0, r.stderr)
         lines = r.stderr.splitlines()
@@ -190,10 +191,13 @@ class Runner(unittest.TestCase):
         self.assertEqual([x.split()[0] for x in slowest[0][len("Slowest modules: "):].split(", ")],
                          ["test_one", "test_two", "test_three"])
         self.assertLess(lines.index(slowest[0]), [i for i, l in enumerate(lines) if l.startswith("Ran ")][-1])
-        ci = self.run_ci()
+        self.modules(test_one=PASS, test_two=PASS, test_three=PASS, test_four=PASS)
+        ci = self.run_ci()  # whichever modules its run found the slowest: bin/ci repeats the runner's line, in its log
         self.assertEqual(ci.returncode, 0, ci.stdout + ci.stderr)
-        self.assertRegex(ci.stdout, r"^suite: 12 OK \(skipped=4\) \(slowest: test_one [0-9.]+s, test_two [0-9.]+s, "
-                                    r"test_three [0-9.]+s\)\n$")
+        with open(os.path.join(self.tmp, "repo", ".git", "ci", "suite.log")) as f:
+            said = [l[len("Slowest modules: "):-1] for l in f if l.startswith("Slowest modules: ")]
+        self.assertRegex(said[0], r"^test_\w+ [0-9.]+s, test_\w+ [0-9.]+s, test_\w+ [0-9.]+s$")
+        self.assertEqual(ci.stdout, f"suite: 12 OK (skipped=4) (slowest: {said[0]})\n")
 
     def test_a_module_past_its_time_limit_is_killed_and_fails_the_run(self):
         """A hung test (an ffmpeg waiting on input) must not hold the run, nor git push, forever: --timeout kills its

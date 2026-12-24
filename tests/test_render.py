@@ -218,6 +218,7 @@ NOT_HASHED = {
     "size": "the recording's frame size: hashed through the recording's path, size and mtime",
     "caption": "the caption PNGs: drawn from c's ev/wt, P's subtitles, scale and lang, hashed while captions is True",
     "out": "the file written: its name, never its pixels",
+    "colors": "the recording's and the panel's colour tags: hashed through each file's path, size and mtime",
 }
 READERS = ("get", "setdefault", "pop")  # dict methods that read the one key they are given
 PROJECT = tuple(os.path.join(ROOT, d) + os.sep for d in ("src", "tests"))  # code whose reads are followed
