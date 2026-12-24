@@ -2,7 +2,7 @@
 
 A spreadsheet-like card with a character reacting beside it. Colors and fonts come from the brand
 (`assets/brand.css`): surface for the cards, line for borders, accent for highlights, success for "it worked",
-danger for error or anger.
+danger for error or anger; text in the accent or in success is `--accent-text` / `--success-text`.
 
 ## Fits
 
@@ -24,7 +24,8 @@ danger for error or anger.
 - Cards: `surface` background, `line` 2 px border, 22 px corners (`#sheet`, `.bar`, `.fx`, `table`).
 - Highlight: `.hl`, an `accent` border with a 22% `accent` fill (`color-mix`), over the value being talked about.
 - Characters and reactions: Fluent Emoji 3D images (`#boss`: `#worker`, `#angry`, `#anger`).
-- Result line: `#fast`, in `success`, with `brand-title`.
+- Formula and total: `#formula` and `tr.total`, in `--accent-text`.
+- Result line: `#fast`, in `--success-text`, with `brand-title`.
 
 ## Motion
 

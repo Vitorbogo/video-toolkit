@@ -498,6 +498,12 @@ class AccentInk(unittest.TestCase):
     def test_other_styles_have_none(self):
         self.assertEqual(self.ink("#141B2D", style="cards"), ({}, ""))
 
+    def test_a_style_that_asks_for_it_in_its_page(self):
+        """flat-icons' key tile: the ground on the default accent, the ink on a light palette's."""
+        self.assertEqual(self.ink("#141B2D", style="flat-icons"), ({"accent-ink": "#141B2D"}, ""))
+        v, _ = self.ink("#E6E6E0", style="flat-icons", surface="#FFFFFF", ink="#1D1D1A", accent="#FFC021")
+        self.assertEqual(v, {"accent-ink": "#1D1D1A"})
+
 
 class Panel(unittest.TestCase):
     def test_horizontal_reserves_the_camera(self):
@@ -703,6 +709,7 @@ class CheckVideo(unittest.TestCase):
     def test_name_is_alone(self):
         self.assertIn("--name", self.refused("--name", self.dir, "--style", "cards"))
         self.assertIn("--name", self.refused("--name", self.dir, "--preset", HORIZONTAL))
+        self.assertIn("--name", self.refused("--name", self.dir, "--palette", "light"))
 
 
 class CheckArgs(unittest.TestCase):

@@ -48,9 +48,9 @@ matters is `--accent`, arrows are `--muted`.
 ## Variants
 
 - `outline`: icons alone on the ground, 200 px, Lucide's 2 px stroke scaled up (~17 px); `--ink`, the key icon
-  `--accent`. Light and airy.
+  `--accent-text` (the accent, moved until it reads on the ground). Light and airy.
 - `tile`: the same outline icon (116 px) on a solid rounded tile (200 px, 48 px corners): `--surface` tile with
-  an `--ink` icon, the key tile `--accent` with a `--ground` icon. Heavier, reads like app icons.
+  an `--ink` icon, the key tile `--accent` with an `--accent-ink` icon. Heavier, reads like app icons.
 
 ## Assets
 
@@ -72,6 +72,6 @@ matters is `--accent`, arrows are `--muted`.
   icon, never on the paths.
 - Keep the icon's `stroke-width="2"` and scale the whole `<svg>`: the stroke grows with it and stays consistent
   between icons. A thinner stroke disappears on a phone; a different width per icon looks broken.
-- In `tile`, check the contrast of the key tile: the icon is `--ground` on `--accent`. If the author's accent is
-  dark, put the icon in `--ink` instead.
+- On an accent fill, an icon or text takes `--accent-ink` (black or white, `init` picks the one that reads), never
+  `--ground` or `--ink`: which of those reads changes with the palette.
 - Arrows stay `--muted`; the accent is for the one key icon or tile only, so it keeps meaning "this one".
