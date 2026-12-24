@@ -69,18 +69,21 @@ class Scene:
         return self.hook is not None and f / self.tl.fps < self.hook["until"] - 1e-6
 
     def spoken(self):
-        """The frame in the middle of each caption word; with no caption, of each piece."""
-        mid = [(a + b) / 2 for c in self.tl.captions() for a, b, _ in captions.words((c.x0, c.x1, c.text), c.wt)]
-        mid = mid or [(self.tl.start(i) + self.tl.start(i + 1)) / 2 for i in range(len(self.plan))]
-        return [int(t * self.tl.fps) for t in mid]
+        """[(frame, letters)]: the middle of each caption word, and its length; with no caption, of each piece, and 0."""
+        mid = [((a + b) / 2, sum(map(str.isalpha, w))) for c in self.tl.captions()
+               for a, b, w in captions.words((c.x0, c.x1, c.text), c.wt)]
+        mid = mid or [((self.tl.start(i) + self.tl.start(i + 1)) / 2, 0) for i in range(len(self.plan))]
+        return [(int(t * self.tl.fps), n) for t, n in mid]
 
     def instants(self):
         """(the opening's frame or None, the frames to choose the other from)."""
+        # on a word of one or two letters the captions' accent hardly shows
+        legible = lambda said: [f for f, n in said if n >= 3] or [f for f, _ in said]
         words = self.spoken()
-        shown = [f for f in words if self.view(f) != "camera"] or words
+        shown = legible([w for w in words if self.view(w[0]) != "camera"] or words)
         opening = None
         if self.hook:
-            early = [f for f in words if self.hooked(f)]
+            early = legible([w for w in words if self.hooked(w[0])])
             opening = early[len(early) // 2] if early else int(self.hook["until"] / 2 * self.tl.fps)
         n = min(TRIES, len(shown)) if self.illustrated else 1
         return opening, [shown[(2 * k + 1) * len(shown) // (2 * n)] for k in range(n)]
@@ -92,6 +95,7 @@ class Scene:
         starts = [round(self.tl.start(i) * fps) for i in range(len(self.plan))]
         i = max(i for i, first in enumerate(starts) if first <= f)
         at = self.plan[i]["s"] + (f - starts[i]) / fps
+        at = min(at, timeline.snap(self.plan[i]["e"] - 1 / fps, fps))  # off the grid, a whole frame may not be left
         # that piece alone (a sliver of the one beside it, off the frame grid, can't render), with every piece's blur
         piece = {**self.plan[i], "blur_rec": timeline.blur_boxes(self.plan)}
         plan = timeline.excerpt([piece], at, at + FRAMES / fps, fps)

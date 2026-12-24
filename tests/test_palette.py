@@ -516,6 +516,13 @@ if (a < 3 && b > 2) c = "white"; OWN
         self.assertRegex(self.recolor()[1], r"index\.html:\d+ has a color of its own, which stays: <style>\.a \{ color: #fff; \}")
         for s in illustration.styles(): self.assertEqual(illustration.own_colors(illustration.example(s)), [], s)
 
+    def test_recolor_says_little_of_an_inlined_svg(self):
+        v = self.made({}, now={"palette": "light"}); page = v.path("illustration", "index.html")
+        write(page, text(page) + "\n<svg>" + ('<path fill="#1a2b3c" d="' + "M1 1" * 5000 + '"/>\n') * 25 + "</svg>")
+        said = [line for line in self.recolor()[1].splitlines() if "of its own" in line or "of their own" in line]
+        self.assertEqual(len(said), 11); self.assertLess(max(map(len, said)), 200)
+        self.assertRegex(said[0], r"index\.html:\d+ .*#1a2b3c.*\.\.\.$"); self.assertIn("and 15 more lines", said[-1])
+
     def test_two_inline_styles_on_a_line_are_read_apart(self):
         tag = '<b style="%s">x</b>'
         for styles, found in ((("font-size: 90px; color: var(--accent-text)", "font-size: 20px; color: var(--accent-text)"),

@@ -175,6 +175,14 @@ class Sheet(unittest.TestCase):
         edges = lambda im: sum(abs(a - b) for a, b in zip(im.tobytes(), im.tobytes()[1:]))
         self.assertLess(edges(slide()), edges(sharp) / 2)
 
+    def test_the_last_frame_of_a_piece_off_the_frame_grid(self):
+        """In frames, 6.525 to 44.125: the last of the 38 starts at 43.525, which snaps to 44, an eighth of a frame before
+        the end. And 6.6 to 46.5: half a frame before it."""
+        v = self.made({"author": "bia"})
+        for s, e, at in ((0.2175, 1.4708, "1.24"), (0.22, 1.55, "1.31")):
+            dump([{"s": s, "e": e, "ev": [[0.1, 1.2, "one two"]]}, {"s": 1.6, "e": 3.0, "ev": [[0.2, 1.4, "three"]]}], v.path("plan.json"))
+            self.assertEqual(len(self.run_main("--palettes", "light", "--at", at)[0]), 1)
+
     def test_a_page_with_its_own_colors_is_drawn_and_named(self):
         v = self.made({"author": "bia"}, illustrated=True)
         with open(v.path("illustration", "index.html"), "a", encoding="utf-8") as f: f.write("\n<style>.x { background: #C000C0; }</style>\n")
@@ -224,6 +232,20 @@ class Sheet(unittest.TestCase):
     def test_a_background_in_view_tells_graphite_from_black(self):
         self.made({"author": "bia"})
         self.assertNotIn("look the same", self.run_main("--palettes", "graphite,black")[1])
+
+    def test_alike_looks_at_every_frame_and_a_group_at_every_pair(self):
+        from PIL import Image
+        flat = lambda level: Image.new("RGB", (100, 100), (level,) * 3)
+        self.assertEqual(palette_sheet.groups([("a", [flat(10), flat(10)]), ("b", [flat(10), flat(200)])]), [["a"], ["b"]])
+        for levels in ((10, 16, 22), (16, 10, 22)):  # 10 and 22 are apart, 16 is near both
+            self.assertEqual(palette_sheet.groups([(n, [flat(x)]) for n, x in zip("abc", levels)]), [["a", "b"], ["c"]])
+
+    def test_a_word_of_one_or_two_letters_is_left_for_a_longer_one(self):
+        v = self.made({"author": "bia"})
+        for text, near in (("we ask for a big table", 1.4), ("it is a go", 0.8)):  # "big", not the middle "a"; the middle "a"
+            starts = [0.1 + 0.3 * k for k in range(len(text.split()))]
+            dump([{"s": 0.2, "e": 2.6, "ev": [[0.1, 0.1 + 0.3 * len(starts), text]], "wt": [starts]}], v.path("plan.json"))
+            self.assertAlmostEqual(float(re.search(r"at ([\d.]+) s", self.run_main("--palettes", "light")[1]).group(1)), near, delta=0.06, msg=text)
 
     def test_two_frames_side_by_side_when_tall_and_stacked_when_wide(self):
         self.made({"author": "bia", "hook": HOOK}, illustrated=True); self.run_main()
