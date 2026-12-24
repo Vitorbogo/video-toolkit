@@ -92,7 +92,8 @@ included, before cropping camera and slide. An old plan's "blur" (t0/t1 from the
 
 Before rendering, checks the recording (ff.probe, which reads a rotated recording upright): resolution equal to the preset's source.w/h (when present) and
 crops/boxes inside the frame, and the camera crop of its box's shape (camera_shape: camera only, an explicit box, the
-views drawn).
+views drawn). An HDR recording is refused with the command that makes its SDR copy, and the recording and the --panel
+are brought to bt709, which every clip is tagged with (src/vtk/color.py).
 
 In code: render_plan(plan, P, video, out, scale=, crf=, budget=, camera_filter=, panel=, lang=, shots=, burn=, punch=,
 cues=, chapters=, chapter=, jobs=) -> RenderResult (what was rendered, final.mov or None); every problem raises
@@ -129,6 +130,7 @@ if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
 from vtk import preset, video as workspace
 from vtk import authors, brand as brand_mod, captions, ff, hook as hook_mod, look, srt, timeline, transitions
+from vtk import color as color_mod
 from vtk import lang as lng
 from vtk import levels
 from vtk import shots as shots_mod
@@ -139,7 +141,7 @@ EYE_LINE = 0.38  # eyes at this height of the camera frame: zoom grows from it
 MAX_ZOOM = punch_mod.MAX_SCALE  # above this the zoom is too noticeable
 STRETCH_PX = 2  # a camera crop this many px off its box's shape still passes (even-pixel rounding)
 AR = 48000  # clip audio: 16-bit PCM, 48 kHz
-VERSION = 5  # changes when the way of rendering changes: forces the clips to be redone
+VERSION = 6  # changes when the way of rendering changes: forces the clips to be redone
 CLIPS = "clips"  # in --out: every clip by its key (clip_key), with its caption and hook images
 KEY_RE = re.compile(r"^([0-9a-f]{16})[.-]")  # a file of clips/ and the clip it belongs to
 OLD_RE = re.compile(r"^c\d+(-clean)?(\.mov|\.json|\.mov\.part|\.ass|\.mp4|\.z|-cap[-.].*|-hook\.png)$")  # before #112
@@ -221,11 +223,12 @@ def camera_shape(P, used=None):
             "slide": bool(used & {"pip", "screen"})}
 
 
-def check_source(S, size, plan, shapes=(), slide=True):
+def check_source(S, size, plan, shapes=(), slide=True, hdr=None):
     """List of problems: resolution different from source.w/h, crop or blur box outside the frame. shapes: the (w, h)
     boxes the camera crop is scaled into (camera_shape): a camera_crop of another shape is a problem (it would
-    stretch). slide False (no clip draws the screen: a camera-only preset): slide_crop is not read."""
-    W, H = size; errs = []
+    stretch). slide False (no clip draws the screen: a camera-only preset): slide_crop is not read. hdr: color.hdr's
+    refusal of the recording, first in the list (None: not HDR)."""
+    W, H = size; errs = [hdr] if hdr else []
     if "w" in S and "h" in S and (S["w"], S["h"]) != (W, H):
         errs.append(f"the recording is {W}x{H}, but the preset expects {S['w']}x{S['h']} (source.w/h). "
                     "Use/measure a preset for this recording (videos/<name>/preset.json).")
@@ -322,7 +325,8 @@ def framed(w, h, fps, frame):
     return cam, ring
 
 
-def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None, hook=None):
+def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, panel=None, hook=None,
+             colors=(ff.Color(), ff.Color())):
     """ff.run arguments of the picture-only clip of nq frames. c = {"s": camera source start, "ev", "wt", "blur"} plus, when the slide comes
     from another moment of the recording (J-cut on one area only), "ss" (slide source start) and "bs" (its blur), and
     on a preset with views (src/vtk/shots.py) "view" ("pip", "camera", "screen") and, on a pip, "frame".
@@ -330,7 +334,8 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     same picture ([t2]) without them.
     panel = (illustration video, start of this clip in the final video) or None: in place of the cropped slide.
     hook = (hook PNG, its y on the canvas, the clip time it ends at) or None: drawn over the captioned picture until
-    then (src/vtk/hook.py); the clean clip never gets one."""
+    then (src/vtk/hook.py); the clean clip never gets one.
+    colors = (the recording's, the panel's) ff.Color: each is brought to bt709 as it is decoded (src/vtk/color.py)."""
     even = lambda x: int(round(x * scale / 2)) * 2
     cv, L, S = P["canvas"], P["layout"], P["source"]
     fps = cv["fps"]; W, H = even(cv["w"]), even(cv["h"])
@@ -346,7 +351,7 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     bg, src = blur_graph(c.get("blur", []), size)
     D = nq / fps
     apart = slide_on and not panel and c.get("ss") is not None and abs(c["ss"] - c["s"]) > 1e-4
-    grab = lambda: f"setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
+    grab = lambda k: f"{color_mod.to_bt709(colors[k])},setpts=PTS-STARTPTS,fps={fps},tpad=stop_mode=clone:stop_duration=1"
     ix = 1 if caption is None else 2  # the panel's or the slide's own input: after the caption list, when there is one
     own = cam_on or not (panel or apart)  # the recording at the clip's own time is drawn (input 0, [v0])
     if not slide_on:  # camera only, or the "camera" view: the camera alone on the canvas (no panel then)
@@ -356,10 +361,10 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
         sw, sh, sx, sy = S["slide_crop"]
         camera = f"[{src}]{cam}" if cam_on else ""
         if panel:
-            slide = f"{camera}[{ix}:v]{grab()},scale={sl_w}:{sl_h}[sl];"
+            slide = f"{camera}[{ix}:v]{grab(1)},scale={sl_w}:{sl_h}[sl];"
         elif apart:  # slide from another moment of the recording: its own input and its own blur
             bs, ssrc = blur_graph(c.get("bs", []), size, "w0", "s")
-            slide = f"{camera}[{ix}:v]{grab()}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
+            slide = f"{camera}[{ix}:v]{grab(0)}[w0];{bs}[{ssrc}]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         elif cam_on:
             slide = f"[{src}]split=2[a][b];[a]{cam}[b]crop={sw}:{sh}:{sx}:{sy},scale={sl_w}:{sl_h}[sl];"
         else:  # the "screen" view: the slide alone
@@ -374,16 +379,17 @@ def clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, out, pane
     extra = (["-ss", f"{panel[1]:.4f}", "-t", f"{D + 0.5:.3f}", "-i", panel[0]] if panel and slide_on else
              ["-ss", f"{c['ss']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video] if apart else [])
     fg = (f"color=c={cv['bg']}:s={W}x{H}:r={fps}[bg];"
-          + (f"[0:v]{grab()}[v0];{bg}" if own else "") + pic + ("" if caption is None else
+          + (f"[0:v]{grab(0)}[v0];{bg}" if own else "") + pic + ("" if caption is None else
           f"[1:v]fps={fps},format=rgba[cap];[t2][cap]overlay=0:{H - even(P['subtitles']['margin_v']) - caption[1]}:eof_action=pass[v]"))
     last = "t2" if caption is None else "v"
     if hook and caption is not None:  # its own input, after the caption list and the panel's or the slide's
         hi = 2 + (1 if extra else 0)
         fg += f";[{hi}:v]format=rgba[hk];[v][hk]overlay=0:{hook[1]}:enable='lt(t,{hook[2]:.4f})'[vh]"
         extra = extra + ["-loop", "1", "-framerate", str(fps), "-t", f"{D + 0.5:.3f}", "-i", hook[0]]; last = "vh"
+    fg = f"{fg.rstrip(';')};[{last}]{color_mod.TAG}[out]"  # again: the background under it all has no primaries or transfer
     return ["-y", "-ss", f"{c['s']:.4f}", "-t", f"{D + 0.5:.3f}", "-i", video,
             *([] if caption is None else ["-f", "concat", "-safe", "0", "-i", caption[0]]), *extra,
-            "-filter_complex", fg, "-map", f"[{last}]", "-an", "-frames:v", str(nq),
+            "-filter_complex", fg, "-map", "[out]", "-an", "-frames:v", str(nq),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf), "-pix_fmt", "yuv420p", "-r", str(fps), "-f", "mov", out]
 
 
@@ -632,6 +638,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                               "(it writes \"camera\").")
     try:
         p = ff.probe(video); size = (p.w, p.h)
+        colors = (p.color, ff.probe(panel).color if panel else ff.Color())
     except ff.FFmpegError as e:
         raise RenderError(f"render: {e}")
     if preset.kind(P) == "long" and round(p.fps) != fps:
@@ -651,9 +658,9 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                                     else punch_mod.scales(tl, P, switches, punch, zoomed, cues))
     except punch_mod.PunchError as e:
         raise RenderError(f"render: {e}")
-    errs = check_source(P["source"], size, plan, **camera_shape(P, used))
+    errs = check_source(P["source"], size, plan, hdr=color_mod.hdr(video, p.color), **camera_shape(P, used))
     if errs:
-        raise RenderError("render: the recording doesn't match the preset:\n  " + "\n  ".join(errs))
+        raise RenderError("render: this recording can't be rendered as it is:\n  " + "\n  ".join(errs))
     try:
         captions.check_font(P["subtitles"])
     except SystemExit as e:
@@ -735,7 +742,7 @@ def render_plan(plan, P, video, out, *, scale=1.0, crf="20", budget=math.inf, ca
                 drawn = (png, y, ends[n])
             try:
                 ff.run(clip_cmd(c, nq, z, P, size, cam_extra, scale, crf, video, caption, base + ".mov.part",
-                                (panel, start) if panel else None, drawn), cwd=out)
+                                (panel, start) if panel else None, drawn, colors), cwd=out)
             except ff.FFmpegError as e:
                 if os.path.exists(base + ".mov.part"): os.remove(base + ".mov.part")
                 raise RenderError(f"render: clip {n}{' (clean)' if tag else ''}: {e}")

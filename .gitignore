@@ -1,6 +1,8 @@
 # media and models never go into git. [mM][oO][vV] catches .MOV too: on macOS (core.ignorecase) it makes no
 # difference, but on another system "RECORDING.MOV" would slip past "*.mov"
 *.[mM][oO][vV]
+# a .mov still being written (src/vtk/color.py, render.py)
+*.[mM][oO][vV].part
 *.[mM][pP]4
 *.[mM]4[vV]
 *.[mM][kK][vV]

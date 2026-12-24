@@ -21,16 +21,18 @@ Sheet:
   bin/py src/vtk/look.py --name <name> --at 5,30 --lut profile/<author>/luts/a.cube --lut profile/<author>/luts/b.cube
 One row per time, one column per camera_filter look of the preset (each --lut adds a column, the LUT alone), on the
 camera crop of the preset. Output: videos/<name>/looks.jpg (or --out). The recording comes from transcript.json
-(or --video, e.g. the SDR copy of an HDR recording).
+(or --video), brought to bt709 as render.py does (src/vtk/color.py).
 """
 import argparse, hashlib, os, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if os.path.join(ROOT, "src") not in sys.path:
     sys.path.insert(0, os.path.join(ROOT, "src"))
-from vtk import ff, preset
+from vtk import color, ff, preset
 from vtk import video as workspace
 
+# the sheet's last step: swscale's default yuv to rgb is 2 levels off on a Mac and up to 4 on Linux x86
+TO_RGB = "scale=flags=accurate_rnd+full_chroma_int,format=rgb24"
 KEYS = ("lut", "lut_mix", "temperature", "vibrance", "filters")
 
 
@@ -138,6 +140,7 @@ def sheet(video, P, times, entries, out_jpg, width=320):
     d = ImageDraw.Draw(img)
     try: font = ImageFont.truetype(os.path.join(ROOT, P["subtitles"]["font_file"]), 22)
     except (OSError, KeyError): font = ImageFont.load_default()
+    to_bt709 = color.to_bt709(ff.probe(video).color)
     with tempfile.TemporaryDirectory() as tmp:
         for col, (label, entry) in enumerate(entries):
             mark = " *" if label == P.get("camera_filter", {}).get("mode") else ""
@@ -145,7 +148,7 @@ def sheet(video, P, times, entries, out_jpg, width=320):
             extra = chain(entry, tmp, label)
             for row, t in enumerate(times):
                 png = os.path.join(tmp, f"{col}-{row}.png")
-                vf = f"crop={cw}:{ch}:{cx}:{cy},scale={width}:{h}" + ("," + extra if extra else "")
+                vf = f"{to_bt709},crop={cw}:{ch}:{cx}:{cy},scale={width}:{h}" + ("," + extra if extra else "") + "," + TO_RGB
                 ff.run(["-y", "-ss", f"{t:.3f}", "-i", os.path.abspath(video), "-frames:v", "1", "-vf", vf, png],
                        cwd=tmp)
                 with Image.open(png) as im: img.paste(im.convert("RGB"), (col * width, label_h + row * h))

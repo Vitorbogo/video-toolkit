@@ -25,8 +25,12 @@ class Real(unittest.TestCase):
         p = ff.probe(self.video)
         self.assertEqual((p.w, p.h, p.fps), (320, 240, 30.0))
         self.assertAlmostEqual(p.duration, 2.0, delta=0.05)
-        w, h, dur, fps = p  # unpacks like engine's old tuple
-        self.assertEqual((w, h), (320, 240))
+        self.assertEqual(p.color, ff.Color("", "", "", ""))  # libx264 from testsrc2: no tags
+
+    def test_probe_reads_the_colour_tags(self):
+        tagged = media.recording(os.path.join(self.d, "hlg.mov"), d=0.2, video="testsrc2=s=64x48:r=30:d=0.2,setparams="
+                                 "colorspace=bt2020nc:range=limited:color_trc=arib-std-b67:color_primaries=bt2020")
+        self.assertEqual(ff.probe(tagged).color, ff.Color("bt2020nc", "tv", "arib-std-b67", "bt2020"))
 
     def test_probe_swaps_a_rotated_recording(self):
         rot = os.path.join(self.d, "rot.mov")

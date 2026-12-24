@@ -281,7 +281,8 @@ class Excerpt(unittest.TestCase):
 
 
 class Golden(unittest.TestCase):
-    """render.clips output, pinned before the timeline refactor (#24): no render.VERSION bump while it holds."""
+    """render.clips output, pinned before the timeline refactor (#24): while it holds, the timeline needs no
+    render.VERSION bump."""
 
     def test_render_clips_unchanged(self):
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "golden_clips.json"), encoding="utf-8") as f:
