@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import media
 from media import dump
-from vtk import captions, ff, lang, preset, render
+from vtk import captions, ff, lang, palette, preset, render
 
 VERT = preset.load(os.path.join(ROOT, "presets/tiktok-vertical.json"))
 YT = preset.load(os.path.join(ROOT, "presets/youtube-horizontal.json"))
@@ -111,6 +111,13 @@ class LineOverlay(unittest.TestCase):
             self.assertLess(y1 - y0, sub["size"] * 1.6)  # one line
             self.assertNotIn((0xF5, 0xA6, 0x23), colors)  # no highlight
         self.assertEqual(h, captions.strip_height(sub))
+
+    def test_a_light_palette_leaves_the_highlight_off(self):
+        for own, drawn in (({}, {(0x1D, 0x1D, 0x1A)}), ({"highlight_word": True}, {(0x1D, 0x1D, 0x1A), (0x8F, 0x56, 0x00)})):
+            sub = {**palette.of("presets/youtube-horizontal.json", None, "light").preset["subtitles"], **own}
+            imgs, _ = self.draw(sub, [0.0, 1.5, "Oi tudo bem"], [0.0, 0.5, 1.0])
+            colors = self.ink(imgs[0])[1]
+            self.assertEqual(colors & {(0x1D, 0x1D, 0x1A), (0x8F, 0x56, 0x00), (0xFF, 0xC0, 0x21)}, drawn, own)
 
     def test_highlight_word_draws_the_spoken_word(self):
         sub = dict(YT["subtitles"], highlight_word=True)

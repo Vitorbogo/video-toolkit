@@ -88,8 +88,8 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
      in each item: `[t, "camera"]`) and run again with `--force`.
    - **L-cuts** (the mirror: the next piece's picture comes in under the last words of the one before), only if
      `profile/<author>/brand.md` uses them: same way, from "L-cut candidates", into `"lcut"`.
-   - **Palette** (`"palette"`: one name for the background, the illustrations, the hook and the caption highlight
-     together): when the author asks for another look for this video, or `profile/<author>/brand.md` ("Look") names
+   - **Palette** (`"palette"`: one name for the background, the illustrations, the hook and the captions together;
+     on a light one the captions are dark with a light outline): when the author asks for another look for this video, or `profile/<author>/brand.md` ("Look") names
      the one they use; otherwise leave it out. The names: `presets/palettes/`, and the author's own in
      `profile/<author>/palettes/`. 👀 Show a frame before rendering the whole video: a few seconds with the screen in
      view, `variants.py --name <name> --video RECORDING.mov --range T0,T1 --variants '[{"name": "<palette>"}]'`, and a

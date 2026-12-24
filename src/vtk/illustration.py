@@ -262,10 +262,10 @@ def _rewrite(html, variant, duration, panel):
     return html.replace("{{panel-w}}", str(panel.w)).replace("{{panel-h}}", str(panel.h))
 
 
-def scaffold(project, style, variant, duration, brand, ground, panel, force=False, record=None):
+def scaffold(project, style, variant, duration, brand, ground, panel, force=False, record=None, render=None):
     """Build the project in a sibling temp folder and swap it in only when everything worked. `panel`: its Panel
     (panel_of), the size HyperFrames inits and the example is sized to. `record`: its style.json (None: none, a
-    catalog render).
+    catalog render). `render`: the mp4 made from the project this one replaces, moved aside with it (set_aside).
 
     Every check (variant, contrast, font files) runs before anything is touched; a failure
     later (HyperFrames init, a copy) leaves the existing project as it was and removes the temp folder.
@@ -312,6 +312,7 @@ def scaffold(project, style, variant, duration, brand, ground, panel, force=Fals
         brand_mod.write_css(brand, ground, assets, extra)
         if record is not None: write_record(built, record)
         if os.path.exists(project):
+            if render: set_aside(render, "was drawn from the project this one replaces")
             os.rename(project, old)
         try:
             os.rename(built, project)
@@ -363,7 +364,7 @@ def init(name, style, variant, duration, force=False):
     colors = palette.of_video(v)
     scaffold(project, style, variant, duration, colors.brand, colors.ground, panel, force,
              {"style": style, "variant": variant, "created": datetime.date.today().isoformat(),
-              "drawn": palette.drawn(colors)})
+              "drawn": palette.drawn(colors)}, v.path("illustration.mp4"))
     return project
 
 
@@ -393,12 +394,33 @@ def read_record(project):
     return record
 
 
-def set_aside(mp4):
-    """mp4 moved to the first free <its name>.old-N.mp4 next to it -> that path."""
+def set_aside(mp4, why):
+    """mp4, if there is one, moved to the first free <its name>.old-N.mp4 next to it, and said so with why."""
+    if not os.path.exists(mp4): return
     n = 1
     while os.path.exists(to := f"{os.path.splitext(mp4)[0]}.old-{n}.mp4"): n += 1
     os.rename(mp4, to)
-    return to
+    print(f"{mp4} {why}: moved to {to}; render it again", file=sys.stderr)
+
+
+def unread(html, colors, variant):
+    """[(line, slot, use)]: where a page draws in a slot that has a better one in `colors` (brand.css's variables): text
+    in --accent or --success (their -text), or anything in --ground on an accent fill (--accent-ink). A rule only
+    another variant takes is left out."""
+    out = []
+    for m in re.finditer(r"(?<![\w-])(color|fill|stroke):\s*var\(--([\w-]+)\)", html):
+        prop, slot = m.groups()
+        a, b = html.rfind("{", 0, m.start()), html.find("}", m.end())
+        if html.rfind("}", 0, m.start()) > a:  # in no rule: an inline style, on its line
+            a, b = html.rfind("\n", 0, m.start()), html.find("\n", m.end())
+        selector = html[max(html.rfind(c, 0, max(a, 0)) for c in ("{", "}", "*/")) + 1:max(a, 0)]
+        if slot in brand_mod.TEXT_SLOTS and prop == "color": use = f"{slot}-text"
+        elif slot == "ground" and re.search(r"background(-color)?:\s*var\(--accent\)", html[a + 1:b]): use = "accent-ink"
+        else: continue
+        named = [re.findall(r'\[data-variant="?([\w-]+)', s) for s in selector.split(",")]
+        if colors.get(use, colors[slot]) != colors[slot] and not all(v and variant not in v for v in named):
+            out.append((html.count("\n", 0, m.start()) + 1, slot, use))
+    return out
 
 
 def recolor(name):
@@ -418,21 +440,17 @@ def recolor(name):
     css, changed = brand_mod.recolor_css(old, want, path)
     now, was, mp4 = palette.drawn(colors), record.get("drawn"), v.path("illustration.mp4")
     redrawn = any(before for before, _ in changed.values()) or (isinstance(was, dict) and was.get("colors") != now["colors"])
-    if redrawn and os.path.exists(mp4):
-        print(f"{mp4} is in the old colors: moved to {set_aside(mp4)}; render it again", file=sys.stderr)
+    if redrawn: set_aside(mp4, "is in the old colors")
     if changed: write_whole(path, css)
     write_record(project, {**record, "drawn": now})
     for name, (before, after) in changed.items():
         print(f"--{name}: {before or '(none)'} -> {after}")
     page = os.path.join(project, "index.html")
     if os.path.exists(page):
-        with open(page, encoding="utf-8") as f: lines = f.read().splitlines()
-        for slot in brand_mod.TEXT_SLOTS:
-            if want[slot] == want[f"{slot}-text"]: continue
-            for n, line in enumerate(lines, 1):
-                if re.search(rf"(?<![\w-])color:\s*var\(--{slot}\)", line):
-                    print(f"warning: index.html:{n} writes in --{slot}, which is not this palette's text color: use "
-                          f"--{slot}-text there: {line.strip()}", file=sys.stderr)
+        with open(page, encoding="utf-8") as f: html = f.read()
+        for n, slot, use in unread(html, want, record["variant"]):
+            print(f"warning: index.html:{n} draws in --{slot}, which doesn't read there in these colors: use --{use}: "
+                  f"{html.splitlines()[n - 1].strip()}", file=sys.stderr)
     return path
 
 

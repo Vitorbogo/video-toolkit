@@ -69,7 +69,8 @@ is fine. A `rejected` style or variant is never proposed.
    machine downloads its packages (needs internet that once). An
    unknown style or variant stops it with the list of valid ones, and so does a camera-only preset (no panel). A contrast warning (whiteboard, `screens`): say it to the author and follow
    the style's gotcha. Redoing the project from scratch: `--force` (it replaces the old one, only once the new one
-   is fully built: a failed check or HyperFrames error leaves the old one untouched).
+   is fully built: a failed check or HyperFrames error leaves the old one untouched; its `illustration.mp4` is moved to
+   `illustration.old-N.mp4`).
 3. **Write the animation.** With a `content.js` in the project (`screens`), that is the only file to edit: the
    approved texts and their times from `marks`; the rest of this step is already done. Otherwise, replace the
    example's content in `index.html` with the approved list, keeping the
@@ -116,8 +117,8 @@ animation over.
 - **The palette changed after `init`.** `bin/py src/vtk/illustration.py recolor --name <name>` puts the video's colors in
   `assets/brand.css`, prints each one it changed and leaves the rest alone, your edits of that file included (never
   `init --force`); the old `illustration.mp4` is moved to `illustration.old-N.mp4`. Then snapshot and render again
-  (steps 4 and 5). `check --name` and `render.py --panel` refuse an illustration drawn in the old colors. A warning naming a line of
-  `index.html` is text still in `--accent` or `--success`: give it the `-text` one.
+  (steps 4 and 5). `check --name` and `render.py --panel` refuse an illustration drawn in the old colors. A warning names a line of `index.html` still drawn in a
+  color that doesn't read in the new ones, and the variable to use there.
 - **GSAP only from** `https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js`, as the examples load it.
   HyperFrames 0.9.16 serves its bundled copy for that exact URL, so it renders offline. Never copy `gsap.min.js`
   into the project (its license is not open source).

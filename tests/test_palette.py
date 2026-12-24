@@ -3,7 +3,7 @@ doesn't, the refusals, and that a video without one renders under the same cache
 
     bin/test tests.test_palette
 """
-import contextlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, re, shutil, sys, tempfile, unittest
 from types import SimpleNamespace
 from unittest import mock
 
@@ -109,11 +109,15 @@ class Order(Case):
         self.assertEqual({"ground": c.ground, **c.brand["colors"]}, palette.load("graphite"))
         self.assertEqual((c.brand["fonts"]["title"]["family"], c.brand["styles"]), ("Mine", without.brand["styles"]))
 
-    def test_the_captions_follow_it_and_stay_light_on_dark(self):
-        for name, outline in (("graphite", "#161615"), ("light", "#1D1D1A")):  # the ground; on light, the ink
-            sub = palette.of(VERTICAL, None, name).preset["subtitles"]
-            self.assertEqual((sub["color"], sub["highlight"], sub["outline_color"]),
-                             ("#FFFFFF", palette.load(name)["accent"], outline))
+    def test_the_captions_are_light_on_a_dark_palette_and_dark_on_a_light_one(self):
+        """By ground against ink, not by name: "sand" is a light one with no accent_text, so its accent moved to read."""
+        self.own("sand", ground="#F0E6D0", surface="#FFFDF8", ink="#201810", muted="#5A4A38", accent="#FFC021")
+        moved = brand.readable("#FFC021", "#201810", ("#F0E6D0", "#FFFDF8"))
+        for name, look in (("navy", ("#FFFFFF", "#F5A623", "#141B2D")), ("graphite", ("#FFFFFF", "#F5A623", "#161615")),
+                           ("black", ("#FFFFFF", "#F5A623", palette.load("black")["ground"])),
+                           ("light", ("#1D1D1A", "#8F5600", "#FFFFFF")), ("sand", ("#201810", moved, "#FFFDF8"))):
+            sub = palette.of(VERTICAL, "ana", name).preset["subtitles"]
+            self.assertEqual((sub["color"], sub["highlight"], sub["outline_color"]), look, name)
             self.assertTrue(sub["descender_room"])  # another outline than the ground: it must not be cut
         self.assertNotIn("descender_room", palette.of(VERTICAL).preset["subtitles"])
 
@@ -179,6 +183,9 @@ class Refusals(Case):
             msg = self.refused(palette.of_video, self.video({"palette": "black"}, own))
             for part in ('"palette" "black"', key, os.path.join("clip", "preset.json")): self.assertIn(part, msg)
             palette.of_video(self.video({}, own))  # no palette: the preset's own color stands
+        own = {"base": base, "subtitles": {"color": "#FFEE00"}}  # a light palette sets it, a dark one doesn't
+        self.assertIn("subtitles.color", self.refused(palette.of_video, self.video({"palette": "light"}, own)))
+        self.assertEqual(palette.of_video(self.video({"palette": "black"}, own)).preset["subtitles"]["color"], "#FFEE00")
         whole = preset.load(VERTICAL)  # copied whole, with no "base": all of it is the video's own
         self.assertIn("canvas.bg", self.refused(palette.of_video, self.video({"palette": "black"}, whole)))
         mid = os.path.join(self.tmp, "mid.json")  # one between the video's and the shipped base counts too
@@ -237,7 +244,7 @@ class Main(Case):
                 c = self.main(["--name", "clip", "--video", "rec.mkv", "--preview"])
                 slots = palette.load(pal)
                 self.assertEqual(c["P"]["canvas"]["bg"], "0x" + slots["ground"][1:])
-                self.assertEqual(c["P"]["subtitles"]["highlight"], slots["accent"])
+                self.assertEqual(c["P"]["subtitles"]["highlight"], slots.get("accent_text", slots["accent"]))
                 self.assertEqual(c["brand"]["colors"], {k: v for k, v in slots.items() if k != "ground"})
                 seen.add(key(c["P"], c["brand"]))
         self.assertEqual(len(seen), 10)  # each palette its own clips, on each preset
@@ -255,6 +262,8 @@ class Main(Case):
         os.makedirs(v.path("illustration", "assets")); write(v.path("illustration", "assets", "brand.css"), EDITED)
         argv = lambda name: ["--name", "clip", "--video", "r.mkv", "--preview", "--panel", v.path(name)]
         self.assertIn("recolor --name clip", self.refused(render.main, argv("illustration.mp4")))
+        relative = os.path.relpath(v.path("illustration.mp4"))
+        self.assertIn("recolor --name clip", self.refused(render.main, argv("illustration.mp4")[:-1] + [relative]))
         self.assertTrue(self.main(argv("other.mp4"))["panel"].endswith("other.mp4"))
 
     def test_the_covers_keep_the_authors_brand(self):
@@ -275,7 +284,8 @@ def write(p, content):
 EDITED = ("/* the author's: --accent: #000000; :root { } */\r\n:root{\n  --ground:#141B2D; --surface : #1E2A44;\n"
           "  --line: #2E3A57;\n  --ink: #ffffff; /* white */\n  --muted: #8A96B5;\n  --accent: #F5A623 !important;\n"
           "  --sky:#87CEEB;\n  color-scheme: dark;\n  --success: #3DDC84;\n  --danger: #FF5A5A }\n"
-          "body::before { content: \":root { --accent: red }\"; }\n.mine { --accent: #123456; }\n")
+          "body::before { content: \":root{--accent: #FF0000;}\"; }\n.a::before { content: \"; :root{--accent: #FF0000;}\"; }\n"
+          ".b::before { content: '} :root{--accent: #FF0000;}'; }\n.mine { --accent: #123456; }\n")
 
 
 class Illustration(Case):
@@ -387,6 +397,31 @@ class Illustration(Case):
         self.assertIn("--accent-text: (none) -> #F5A623", out); self.assertNotIn("old", err)
         self.assertTrue(os.path.exists(v.path("illustration.mp4")))
 
+    def test_the_render_goes_when_only_the_record_differs(self):
+        """brand.css given the new colors by hand: the render is still in the ones recorded."""
+        v = self.made({"palette": "graphite"}, now={"palette": "light"})
+        write(self.css(v), text(self.css(self.made({"palette": "light"}, name="fresh"))))
+        out, err = self.recolor()
+        self.assertNotIn("->", out); self.assertIn("illustration.old-1.mp4", err)
+
+    def test_the_same_color_in_other_letters_is_no_change(self):
+        self.own("sand", accent="#F5A623"); v = self.made({"author": "ana", "palette": "sand"})
+        css = text(self.css(v)).replace("#F5A623", "#f5a623"); write(self.css(v), css)
+        for accent in ("#F5A623", "#f5a623"):  # the file's letters differ from the palette's, then the record's do
+            self.own("sand", accent=accent); self.current(v)
+            out, _ = self.recolor()
+            self.assertNotIn("->", out); self.assertEqual(text(self.css(v)), css)
+        self.assertTrue(os.path.exists(v.path("illustration.mp4")))
+
+    def test_init_force_moves_the_render_of_what_it_replaces(self):
+        v = self.made({"palette": "graphite"}, now={"palette": "light"})
+        argv = ["init", "--name", "clip", "--style", "kinetic", "--duration", "5", "--force", "--variant"]
+        self.assertIn("unknown variant", self.refused(illustration.main, argv + ["nope"]))
+        self.assertTrue(os.path.exists(v.path("illustration.mp4")))  # nothing replaced
+        _, err = self.run_main(*argv, "word")
+        self.assertIn("illustration.old-1.mp4", err); self.assertEqual(text(v.path("illustration.old-1.mp4")), "rendered")
+        self.assertFalse(os.path.exists(v.path("illustration.mp4")))
+
     def test_a_recolor_cut_short_leaves_no_old_render_passing_as_current(self):
         v = self.made({"palette": "graphite"}, now={"palette": "light"})
         with mock.patch.object(illustration, "write_whole", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
@@ -399,7 +434,22 @@ class Illustration(Case):
         v = self.made({}, now={"palette": "light"})
         write(v.path("illustration", "index.html"), "<style>\n.a { color: var(--accent); }\n.b { border-color: var(--accent); }")
         _, err = self.recolor()
-        self.assertIn("index.html:2 writes in --accent", err); self.assertNotIn("index.html:3", err)
+        self.assertIn("index.html:2 draws in --accent", err); self.assertNotIn("index.html:3", err)
+
+    def test_recolor_names_what_is_left_in_the_ground_on_the_accent(self):
+        """flat-icons as it was before palettes: the tile variant's key icon, and a rule only the outline takes."""
+        page = ('<style>\n#root[data-variant="outline"] .key .tile { color: var(--accent); }\n'
+                '#root[data-variant="tile"] .key .tile { background: var(--accent);\n  color: var(--ground); }\n'
+                '.badge { background: var(--surface); color: var(--ground); }\n</style>\n'
+                '<b style="background: var(--accent); color: var(--ground)">')
+        for variant, lines in (("tile", [(4, "ground", "accent-ink"), (7, "ground", "accent-ink")]),
+                               ("outline", [(2, "accent", "accent-text"), (7, "ground", "accent-ink")])):
+            v = self.made({}, "flat-icons", variant, now={"palette": "light"}); write(v.path("illustration", "index.html"), page)
+            _, err = self.recolor()
+            said = [(int(n), slot, use) for n, slot, use in re.findall(r"index\.html:(\d+) draws in --(\S+),.* use --([\w-]+)", err)]
+            self.assertEqual(said, lines, variant)
+            self.video({"palette": "navy"}); self.assertNotIn("draws in", self.recolor()[1])  # there both read
+            shutil.rmtree(v.path("illustration"))
 
     def test_the_palette_taken_out_is_another_palette_too(self):
         v = self.made({"palette": "graphite"}, now={})
@@ -434,6 +484,14 @@ class Illustration(Case):
             self.run_main("check", "--out", out, "--style", "kinetic", "--palette", "light")
         self.assertEqual([(c.name, c.ground) for c in seen], [("light", "#E6E6E0")] * 2)
 
+    def test_previews_and_check_take_the_authors_own_palette(self):
+        self.own("sand", ground="#201810"); self.own("x", author="bia"); seen = []
+        with mock.patch.object(illustration, "previews", lambda out, b, ground, panel: seen.append(ground) or []), \
+                mock.patch.object(illustration, "check_one", lambda work, style, variant, colors: seen.append(colors.ground) or []):
+            self.run_main("previews", "--author", "ana", "--palette", "sand")
+            self.run_main("check", "--out", self.tmp, "--style", "cards", "--author", "ana", "--palette", "sand")
+        self.assertEqual(seen, ["#201810"] * 2)
+
 
 @media.skip_without_ffmpeg
 class Rendered(Case):
@@ -463,7 +521,8 @@ class Rendered(Case):
             self.assertEqual(r.rendered, [0, 1]); self.assertFalse(set(r.files) & set(first.files))
             px = pixels(r, 0.2)
             self.assertTrue(near(px[104 * 180 + 3], rgb(slots["ground"])), px[104 * 180 + 3])  # between the panels
-            self.assertGreater(sum(near(p, rgb(slots["accent"])) for p in px[262 * 180:]), 50)  # the spoken word
+            spoken = "#8F5600" if pal == "light" else slots["accent"]
+            self.assertGreater(sum(near(p, rgb(spoken)) for p in px[262 * 180:]), 50)
         self.assertEqual(os.stat(v.path("o", "sound.wav")).st_mtime_ns, sound)
 
 

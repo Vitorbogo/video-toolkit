@@ -6,7 +6,7 @@ where a sentence breaks is caption_text.py, at cut time. The preset's subtitles 
     inside the caption area "x"/"w" (canvas px; absent: the whole width), each line of a caption shown in turn while
     its words are spoken, no word highlight unless "highlight_word": true. With views (src/vtk/shots.py) the area
     follows each clip's view: for_view().
-A video's palette (src/vtk/palette.py) gives "highlight" and "outline_color"; "color" stays the preset's. It also sets
+A video's palette (src/vtk/palette.py) gives "highlight" and "outline_color", and a light one "color". It also sets
 "descender_room": the strip's bottom cuts the outline under a "g" by a few px, unseen where the ground has the outline's
 color (the default), so only a palette's captions get the room, below the strip, and no other video renders again.
 Whether captions are burned in at all: burned(), edit.json "burn_captions" over the default by the preset's kind.

@@ -10,16 +10,19 @@ Order: the default brand, then the author's brand.json, then the palette. Colors
 whiteboard's own board) stay the author's. What a palette sets:
   - the background: the preset's canvas.bg, from "ground" (the illustrations' --ground is read from there);
   - the brand's color slots: illustrations, the hook, the pip's frame;
-  - the captions: subtitles.highlight from "accent", subtitles.outline_color from the darker of "ground" and "ink", so
-    the text, which keeps the preset's color (white), reads on a light palette too; and subtitles.descender_room, the
-    room for the whole of that outline under a "g" (src/vtk/captions.py), which shows on a ground of another color.
+  - the captions. On a dark palette: subtitles.highlight from "accent", subtitles.outline_color from "ground", and the
+    text keeps the preset's color (white). On a light one ("ground" lighter than "ink"): the text in "ink", its outline
+    in "surface" and the spoken word in the accent's text color (--accent-text), so it reads on the ground and over a
+    dark camera. On both, subtitles.descender_room, the room for the whole of that outline under a "g"
+    (src/vtk/captions.py), which shows on a ground of another color.
 Without a palette the preset and the brand are the ones their files give, unchanged (a neutral default).
 The covers (src/vtk/thumb.py) never follow it: a channel's grid keeps the author's brand.
 
 Craft rules, refused by load(): "ink" and "muted" read (brand.READ, 4.5:1) on "ground" and on "surface", where every style
 writes them, and so does an "accent_text". "accent" need not: a style writes text in it through --accent-text
 (brand.text_vars).
-Refused by Colors: a palette next to a preset.json of the video's own that sets one of SETS (only one can win).
+Refused by Colors: a palette next to a preset.json of the video's own that sets one of SETS, or subtitles.color next to
+a light one (only one can win).
 
 In code: of(preset_path, author, name) and of_video(v, preset_path) -> Colors; drawn(colors) -> what an illustration
 drawn in them records in its style.json; stale_illustration(v, colors) -> why the video's is not in its colors, or None.
@@ -90,17 +93,19 @@ class Colors:
         self.preset = preset.load(preset_path)
         self._pal = None if name is None else load(name, author())
         if self._pal is None: return
+        ground, ink = self._pal["ground"], self._pal["ink"]
+        light = brand_mod.luminance(ground) > brand_mod.luminance(ink)
         for path, own in _own_presets(preset_path):
-            keys = [f"{a}.{b}" for a, b in SETS if b in (own.get(a) or {})]
+            keys = [f"{a}.{b}" for a, b in (*SETS, *([("subtitles", "color")] if light else ())) if b in (own.get(a) or {})]
             if keys:
                 raise SystemExit(f"palette: {where} \"{name}\" and {', '.join(keys)} in {path} both set the video's "
                                  "colors, and only one can win: take out of that preset what the palette gives, or "
                                  "leave the palette out")
-        ground, ink = self._pal["ground"], self._pal["ink"]
-        self.preset = preset.merge(self.preset, {
-            "canvas": {"bg": "0x" + ground[1:]},
-            "subtitles": {"highlight": self._pal["accent"],
-                          "outline_color": min(ground, ink, key=brand_mod.luminance), "descender_room": True}})
+        spoken = brand_mod.text_vars({"colors": self._pal}, ground)["accent-text"]
+        captions = ({"color": ink, "highlight": spoken, "outline_color": self._pal["surface"]} if light else
+                    {"highlight": self._pal["accent"], "outline_color": ground})
+        self.preset = preset.merge(self.preset, {"canvas": {"bg": "0x" + ground[1:]},
+                                                 "subtitles": {**captions, "descender_room": True}})
 
     @functools.cached_property
     def brand(self):

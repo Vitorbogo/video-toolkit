@@ -125,7 +125,7 @@ bin/py src/vtk/cuts.py --video RECORDING.mov --name <name> [--zoom] [--no-scenes
 #      "style", "pauses", "extra_fillers"  engine.py keys
 #      "level": 2                        edit level, 1 to 4 (left out: 4): bin/py src/vtk/levels.py lists what each
 #                                        adds; the later scripts skip what it leaves out and say so
-#      "palette": "graphite"             the video's colors (background, illustrations, hook, caption highlight): a
+#      "palette": "graphite"             the video's colors (background, illustrations, hook, captions): a
 #                                        name in presets/palettes/ or profile/<author>/palettes/
 #      "chapters": [{"at": 0, "title": "Intro"}, ...]  a long video's chapters (src/vtk/chapters.py): edit-plan.md
 #                                        groups the removals by chapter (obvious ones collapsed, doubtful ones in full),
