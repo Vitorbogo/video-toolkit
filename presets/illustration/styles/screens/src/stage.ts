@@ -9,8 +9,9 @@ export const MIN_TEXT = 40;
 /** Width (px) of one line of text at a size (px), in the brand's font. */
 export type Measure = (text: string, size: number) => number;
 
-/** `w`, `h`: the content box (px). `margin`: px to leave free above and below. `duration`: seconds. */
-export type Box = { w: number; h: number; margin: number; duration: number; measure: Measure };
+/** `w`, `h`: the content box (px). `margin`: px to leave free above and below. `duration`: seconds. `code`: the
+ * ruler of the monospaced font. */
+export type Box = { w: number; h: number; margin: number; duration: number; measure: Measure; code: Measure };
 export type Stage = Box & { L: Look };
 
 /** A variant: window.CONTENT checked and laid out. `instants`: seconds at which, together, everything has shown. */

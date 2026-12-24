@@ -5,31 +5,15 @@ tests/test_styles_lint.py's.
 
     bin/test tests.test_screens_chat
 """
-import json, os, re, shutil, subprocess, unittest
+import json, os, sys, unittest
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXAMPLE = os.path.join(ROOT, "presets", "illustration", "styles", "screens", "content", "chat.js")
-VERTICAL = {"w": 882, "h": 850, "margin": 30, "duration": 20}
-WIDE = {"w": 1392, "h": 1080, "margin": 48, "duration": 20}
-
-
-def node_reads_types():
-    """Node 22.18 is the first to run a .ts file as it is. On GitHub these tests run or fail, never skip."""
-    if os.environ.get("GITHUB_ACTIONS"):
-        return True
-    if not shutil.which("node"):
-        return False
-    major, minor = map(int, re.match(r"v(\d+)\.(\d+)", subprocess.run(
-        ["node", "--version"], capture_output=True, text=True).stdout).groups())
-    return (major, minor) >= (22, 18)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import screens_node
+from screens_node import NEEDS, VERTICAL, WIDE, node_reads_types
 
 
 def run(cases):
-    r = subprocess.run(["node", "--disable-warning=ExperimentalWarning", os.path.join(ROOT, "tests", "screens_chat.mjs")],
-                       input=json.dumps(cases), capture_output=True, text=True, encoding="utf-8")
-    if r.returncode:
-        raise AssertionError(r.stderr)
-    return json.loads(r.stdout)
+    return screens_node.run("screens_chat.mjs", cases)
 
 
 def them(at, text="All good"):
@@ -79,7 +63,7 @@ REFUSED = [
 ]
 
 
-@unittest.skipUnless(node_reads_types(), "needs Node 22.18+ (README: Requirements)")
+@unittest.skipUnless(node_reads_types(), NEEDS)
 class Refused(unittest.TestCase):
     def test_content_that_would_be_lost_says_what_to_change(self):
         out = run([{"content": js, "box": VERTICAL} for _, js, _ in REFUSED])
@@ -104,13 +88,12 @@ class Refused(unittest.TestCase):
         self.assertEqual(r["plan"]["msgs"][0]["text"], "One two")
 
 
-@unittest.skipUnless(node_reads_types(), "needs Node 22.18+ (README: Requirements)")
+@unittest.skipUnless(node_reads_types(), NEEDS)
 class Motion(unittest.TestCase):
     """Frame by frame, over a thread that scrolls: the example's content, and one with a 3-line message each way."""
     @classmethod
     def setUpClass(cls):
-        with open(EXAMPLE, encoding="utf-8") as f:
-            example = f.read()
+        example = screens_node.example("chat")
         long = content(them(0, "Hello! How can I help you today?"), me(3, THREE_LINES), me(4.5, "Is that fine?"),
                        them(6, "It went down this morning and is running again now"), me(8, "Great"),
                        them(9.5, "It is back"), them(11, "Shall I send a report at six?"), me(13, "Yes, please!"),

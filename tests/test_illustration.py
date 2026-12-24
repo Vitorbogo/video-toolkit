@@ -332,7 +332,8 @@ class Init(unittest.TestCase):
             paths = illustration.previews(out, self.brand, "#141B2D", PANEL)
         names = sorted(os.listdir(out))
         self.assertEqual(names, ["cards-default", "flat-icons-outline", "flat-icons-tile", "kinetic-stack",
-                                 "kinetic-word", "screens-chat", "whiteboard-black", "whiteboard-white"])
+                                 "kinetic-word", "screens-chat", "screens-code", "screens-terminal", "whiteboard-black",
+                                 "whiteboard-white"])
         for kind in ("lint", "snapshot"):
             self.assertEqual(len([c for c in self.calls if c[0] == kind]), len(names))
         snap = next(c for c in self.calls if c[0] == "snapshot")
@@ -347,7 +348,7 @@ class Init(unittest.TestCase):
             illustration.previews(os.path.join(self.tmp.name, "pv"), self.brand, "#141B2D", PANEL)
         heads = re.findall(r"(?m)^== (\S+)$", err.getvalue())
         self.assertEqual(heads[:2], ["cards-default", "flat-icons-outline"])
-        self.assertEqual(len(heads), 8)
+        self.assertEqual(len(heads), 10)
 
     def test_previews_failure_names_project(self):
         for kind in ("lint", "snapshot"):

@@ -1,0 +1,329 @@
+"""The `code` and `terminal` variants of the illustration style `screens`, without a browser: tests/screens_code.mjs
+runs their plans (src/code-plan.ts, src/terminal-plan.ts), the editor's motion, the tokenizer and the colours in Node.
+Content that would be lost or shrunk on screen is refused with what to change; what style.md says fits, fits. How it
+looks once drawn is the opt-in tests/test_styles_lint.py's.
+
+    bin/test tests.test_screens_code
+"""
+import json, os, re, sys, unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+import screens_node
+from screens_node import NEEDS, VERTICAL, WIDE, node_reads_types
+from vtk import brand
+
+THERE = -1000
+
+
+def run(cases):
+    return screens_node.run("screens_code.mjs", cases)
+
+
+def plans(variant, contents, box=VERTICAL):
+    return run([{"variant": variant, "content": js, "box": box} for js in contents])
+
+
+def code(*steps, **fields):
+    return "window.CONTENT = " + json.dumps({"file": "a.ts", "code": "one = 1;\ntwo = 2;\nthree = 3;", "steps": steps, **fields})
+
+
+def term(*lines, **fields):
+    return "window.CONTENT = " + json.dumps({"title": "shell", "lines": lines, **fields})
+
+
+def rows(n, text="x"):
+    return "\n".join(f"{text}{i}" for i in range(n))
+
+
+CODE_REFUSED = [
+    # what is wrong, content.js, what the message has to say
+    ("unknown key", code(nope=1), 'unknown key "nope"'),
+    ("no file name", code(file=" "), '"file" must be a text'),
+    ("nothing at all", code(code=None), '"code" must be a text'),
+    ("steps not a list", code(steps=3), '"steps" must be a list'),
+    ("first line 0", code(firstLine=0), '"firstLine" must be a line number'),
+    ("nothing to do", code({"at": 2}), 'step 1: needs one of "type", "mark"'),
+    ("two things at once", code({"at": 2, "mark": "one", "type": "x"}), "step 1: needs one of"),
+    ("unknown step key", code({"at": 2, "highlight": "one"}), 'unknown key "highlight"'),
+    ("time as a text", code({"at": "2", "mark": "one"}), 'step 1: "at" must be a number of seconds'),
+    ("no such line", code({"at": 2, "mark": "four"}), 'step 1: no line has "four" at that point'),
+    ("two such lines", code({"at": 2, "mark": "= "}), '"= " is in 3 lines'.replace("= ", "=")),
+    ("a line already removed", code({"at": 2, "remove": "two"}, {"at": 4, "mark": "two"}), 'step 2: no line has "two"'),
+    ("a line not there yet", code({"at": 2, "mark": "four"}, {"at": 5, "type": "four = 4;"}), 'step 1: no line has "four"'),
+    ("through goes up", code({"at": 2, "mark": "two", "through": "one"}), 'names a line above "mark"'),
+    ("after with a mark", code({"at": 2, "mark": "two", "after": "one"}), '"after" says where'),
+    ("after with a change", code({"at": 2, "remove": "two", "add": "x", "after": "one"}), '"after" says where'),
+    ("through with typing", code({"at": 5, "type": "x", "through": "one"}), '"through" goes with'),
+    ("empty text", code({"at": 5, "type": " \n "}), 'step 1: "type" must be a text'),
+    ("too close to the start", code({"at": .1, "type": "four = 4;"}), 'step 1: "at" 0.1 is too close to what comes before it: 0.47 at the earliest'),
+    ("too close to the step above", code({"at": 2, "mark": "one"}, {"at": 2.3, "mark": "two"}), 'step 2: "at" 2.3 is too close to what comes before it: 2.5 at the earliest'),
+    ("out of order", code({"at": 5, "mark": "one"}, {"at": 2, "mark": "two"}), "too close to what comes before it"),
+    ("past the end", code({"at": 21, "mark": "one"}), "past the illustration's end (20 s)"),
+    ("no time to read it", code({"at": 19.5, "mark": "one"}), "less than 1 s before the illustration ends (20 s), too late to be read: 19 at the latest"),
+    ("no time to read three lines", code({"at": 18.9, "type": "a\nb\nc"}), "less than 1.67 s before the illustration ends (20 s), too late to be read: 18.33 at the latest"),
+    ("gone with the window", code({"at": 5, "mark": "one"}, leave=5.5), '4.5 at the latest, or a later "leave"'),
+    ("a line too wide", code(code="x" * 29), "is 29 characters wide with its indent, 28 fit: break it in two"),
+    ("a typed line too wide", code({"at": 9, "type": "  " + "x" * 27}), "is 29 characters wide with its indent, 28 fit"),
+    ("too wide with two digits", code(code="x" * 28, firstLine=10), "28 characters wide with its indent, 27 fit"),
+    ("too many lines", code(code=rows(12)), "12 lines, counting the ones the steps add and remove, and 11 fit"),
+    ("too many with a step", code({"at": 9, "remove": "x3", "add": "y"}, code=rows(11)), "12 lines, counting"),
+    ("a name too wide", code(file="src/components/session/session.ts"), '"file" ("src/components/session/session.ts")'),
+]
+TERM_REFUSED = [
+    ("unknown key", term({"at": 2, "run": "ls"}, nope=1), 'unknown key "nope"'),
+    ("no line", term(), '"lines" needs at least one line'),
+    ("nothing to show", term({"at": 2}), 'line 1: needs one of "run", "print", "ok", "error"'),
+    ("two things at once", term({"at": 2, "ok": "a", "error": "b"}), "line 1: needs one of"),
+    ("empty text", term({"at": 2, "print": " "}), 'line 1: "print" must be a text'),
+    ("empty title", term({"at": 2, "print": "a"}, title=""), '"title" must be a text'),
+    ("empty prompt", term({"at": 2, "print": "a"}, prompt=" "), '"prompt" must be a text'),
+    ("two commands in one", term({"at": 5, "run": "ls\npwd"}), "line 1: one command each"),
+    ("a mark and no text", term({"at": 5, "ok": "✓ "}), 'line 1: "ok" must be a text'),
+    ("typed too fast", term({"at": .1, "run": "npm test"}), 'line 1: "at" 0.1 is too close to what comes before it: 0.2 at the earliest'),
+    ("typed before the prompt is back", term({"at": 2, "print": "a"}, {"at": 2.3, "run": "ls"}), 'line 2: "at" 2.3 is too close to what comes before it: 2.6 at the earliest'),
+    ("out of order", term({"at": 5, "print": "a"}, {"at": 4, "print": "b"}), "is before the line above it"),
+    ("there, after one that isn't", term({"at": 5, "print": "a"}, {"at": 1, "print": "b"}, enter=2), "is before the line above it"),
+    ("during the entrance", term({"at": 2.1, "print": "a"}, enter=2), 'too close to "enter": 2.4 at the earliest'),
+    ("past the end", term({"at": 21, "print": "a"}), "past the illustration's end (20 s)"),
+    ("no time to read it", term({"at": 19.5, "print": "a"}), "too late to be read: 19 at the latest"),
+    ("gone with the window", term({"at": 5, "print": "a"}, leave=5.5), '4.5 at the latest, or a later "leave"'),
+    ("over two rows", term({"at": 5, "print": "word " * 14}), "takes 3 rows, 2 at most (29 characters each)"),
+    ("a word too wide", term({"at": 5, "print": "x" * 30}), "a word wider than its line"),
+    ("too many rows", term({"at": 5, "print": rows(12)}), "12 rows, 11 fit"),
+    ("a prompt too wide", term({"at": 5, "run": "ls"}, prompt="~/projects/login-service $"), '"prompt"'),
+    ("a title too wide", term({"at": 5, "run": "ls"}, title="the login service of the shop"), '"title"'),
+]
+
+
+@unittest.skipUnless(node_reads_types(), NEEDS)
+class Refused(unittest.TestCase):
+    def table(self, variant, table):
+        for (name, _, message), r in zip(table, plans(variant, [js for _, js, _ in table]), strict=True):
+            with self.subTest(name):
+                self.assertIn(message, r.get("refused", "(accepted)"))
+
+    def accepted(self, variant, contents, box=VERTICAL):
+        out = plans(variant, contents, box)
+        for js, r in zip(contents, out, strict=True):
+            self.assertNotIn("refused", r, js)
+        return [r["plan"] for r in out]
+
+    def test_code_that_would_be_lost_says_what_to_change(self):
+        self.table("code", CODE_REFUSED)
+
+    def test_output_that_would_be_lost_says_what_to_change(self):
+        self.table("terminal", TERM_REFUSED)
+
+    def test_the_times_it_names_are_accepted(self):
+        self.accepted("code", [
+            code({"at": .47, "type": "four = 4;"}), code({"at": 2, "mark": "one"}, {"at": 2.5, "mark": "two"}),
+            code({"at": 19, "mark": "one"}), code({"at": 18.33, "type": "a\nb\nc"}), code({"at": 4.5, "mark": "one"}, leave=5.5)])
+        self.accepted("terminal", [
+            term({"at": .2, "run": "npm test"}), term({"at": 2, "print": "a"}, {"at": 2.6, "run": "ls"}),
+            term({"at": 2.4, "print": "a"}, enter=2), term({"at": 19, "print": "a"}), term({"at": 4.5, "print": "a"}, leave=5.5)])
+
+    def test_what_style_md_says_fits_does_and_not_one_more(self):
+        with open(os.path.join(screens_node.STYLE, "style.md"), encoding="utf-8") as f:
+            table = {k: [int(x) for x in re.findall(r"\d+", line)]
+                     for k, line in re.findall(r"(?m)^ *\| `(code|terminal)` (\|.*)$", f.read())}
+        r1, c1, r2, c2 = table["code"]
+        for box, n, w in ((VERTICAL, r1, c1), (WIDE, r2, c2)):
+            full = "\n".join(["x" * w] + [f"y{i}" for i in range(n - 1)])
+            # two digits of line numbers take one more character than one
+            narrow = "\n".join(["x" * (w - 1)] + [f"y{i}" for i in range(n - 1)])
+            few = "\n".join(["x" * w] + [f"y{i}" for i in range(8)])
+            ok, more, wide = plans("code", [code(code=narrow), code(code=narrow + "\nz"), code(code=full)], box)
+            self.assertEqual(ok["plan"]["m"]["s"], 40)
+            self.assertIn(f"{n + 1} lines", more["refused"])
+            self.assertIn(f"{w - 1} fit", wide["refused"])
+            self.accepted("code", [code(code=few)], box)
+        r1, c1, cmd1, r2, c2, cmd2 = table["terminal"]
+        for box, n, w, cmd in ((VERTICAL, r1, c1, cmd1), (WIDE, r2, c2, cmd2)):
+            out = "\n".join(["x" * w] * n)
+            ok, more, wide = plans("terminal", [term({"at": 5, "print": t}) for t in (out, out + "\nz", "x" * (w + 1))], box)
+            self.assertEqual(ok["plan"]["m"]["s"], 40)
+            self.assertIn(f"{n + 1} rows", more["refused"])
+            self.assertIn("wider than its line", wide["refused"])
+            ok, wide = plans("terminal", [term({"at": 9, "run": "x" * k}) for k in (cmd, cmd + 1)], box)
+            self.assertEqual(len(ok["plan"]["lines"][0]["rows"]), 1)
+            self.assertIn("refused", wide)
+
+    def test_a_line_is_named_by_a_whole_line_before_a_part_of_one(self):
+        p, = self.accepted("code", [code({"at": 2, "mark": "}"}, code="if (a) { b }\n}")])
+        self.assertEqual(p["marks"][0]["from"], 1)
+
+    def test_line_breaks_around_a_backtick_block_are_not_lines(self):
+        p, q = self.accepted("code", [code({"at": 9, "type": "\na\n\n  b\n"}, code="\none\n"), code({"at": 9, "type": "\na"}, code="one")])
+        self.assertEqual([r["text"] for r in p["rows"]], ["one", "a", "", "  b"])
+        self.assertEqual([r["text"] for r in q["rows"]], ["one", "", "a"])  # one on purpose
+
+    def test_a_long_output_line_takes_a_second_row(self):
+        p, = self.accepted("terminal", [term({"at": 5, "print": "expected 8 hours and got a quarter of one"}, {"at": 7, "ok": "✓ done"})])
+        self.assertEqual([len(x["rows"]) for x in p["lines"]], [2, 1])
+        self.assertEqual([x["row"] for x in p["lines"]], [0, 2])
+        self.assertEqual(p["lines"][1]["rows"], ["done"])  # the window draws the mark
+
+
+@unittest.skipUnless(node_reads_types(), NEEDS)
+class Motion(unittest.TestCase):
+    """Frame by frame: the examples, and code with every kind of step."""
+    @classmethod
+    def setUpClass(cls):
+        every = code({"at": 2, "mark": "one", "through": "two"}, {"at": 4, "remove": "one", "through": "two", "add": "1\n2\n3"},
+                     {"at": 8, "type": "  four\nfive", "after": "2"}, {"at": 10, "remove": "2"}, {"at": 12, "add": "six"},
+                     {"at": 14, "mark": "six"}, firstLine=8)
+        cases = [(js, box) for js in (screens_node.example("code"), every) for box in (VERTICAL, WIDE)]
+        cls.runs = run([{"variant": "code", "content": js, "box": box} for js, box in cases])
+        cls.terms = run([{"variant": "terminal", "content": screens_node.example("terminal"), "box": b} for b in (VERTICAL, WIDE)])
+        for r in cls.runs + cls.terms:
+            assert "plan" in r, r
+
+    def test_the_window_is_whole_and_holds_every_line(self):
+        for r in self.runs + self.terms:
+            p, m = r["plan"], r["plan"]["m"]
+            self.assertGreaterEqual(p["y"], p["win"]["boxH"] / 2 - p["win"]["maxH"] / 2)
+            self.assertGreaterEqual(m["s"], 40)
+        for r in self.runs:
+            m = r["plan"]["m"]
+            floor = r["plan"]["h"] - r["plan"]["win"]["headH"] - 4 - m["padY"]
+            for fr in r["frames"]:
+                self.assertLessEqual(fr["rows"][-1]["top"] + fr["rows"][-1]["height"], floor + .01)
+
+    def test_a_line_shows_only_with_its_slot_open(self):
+        """No text over another line: the slot is all but open when the text starts, and full on its frame."""
+        for r in self.runs:
+            lineH = r["plan"]["m"]["lineH"]
+            for fr in r["frames"]:
+                for i, (row, at) in enumerate(zip(r["plan"]["rows"], fr["rows"])):
+                    if at["typed"] and at["opacity"] and fr["f"] >= row["open"]:
+                        self.assertGreater(at["height"], lineH * .85, (fr["f"], i))
+                    if fr["f"] >= max(row["begun"], row.get("added", THERE)):
+                        self.assertAlmostEqual(at["height"], lineH, msg=(fr["f"], i))
+
+    def test_everything_of_a_step_is_there_on_its_frame(self):
+        seen = {"typed": 0, "added": 0, "removed": 0}
+        for r in self.runs:
+            for i, row in enumerate(r["plan"]["rows"]):
+                if "times" in row and row["times"]:
+                    f = -(-row["times"][-1] // 1)
+                    seen["typed"] += 1
+                    self.assertEqual(r["frames"][int(f)]["rows"][i]["typed"], len(row["text"]))
+                for k in ("added", "removed"):
+                    if k in row:
+                        seen[k] += 1
+                        at = r["frames"][row[k]]["rows"][i]
+                        self.assertEqual(at["opacity" if k == "added" else "removed"], 1)
+        self.assertTrue(all(seen.values()), seen)
+        p = self.runs[0]["plan"]  # the example types a line for 9.6 s
+        typed = next(x for x in p["rows"] if "times" in x)
+        self.assertLessEqual(typed["times"][-1], 9.6 * 30)
+
+    def test_the_numbers_are_the_files(self):
+        """At rest, what counts is numbered from firstLine on with no gap; a removed line keeps the one it had."""
+        for r in self.runs:
+            p, last = r["plan"], r["frames"][-1]["rows"]
+            now = [at["number"] for row, at in zip(p["rows"], last) if "removed" not in row]
+            self.assertEqual(now, list(range(p["first"], p["first"] + len(now))))
+            for i, row in enumerate(p["rows"]):
+                if "removed" in row and i + 1 < len(last):
+                    f = row["removed"]
+                    self.assertEqual(r["frames"][f - 1]["rows"][i]["number"], r["frames"][f]["rows"][i]["number"])
+
+    def test_a_highlight_is_over_its_line_on_its_frame_and_goes_with_the_next_step(self):
+        n = 0
+        for r in self.runs:
+            for i, k in enumerate(r["plan"]["marks"]):
+                n += 1
+                on = r["frames"][k["f"]]["marks"][i]
+                self.assertGreater(on["width"], .85)
+                self.assertEqual(on["opacity"], 1)
+                self.assertEqual(r["frames"][k["f"] - 3]["marks"][i]["width"], 0)
+                self.assertGreaterEqual(min(k["until"], 600) - k["f"], 15)
+                if k["until"] < 600:
+                    self.assertEqual(r["frames"][int(k["until"]) + 6]["marks"][i]["opacity"], 0)
+        self.assertGreater(n, 4)
+
+    def test_the_caret_is_at_the_line_being_typed(self):
+        for r in self.runs:
+            for fr in r["frames"]:
+                typing = [i for i, x in enumerate(r["plan"]["rows"]) if x.get("times") and x["begun"] <= fr["f"] < x["times"][-1]]
+                if typing:
+                    self.assertEqual(fr["caret"], typing[-1])
+            # the next step takes it away
+        self.assertEqual(self.runs[2]["frames"][-1]["caret"], -1)
+
+    def test_a_command_is_typed_after_its_prompt_and_all_there_when_entered(self):
+        n = 0
+        for r in self.terms:
+            lines = r["plan"]["lines"]
+            for prev, x in zip([None] + lines, lines):
+                if x["kind"] != "run":
+                    continue
+                n += 1
+                self.assertGreaterEqual(x["times"][0][0], x["prompt"] + 4)
+                self.assertLess(x["times"][-1][-1], x["f"])
+                if prev:
+                    self.assertGreater(x["prompt"], prev["f"])
+            self.assertEqual(r["plan"]["back"]["row"], sum(len(x["rows"]) for x in lines))
+        self.assertEqual(n, 4)
+
+
+@unittest.skipUnless(node_reads_types(), NEEDS)
+class Syntax(unittest.TestCase):
+    def tokens(self, *cases):
+        return run([{"file": f, "lines": lines} for f, lines in cases])
+
+    def kinds(self, file, line):
+        (toks,), = self.tokens((file, [line]))
+        return {t["text"].strip(): t["kind"] for t in toks}
+
+    def test_the_lines_come_back_whole(self):
+        lines = ["", "  const a = `x ${b}`; // ção 🙂", "/* open", "still */ let c = 'it\\'s';", "'never closed", "\\", "x = \"a\\", "🙂é≤ 0x1F 1_000.5e3"]
+        files = ["a.ts", "a.py", "a.json", "a.sql", "a.sh", "a.rs", "Makefile"]
+        for file, out in zip(files, self.tokens(*[(f, lines) for f in files])):
+            self.assertEqual(["".join(t["text"] for t in toks) for toks in out], lines, file)
+
+    def test_each_language(self):
+        for file, line, want in (
+            ("a.ts", "const n = 0.25; // x", {"const": "keyword", "n": "name", "0.25": "number", "// x": "comment"}),
+            ("a.TSX", "return 'a // b'", {"return": "keyword", "'a // b'": "string"}),
+            ("a.py", "def f(): return None # x", {"def": "keyword", "None": "number", "# x": "comment"}),
+            ("a.json", '{"a": "b", "c": true}', {'"b"': "string", "true": "number", '"a"': "name"}),
+            ("a.sql", "SELECT id FROM t -- x", {"SELECT": "keyword", "id": "name", "FROM": "keyword", "-- x": "comment"}),
+            ("a.sh", "if true; then echo a#b # x", {"if": "keyword", "true": "number", "# x": "comment"}),
+        ):
+            got = self.kinds(file, line)
+            self.assertEqual({k: got.get(k) for k in want}, want, got)
+
+    def test_a_property_named_like_a_keyword_is_a_name(self):
+        self.assertNotIn("keyword", self.kinds("a.ts", "a.delete({ type: 1 })").values())
+
+    def test_a_comment_and_a_string_over_several_lines(self):
+        js, py = self.tokens(("a.js", ["/* a", "const b", "*/ const c"]), ("a.py", ['"""a', "def b", '"""', "def c"]))
+        self.assertEqual([js[1][0]["kind"], js[2][0]["kind"], js[2][1]["kind"]], ["comment", "comment", "keyword"])
+        self.assertEqual([py[1][0]["kind"], py[3][0]["kind"]], ["string", "keyword"])
+
+    def test_another_language_is_plain_text(self):
+        for f in ("a.rs", "Makefile", "notes.txt"):
+            (toks,), = self.tokens((f, ["let x = 'a'; // b"]))
+            self.assertEqual([t["kind"] for t in toks], ["name"], f)
+
+    def test_style_md_names_every_language(self):
+        with open(os.path.join(screens_node.STYLE, "style.md"), encoding="utf-8") as f:
+            said = f.read().split("Syntax colors", 1)[1].split("plain text", 1)[0]
+        with open(os.path.join(screens_node.STYLE, "src", "tokens.ts"), encoding="utf-8") as f:
+            table = re.search(r"(?s)LANGUAGES: Record[^{]*\{(.*?)\n\}", f.read()).group(1)
+        have = set(re.findall(r"(\w+)(?=:|,)", re.sub(r": \w+", ":", table)))
+        self.assertEqual(have, set(re.findall(r"`(\w+)`", said)) - {"file"})
+
+    def test_every_color_reads_on_every_ground(self):
+        dark = {k: brand.load(None)["colors"][k] for k in ("surface", "ink", "muted", "accent", "success", "danger")}
+        light = {"surface": "#FFFFFF", "ink": "#1B1F2A", "muted": "#8A90A0", "accent": "#F5A623", "success": "#34C759", "danger": "#FF3B30"}
+        for b, out in zip((dark, light), run([{"brand": b} for b in (dark, light)])):
+            self.assertEqual({k: v for k, v in out.items() if v < 4.5}, {}, b)
+            self.assertGreater(len(out), 30)
+
+
+if __name__ == "__main__":
+    unittest.main()

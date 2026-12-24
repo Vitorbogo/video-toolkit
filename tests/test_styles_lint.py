@@ -2,7 +2,8 @@
 (882x850) and the 16:9 canvas (1920x1080) (needs Node and network for npx), and the GSAP version our styles load
 matches the one HyperFrames vendors. For a style drawn by a bundled script: the same frames whatever the order they
 are asked for in, and content it can't show stopping the run; for the chat, the accent of a sent bubble from its first
-frame on. (Its timing, layout and every other refusal: tests/test_screens_chat.py, without a browser.)
+frame on. (Timing, layout and every other refusal: tests/test_screens_chat.py and
+tests/test_screens_code.py, without a browser.)
 
     VTK_HF_TESTS=1 bin/test tests.test_styles_lint -v
 """
@@ -12,6 +13,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 from vtk import brand, illustration, preset
 
 PRESETS = [os.path.join(illustration.ROOT, "presets", n + ".json") for n in ("tiktok-vertical", "youtube-horizontal")]
+# seconds of each bundled variant's example with something moving, no two alike
+MOVING = {
+    "screens-chat": [1.2, 2.15, 4.8, 5.35, 9.4],  # typing, a bubble on its way, dots, one widening, text wiping in
+    "screens-code": [1.77, 3.9, 5.84, 5.94, 9],  # a highlight growing, one going, room for a line, a change, typing
+    "screens-terminal": [1.2, 2.74, 4.55, 7.6, 9.14],  # typing, an error, a line, typing again, a success
+}
 
 
 @unittest.skipUnless(os.environ.get("VTK_HF_TESTS") == "1" and shutil.which("npx"),
@@ -54,9 +61,9 @@ class StylesLint(unittest.TestCase):
                               cwd=project, capture_output=True, text=True)
 
     def test_frames_do_not_depend_on_the_order_asked_for(self):
-        times = [1.2, 2.15, 4.8, 5.35, 9.4]  # chat: typing, a bubble on its way, dots, one widening, text wiping in
         with tempfile.TemporaryDirectory() as tmp:
             for name, project in self.bundled(tmp):
+                times = MOVING[name]
                 shots = []
                 for order in (times, [times[i] for i in (4, 1, 3, 0, 2)]):
                     out = os.path.join(tmp, name, f"shots{len(shots)}")

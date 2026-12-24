@@ -44,6 +44,14 @@ SOFTWARE.
 - Files: `assets/fonts/Poppins-*.ttf`
 - License: SIL Open Font License 1.1 (`assets/fonts/OFL-Poppins.txt`)
 
+## JetBrains Mono — code font of the `screens` illustration style
+
+- Source: https://github.com/JetBrains/JetBrainsMono, release v2.304 (`fonts/ttf/JetBrainsMono-SemiBold.ttf` of its zip,
+  unchanged)
+- File: `presets/illustration/styles/screens/assets/JetBrainsMono-SemiBold.ttf`
+- License: SIL Open Font License 1.1 (`presets/illustration/styles/screens/assets/OFL-JetBrainsMono.txt`), Copyright
+  2020 The JetBrains Mono Project Authors
+
 ## Fluent Emoji — Microsoft
 
 - Source: https://github.com/microsoft/fluentui-emoji (3D set)

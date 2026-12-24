@@ -21,8 +21,14 @@ export type Look = {
   /** Text and icons on the accent. */
   accentInk: string;
   success: string;
+  danger: string;
   font: string;
+  /** The monospaced font, the style's own (example.html). */
+  code: string;
 };
+
+/** The one weight of the code font in assets/. */
+export const CODE_WEIGHT = 600;
 
 /** The surface of a window. */
 export const surfaceStyle = (L: Look, radius: number): React.CSSProperties => ({
