@@ -50,7 +50,7 @@ light one dark on a block of the accent), and words already said fade to `--mute
   within ~0.2 s of the word being spoken.
 - Numbers count up in 0.7 s (`power1.out`) from the same moment, with `onUpdate`, never with timers.
   A block behind one has a single width from the first number to the last, the one its widest digits need, so a final
-  number with a "1" has some room to spare: around it in `word`, before the unit in `stack`.
+  number with a "1" has some room to spare: around it in `word`, at the end of the line in `stack`.
 - `word`: the previous keyword leaves in 0.15 s (up and out) just before the next one arrives; the last one stays
   to the end.
 - `stack`: when a keyword enters, the one before it dims to `--muted` (0.3 s), so every earlier line is muted.

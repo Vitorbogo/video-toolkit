@@ -103,33 +103,52 @@ class StylesLint(unittest.TestCase):
             block = self.around(img)[1]
             self.assertIn(self.box(img[block[3] + 4:], MUTED, 8)[1] + 4, range(18, 27))
 
-    def count(self, variant):
-        """One width of the block from the end of its entrance (0.35 s) on: at 17, 20 and 21, and at 9, 10 and
-        11 (in Poppins a "1" is little more than half a "0"). As high as a number that is not
-        counted ("2,1"), so what sets the width takes no height and is not seen."""
-        lines = ["HH"] * (variant == "stack")  # a line above, to align with
+    def count(self, tmp, variant, lines, number, times, unit="horas"):
+        """The last frame of a count, and its block: one from the end of its entrance (0.35 s) on, around the number at
+        each of `times` (in Poppins a "1" is little more than half a "0")."""
         at = len(lines) + 1
+        key = (NUMBER % number).replace("horas", unit)
+        frames = self.key_word(tmp, number, "light", variant, [*lines, key], [*(at + t for t in times), 6])
+        blocks, words = ([self.box(f, color) for f in frames] for color in (ACCENT, INK))
+        for w, b in zip(words, blocks):
+            self.assertLessEqual(abs(b - blocks[-1]).max(), 1, (number, blocks))
+            self.assertTrue((w[:2] > b[:2]).all() and (w[2:] < b[2:]).all(), number)
+        return frames[-1], blocks[-1]
+
+    COUNTS = ("21", (0.4, 0.55)), ("11", (0.4, 0.5))  # at 17, 20 and 21; at 9, 10 and 11
+
+    def test_a_count_in_word(self):
+        """The number in the middle of a block as high as that of one that is not counted ("2,1")."""
         with tempfile.TemporaryDirectory() as tmp:
-            still, = self.key_word(tmp, "still", "light", variant, [*lines, NUMBER % "2,1"], [6])
-            height = self.box(still, ACCENT)[[1, 3]]
-            for number, times in (("21", (0.4, 0.55)), ("11", (0.4, 0.5))):
-                frames = self.key_word(tmp, number, "light", variant, [*lines, NUMBER % number], [*(at + t for t in times), 6])
-                blocks = [self.box(f, ACCENT) for f in frames]
-                for b in blocks: self.assertLessEqual(abs(b - blocks[-1]).max(), 1, (number, blocks))
-                self.assertLessEqual(abs(blocks[-1][[1, 3]] - height).max(), 1, number)
-                words = [self.box(f, INK) for f in frames]
-                for w, b in zip(words, blocks): self.assertTrue((w[:2] > b[:2]).all() and (w[2:] < b[2:]).all(), number)
-                if variant == "word":  # two "4", Poppins' widest digit (0.691 em), and the block's sides, at 280 px
-                    self.assertAlmostEqual(blocks[-1][2] - blocks[-1][0] + 1, 280 * (2 * 0.691 + 2 * 0.12), delta=3)
-                    # the number in the middle
-                    self.assertLessEqual(abs(words[-1][0] - blocks[-1][0] - blocks[-1][2] + words[-1][2]), 12)
-                else:  # it starts where the line above does, and the unit stays where it is
-                    self.assertLessEqual(abs(words[-1][0] - self.box(frames[-1], MUTED, 8)[0]), 8, number)
-                    for w in words: self.assertLessEqual(abs(w[2] - words[-1][2]), 1, number)
+            still, = self.key_word(tmp, "still", "light", "word", [NUMBER % "2,1"], [6])
+            for number, times in self.COUNTS:
+                img, block = self.count(tmp, "word", [], number, times)
+                self.assertLessEqual(abs(block - self.box(still, ACCENT))[[1, 3]].max(), 1, number)
+                # two "4", Poppins' widest digit (0.691 em), and the block's sides, at 280 px
+                self.assertAlmostEqual(block[2] - block[0] + 1, 280 * (2 * 0.691 + 2 * 0.12), delta=3)
+                word = self.box(img, INK)
+                self.assertLessEqual(abs(word[0] - block[0] - block[2] + word[2]), 12)
 
-    def test_a_count_in_word(self): self.count("word")
+    def test_a_count_in_stack(self):
+        """The block is the one of the line written with Poppins' widest digit, "4", for the number and its unit as it is."""
+        with tempfile.TemporaryDirectory() as tmp:
+            widest, = self.key_word(tmp, "widest", "light", "stack", ["HH", "44 em 11 h*"], [6])
+            for number, times in self.COUNTS:
+                block = self.count(tmp, "stack", ["HH"], number, times, "em 11 h")[1]
+                self.assertLessEqual(abs(block - self.box(widest, ACCENT)).max(), 1, number)
 
-    def test_a_count_in_stack(self): self.count("stack")
+    def test_a_counted_line_is_the_line_as_written(self):
+        """In `stack`, first, between two lines and last: once the count ends, the frame is that of the same words with no
+        count, the space before the unit and the lines around included, but for the room at the block's right end."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for at in range(3):
+                written, counted = (self.key_word(tmp, f"{name}{at}", "light", "stack", ["HH"] * at + [key] + ["HH"] * (2 - at), [6])[0]
+                                    for name, key in (("written", "11 horas*"), ("counted", NUMBER % "11")))
+                _, top, right, bottom = self.box(written, ACCENT)
+                differs = (written != counted).any(2)
+                self.assertTrue(differs[top:bottom + 1, right + 1:].any(), at)
+                differs[top:bottom + 1, right:] = False
+                self.assertEqual(differs.sum(), 0, at)
 
     def test_a_full_column_keeps_its_margins(self):
         """Eight lines, the block's own room among them: 60 px above and below, and an "H" starts 0.145 em (10 px) into
