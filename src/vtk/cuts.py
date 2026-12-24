@@ -136,10 +136,11 @@ edit.json (optional; times in seconds in the original recording). Every key is i
                             by render.py with an illustration (--panel, drawn at 1920x1080: no upscaling). The
                             preview stays light; the covers stay 1280x720. Left out: the preset's canvas
   "palette": "graphite"     the video's colors: background, illustrations, hook and captions together (src/vtk/palette.py). A name in presets/palettes/ or, the author's own, in
-                            profile/<author>/palettes/. Set it when the author wants another look than their brand's
-                            for this video; the covers keep the brand. Left out: the preset's background and captions
-                            and the author's brand. render.py and illustration.py refuse an unknown name, a file with
-                            a missing slot or a bad color, and one next to a canvas.bg, subtitles.highlight,
+                            profile/<author>/palettes/. The skill writes it on every new video (palette.ORDER's
+                            first when its author has chosen none); the covers keep the brand. Left out, as on a video
+                            from before: the preset's background and captions and the author's brand. render.py and
+                            illustration.py refuse an unknown name, a file with a missing slot or a bad color, and
+                            one next to a canvas.bg, subtitles.highlight,
                             subtitles.outline_color or (a light one) subtitles.color in the video's own preset.json.
                             cuts.py never reads it
   "derived": {"from": "long-talk", "range": [312.4, 358.1], "pieces": [...], "words": [...], "carried": {...}}  a Short

@@ -214,5 +214,12 @@ class Sheet(unittest.TestCase):
         for name, im in cells: self.assertGreater(share(im, shipped(name)["ground"], 8), 0.2, name)
 
 
+class NewVideo(unittest.TestCase):
+    def test_the_skill_writes_the_neutral_palette_on_a_new_video(self):
+        with open(os.path.join(ROOT, ".claude", "skills", "edit-video", "SKILL.md"), encoding="utf-8") as f: skill = f.read()
+        self.assertEqual(re.findall(r'\{"author": "<slug>", "level": N, "palette": "([\w-]+)"\}', skill), [palette.ORDER[0]])
+        self.assertEqual(sorted(palette.ORDER), sorted(f[:-5] for f in os.listdir(palette.DIR)))
+
+
 if __name__ == "__main__":
     unittest.main()

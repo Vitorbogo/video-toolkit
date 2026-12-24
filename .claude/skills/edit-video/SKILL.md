@@ -15,7 +15,7 @@ The author runs nothing: you run everything and stop at the **review checkpoints
 3. **Edit level:** run `bin/py src/vtk/levels.py` and show its four lines, one per level; propose the one `profile/<author>/brand.md` "Level" gives for that author (none there: 4, the whole flow).
 4. **publish.md**, only at a level where it is optional (level 1: `levels.py`'s `publish.md:` line): whether the author wants it (the cuts of a video someone else publishes may need none). An answer that changes the level settles this one again.
 
-Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.json` (the slug is the folder name `which` prints); the publish.md answer decides steps 4 (`meta.json`) and 8. Then go on to step 2 with the format. **A horizontal video is a long one (`"kind": "long"`): read `long-form.md`, in this folder, now**; it adds to steps 2 to 8. Resuming an edit: the answers are in `edit.json` and `preset.json` (horizontal: read `long-form.md` again; level 1: a `meta.json` means publish.md is wanted; `"derived"` in `edit.json`: read `shorts-from-long.md`); ask only what is missing.
+Write the answers as `{"author": "<slug>", "level": N, "palette": "graphite"}` in `videos/<name>/edit.json` (the slug is the folder name `which` prints; `"palette"`: the author's, step 4, `graphite` when they have chosen none); the publish.md answer decides steps 4 (`meta.json`) and 8. Then go on to step 2 with the format. **A horizontal video is a long one (`"kind": "long"`): read `long-form.md`, in this folder, now**; it adds to steps 2 to 8. Resuming an edit: the answers are in `edit.json` and `preset.json` (horizontal: read `long-form.md` again; level 1: a `meta.json` means publish.md is wanted; `"derived"` in `edit.json`: read `shorts-from-long.md`); ask only what is missing.
 
 **Author profile.** A video belongs to one author, and each author's preferences live in their own folder: `profile/<author>/` below is the folder `authors.py which --name <name>` prints. `"author"` goes in `edit.json` always, even with one profile: with no `"author"`, adding a second profile later leaves the video with none and `which` refuses it. Before step 2, read `profile/<author>/recording.md` (setup, habits on camera, files), `profile/<author>/voice.md` (voice treatment) and `profile/<author>/brand.md` ("Look" for the preset, "Covers" for step 7). Their entries override this skill's defaults; a part the folder lacks means the default. No profile for this author yet: `authors.py new --author <slug>`, then fill it as `profile.example/README.md` says; when it makes a second profile it lists the videos with no `"author"`: set each one's with the author. `which` reports a flat `profile/` (an older clone's single profile): confirm the author's name with them, run `authors.py migrate --author <slug>` (it moves, never deletes) and update the lines it lists.
 
@@ -88,15 +88,18 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
      in each item: `[t, "camera"]`) and run again with `--force`.
    - **L-cuts** (the mirror: the next piece's picture comes in under the last words of the one before), only if
      `profile/<author>/brand.md` uses them: same way, from "L-cut candidates", into `"lcut"`.
-   - **Palette** (`"palette"`: one name for the background, the illustrations, the hook and the captions together;
-     on a light one the captions are dark with a light outline): when the author asks for another look for this video, or `profile/<author>/brand.md` ("Look") names
-     the one they use; otherwise leave it out. The names: `presets/palettes/`, and the author's own in
-     `profile/<author>/palettes/`. 👀 Show a frame before rendering the whole video: a few seconds with the screen in
-     view, `variants.py --name <name> --video RECORDING.mov --range T0,T1 --variants '[{"name": "<palette>"}]'`, and a
-     frame of it. It draws no hook, and a long video's captions only with `"burn_captions": true`: judge a hook on
-     the preview. The author's slides keep their own colors: a dark slide on `light`
-     can clash, and then the choice is theirs (another palette, or an illustration there). The covers keep the
-     author's brand. With an illustration already made: `illustration.py recolor` (skill `illustrations`, Gotchas).
+   - **Palette** (`"palette"`: one name for the background, the illustrations, the hook and the captions together; the
+     covers keep the author's brand). Every new video has one, set before its illustration is made: from the pool in
+     `profile/<author>/brand.md` ("Look"; an older entry naming a single palette is a pool of one). One in the pool:
+     that one. Several: pick one for this video and say why at Review 2, where the author confirms it. No entry:
+     `graphite`, and Review 2 asks. Never propose a `rejected` one. A video already rendered without the key stays
+     without it. Hints to pick by, seen on few videos, so test them:
+     - a light wall behind the author goes well with `light`; a very dark camera doesn't (the caption is then read
+       mostly by its white outline);
+     - on `black`, cards barely stand out from the background: it suits big text and few cards;
+     - `graphite` separates the cards and stays neutral next to a warm camera;
+     - the author's own slide keeps its colors: the palette closest to it, or an illustration in its place.
+     Changed after the illustration was made: `illustration.py recolor` (skill `illustrations`, Gotchas).
    - **Captions off a short** (`"burn_captions": false`): only on the author's request (a short is watched muted).
    **Done when** cuts and captions are approved.
 
@@ -107,7 +110,7 @@ Write the answers as `{"author": "<slug>", "level": N}` in `videos/<name>/edit.j
 
    A finding goes back to `edit.json` in recording time: on the joins sheet, the two times in the row's heading (the time under a tile is final time); on the overview, the "recording" line under the tile.
 
-   👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one, and `render.py`'s `punch-in:` lines (how many joins alternate, which were skipped or refused and why; also in `render_prev/punch.json`). **Done when** the preview is approved; changes go back to `edit.json` (step 4).
+   👀 **Review 2:** give the preview path so it can be watched with headphones, with the time of each J/L-cut (`sfx.py marks` prints them) so the author judges each one, and `render.py`'s `punch-in:` lines (how many joins alternate, which were skipped or refused and why; also in `render_prev/punch.json`). **Palette**, in the same review: no palette entry in `profile/<author>/brand.md` ("Look"): run `palette_sheet.py --name <name>`, look at its image, show it and ask which ones they like and which never to propose; record both (skill `branding`, step 7) and put the one for this video in `"palette"`. None fits: skill `branding`, step 2. If it says no palette shows on this video, don't ask: the next one does. With an entry, only name the palette and why; show the image if they want another. **Done when** the preview is approved; changes go back to `edit.json` (step 4).
 
 6. **Final.** `render.py --name <name> --video RECORDING.mov` (no `--preview`), into `videos/<name>/render`, plus `clean.mp4` (no captions, for the covers) and a long video's `.srt` (`long-form.md`, step 6; a short's on request: `srt.py --name <name>`). Then `postaudio.py --name <name>`: it reads `render/final.mov`, writes `final.mp4` and mixes `sfx.json` when it exists (`--no-sfx` to skip it), after checking it against `plan.json` (a refusal names the cue to fix in `sfx.json`; a duration refusal means `final.mov` came from another plan: render again). **Done when** `postaudio.py` ends with `ok (chain on)` (on the preset's `loudnorm` target, `I`, or the lower one `voice.py` wrote for a noisy recording; peak under its `TP`; `normalization_type=linear`), or with `ok (chain off)` (peak under `TP`; the loudness is the recording's own, no target). The ok line ends with what the final limiter did: `limiter idle`, or `limiter -1.9 dB (true peak in -0.6 dBTP, limit -2.5)`, the most it took off the loudest peak. In chain on the pre-limiter comes before it: `pre-limiter -3.0 dB (peak in -0.5 dBTP, limit -3.5)` (`pre-limiter off` when linear gain needed none; `pre-limiter limit ... (peak in not measured)` for a fixed `pre_limiter`). In chain on the final limiter is usually idle because the pre-limiter already took the peaks down: the total peak reduction is pre-limiter + final limiter, and that total is what compares with chain off, where the final limiter is the only one. In chain off on a phone recording a cut of about 2 dB is normal (it peaks near 0 dBFS); tell the author the figure. A `chain off: ignoring ...` line lists chain settings the preset carries (usually from its base) that off does not use: not an error. Never mix the final by hand: it skips the effects check and the peak check.
 
