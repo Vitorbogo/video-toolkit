@@ -28,7 +28,7 @@ export const planChat = (content: unknown, { w: boxW, h: boxH, margin, duration,
 
   // 44 px text on the vertical panel (882 px wide), 54 px on the 16:9 content box
   const s = Math.min(54, Math.max(44, Math.round(boxW / 20)));
-  const w = Math.min(boxW - 80, s * 20);
+  const w = boxW - 80;
   const m = metrics(s, w);
   const fit = (value: string | undefined, key: string, size: number, max: number) => {
     if (value && measure(value, size) > max) refuse(`"${key}" ("${value}") is ${Math.round(measure(value, size))} px wide, ${Math.round(max)} fit: shorten it`);
@@ -50,7 +50,7 @@ export const planChat = (content: unknown, { w: boxW, h: boxH, margin, duration,
     if (o.from !== 'me' && o.from !== 'them') refuse(`${where}"from" must be "me" or "them"`);
     if (t > duration) refuse(`${where}"at" ${t} is past the illustration's end (${duration} s)`);
     const me = o.from === 'me';
-    const lines = wrap(line, s, measure, me ? m.sentW : m.receivedW);
+    const lines = wrap(line, s, measure, m.textW);
     if (lines.length > MAX_LINES) refuse(`${where}takes ${lines.length} lines, ${MAX_LINES} at most: shorten it`);
     const base = { me, text: line, textW: measure(line, s), lines, width: Math.max(...lines.map((l) => measure(l, s))) };
     const prev = msgs[i - 1];

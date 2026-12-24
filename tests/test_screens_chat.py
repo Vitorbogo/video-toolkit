@@ -29,7 +29,8 @@ def content(*messages, **fields):
     return "window.CONTENT = " + json.dumps({"person": "Ana", "placeholder": "Message", "messages": messages, **fields})
 
 
-THREE_LINES = "Send me the report before the meeting, with the numbers"  # as a "me" on the vertical panel, either way on 16:9
+THREE_LINES = "Send me the report before the meeting, with the numbers"  # on the vertical panel
+THREE_WIDE = THREE_LINES + " of the last month by client"  # on 16:9
 REFUSED = [
     # what is wrong, content.js, what the message has to say (and the box, when it is not VERTICAL)
     ("unknown key", content(them(1), nope=1), 'unknown key "nope"'),
@@ -64,8 +65,8 @@ REFUSED = [
     # pushed out by a later message before it can be read
     ("the opening goes as the window shows", content(*[them(0, t) for t in ("Hi", "Are you there?", "It is down", "Again")], them(0.9)),
      'message 1 ("Hi") has 0 s on screen before message 5 pushes it out, 1 s at least: give message 5 an "at" of 1.9 or later, or shorten or take out a message up to it'),
-    ("the same, 16:9", content(them(0, THREE_LINES), them(0, THREE_LINES), them(0.9)),
-     f'message 1 ("{THREE_LINES}") has 0 s on screen before message 3 pushes it out, 1 s at least: give message 3 an "at" of 1.9 or later', WIDE),
+    ("the same, 16:9", content(them(0, THREE_WIDE), them(0, THREE_WIDE), them(0.9)),
+     f'message 1 ("{THREE_WIDE}") has 0 s on screen before message 3 pushes it out, 1 s at least: give message 3 an "at" of 1.9 or later', WIDE),
     ("the opening goes soon after enter", content(me(0, THREE_LINES), me(1, THREE_LINES), them(4), enter=3), 'before message 3 pushes it out, 1 s at least: give message 3 an "at" of 4.9 or later'),
     ("pushed out by the message with read", content(me(2, THREE_LINES), me(2.67, THREE_LINES), read="Read"), 'has 0.67 s on screen before message 2 pushes it out, 1 s at least: give message 2 an "at" of 3 or later'),
     # `t.helo` for `t.hello`: the key is there, its value is not
@@ -116,7 +117,7 @@ class Refused(unittest.TestCase):
     def test_no_accepted_message_is_pushed_out_before_it_can_be_read(self):
         """A message landing every second or so from 0, over both panels: each one accepted has its second on screen."""
         cases = [({"content": content(*[who(round(k * step, 2), text) for k, who in enumerate((them, me, them, them, me, them, me, me))], **extra), "box": box})
-                 for step in (0.75, 1.03, 1.49, 2.2) for text in ("All good", THREE_LINES) for box in (VERTICAL, WIDE) for extra in ({}, {"enter": 1.6})]
+                 for step in (0.75, 1.03, 1.49, 2.2) for text, box in (("All good", VERTICAL), ("All good", WIDE), (THREE_LINES, VERTICAL), (THREE_WIDE, WIDE)) for extra in ({}, {"enter": 1.6})]
         accepted = 0
         for case, r in zip(cases, run(cases), strict=True):
             if "refused" in r:

@@ -29,7 +29,6 @@ const BORDER = 2;
 /** Every size of the window, from the text size `s` and its width `w`. */
 export const metrics = (s: number, w: number) => {
   const pad = s * 0.9;
-  const face = s * 1.4;
   const headFace = s * 1.9;
   const button = s * 1.5;
   const padX = s * 0.8;
@@ -38,21 +37,19 @@ export const metrics = (s: number, w: number) => {
   const inner = w - BORDER * 2;
   const fieldGap = s * 0.55;
   return {
-    s, w, inner, border: BORDER, pad, face, headFace, button, padX, compH, fieldX, fieldGap,
+    s, w, inner, border: BORDER, pad, headFace, button, padX, compH, fieldX, fieldGap,
     headH: s * 3.2,
     fieldH: s * 1.9,
     lineH: s * 1.3,
     padY: s * 0.45,
     small: MIN_TEXT,
     smallH: MIN_TEXT * 1.4,
-    receivedX: pad + face + s * 0.4,
     dotsW: s * 3,
     /** Between two messages: of the same sender, and where the sender changes. */
     run: s * 0.25,
     turn: s * 0.6,
-    /** Widest line of a received and of a sent message. */
-    receivedW: inner - pad * 2 - face - s * 0.4 - padX * 2,
-    sentW: inner - pad * 2 - s * 1.6 - padX * 2,
+    /** Widest line of a message: short of the other side's edge, so whose it is shows. */
+    textW: inner - pad * 2 - s * 1.6 - padX * 2,
     nameW: inner - pad * 2 - s * 1.1 - headFace - button * 2 - s * 1.5,
     fieldW: inner - pad - fieldX - BORDER * 2 - padX - fieldGap - button - s * 0.2,
   };

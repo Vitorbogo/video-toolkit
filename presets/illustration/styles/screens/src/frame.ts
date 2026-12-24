@@ -22,15 +22,3 @@ export const bezier = (x1: number, y1: number, x2: number, y2: number) => {
     return axis(y1, y2, (lo + hi) / 2);
   };
 };
-
-export type SpringConfig = { damping: number; stiffness: number; mass: number };
-
-/** An underdamped spring from 0 to 1 at `f` frames after its start, solved exactly (no stepping from frame to frame). */
-export const spring = (f: number, { damping, stiffness, mass }: SpringConfig) => {
-  const t = Math.max(0, f) / FPS;
-  const w0 = Math.sqrt(stiffness / mass);
-  const z = damping / (2 * Math.sqrt(stiffness * mass));
-  if (z >= 1) return 1 - Math.exp(-w0 * t) * (1 + w0 * t); // critically damped: the closest without a bounce
-  const wd = w0 * Math.sqrt(1 - z * z);
-  return 1 - Math.exp(-z * w0 * t) * (Math.cos(wd * t) + ((z * w0) / wd) * Math.sin(wd * t));
-};
