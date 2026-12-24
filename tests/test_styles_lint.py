@@ -2,16 +2,25 @@
 (882x850) and the 16:9 canvas (1920x1080) (needs Node and network for npx), and the GSAP version our styles load
 matches the one HyperFrames vendors. For a style drawn by a bundled script: the same frames whatever the order they
 are asked for in, and content it can't show stopping the run; for the chat, the accent of a sent bubble from its first
-frame on. (Its timing, layout and every other refusal: tests/test_screens_chat.py, without a browser.)
+frame on; for the editor and the terminal, the diff's colors under a highlight and the weight of the signs. (Timing, layout and every other refusal: tests/test_screens_chat.py and
+tests/test_screens_code.py, without a browser.)
 
     VTK_HF_TESTS=1 bin/test tests.test_styles_lint -v
 """
 import glob, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import screens_node
 from vtk import brand, illustration, preset
 
 PRESETS = [os.path.join(illustration.ROOT, "presets", n + ".json") for n in ("tiktok-vertical", "youtube-horizontal")]
+# seconds of each bundled variant's example with something moving, no two alike
+MOVING = {
+    "screens-chat": [1.2, 2.15, 4.8, 5.35, 9.4],  # typing, a bubble on its way, dots, one widening, text wiping in
+    "screens-code": [1.77, 3.9, 5.84, 5.94, 9],  # a highlight growing, one going, room for a line, a change, typing
+    "screens-terminal": [1.2, 2.74, 4.55, 7.6, 9.14],  # typing, an error, a line, typing again, a success
+}
 
 
 @unittest.skipUnless(os.environ.get("VTK_HF_TESTS") == "1" and shutil.which("npx"),
@@ -54,9 +63,9 @@ class StylesLint(unittest.TestCase):
                               cwd=project, capture_output=True, text=True)
 
     def test_frames_do_not_depend_on_the_order_asked_for(self):
-        times = [1.2, 2.15, 4.8, 5.35, 9.4]  # chat: typing, a bubble on its way, dots, one widening, text wiping in
         with tempfile.TemporaryDirectory() as tmp:
             for name, project in self.bundled(tmp):
+                times = MOVING[name]
                 shots = []
                 for order in (times, [times[i] for i in (4, 1, 3, 0, 2)]):
                     out = os.path.join(tmp, name, f"shots{len(shots)}")
@@ -114,6 +123,80 @@ class StylesLint(unittest.TestCase):
         self.assertGreater(area[-1], 15000)
         for t, n in zip(times[1:], area[1:]):
             self.assertGreater(n, 0.9 * area[-1], f"{t}s: {n} px of accent, {area[-1]} once landed")
+
+    def shot(self, tmp, variant, content, t):
+        """(pixels at `t`, plan) of `content` (a dict) in `variant`, on the vertical panel."""
+        from PIL import Image
+        import numpy as np
+        js, project = "window.CONTENT = " + json.dumps(content), os.path.join(tmp, variant, "illustration")
+        illustration.scaffold(project, "screens", variant, 12, brand.load("/nonexistent.json"), "#141B2D",
+                              illustration.panel_of(preset.load(PRESETS[0])))
+        with open(os.path.join(project, "content.js"), "w", encoding="utf-8") as f:
+            f.write(js)
+        r = self.snapshot(project, [t], os.path.join(tmp, variant, "shots"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        path, = glob.glob(os.path.join(tmp, variant, "shots", f"frame-*-at-{t:g}s.png"))
+        plan, = screens_node.run("screens_code.mjs", [{"variant": variant, "content": js, "box": {**screens_node.VERTICAL, "duration": 12}}])
+        return np.asarray(Image.open(path).convert("RGB")).astype(float), plan["plan"]
+
+    def ink(self, a):
+        """How much of each pixel is drawn, 0 to 1: its distance from the top left one, the farthest being 1."""
+        d = abs(a - a[0, 0]).max(-1)
+        return d / d.max()
+
+    def row(self, a, p, i, x, w):
+        """Row `i` of a plan's window, `w` px from `x` (both from the text area's left)."""
+        top = round(p["y"] + 2 + p["win"]["headH"] + p["m"]["padY"] + i * p["m"]["lineH"])
+        left = round(p["win"]["x"] + 2 + x)
+        return a[top + 4:top + p["m"]["lineH"] - 4, left:left + round(w)]
+
+    def test_the_editor_keeps_its_diff_colors_and_draws_heavy_signs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, p = self.shot(tmp, "code", {"file": "a.ts", "code": "one\ntwo\nthree", "steps": [
+                {"at": 2, "remove": "two", "add": "2"}, {"at": 4, "mark": "one", "through": "three"}]}, 5)
+        m = p["m"]
+        plain, removed, added, last = [self.row(a, p, i, p["win"]["inner"] - 60, 20)[5, 5] for i in range(4)]
+        self.assertGreater(removed[0], removed[1] + 20)  # still red, and still green, between two highlighted lines
+        self.assertGreater(added[1], added[0] + 20)
+        self.assertEqual(plain.tolist(), last.tolist())
+        bars = [self.row(a, p, i, 0, 4)[5, 1].tolist() for i in range(4)]
+        self.assertEqual(bars, [bars[0]] * 4)
+        self.assertNotEqual(bars[0], plain.tolist())
+        minus = self.ink(self.row(a, p, 1, m["signX"], m["cell"]))
+        self.assertGreater(minus.sum(0).max(), 0.1 * m["s"])  # as thick as the font's strokes
+        self.assertGreater(minus.sum(1).max(), 0.5 * m["s"])
+        # the tab: its icon level with the menu's dots
+        head = a[round(p["y"]) + 8:round(p["y"] + p["win"]["headH"]) - 4]
+        icon, dots = [self.ink(head[:, round(x):round(x) + w]).sum(1) for x, w in (
+            (p["win"]["x"] + 2 + p["win"]["headPad"], 42), (p["win"]["x"] + p["win"]["w"] - p["win"]["headPad"] * 0.8 - 44, 42))]
+        middle = [(v.nonzero()[0].min() + v.nonzero()[0].max()) / 2 for v in ((icon > 1) * icon, (dots > 1) * dots)]
+        self.assertAlmostEqual(*middle, delta=1)
+
+    def test_a_highlight_takes_the_color_of_its_tone(self):
+        steps = [{"at": 1 + 2 * i, "mark": m, **t} for i, (m, t) in enumerate((("one", {"tone": "bad"}), ("two", {"tone": "good"}), ("three", {})))]
+        for i, (step, high, low) in enumerate(zip(steps, (0, 1, 2), (1, 0, 0))):  # red, green, the neutral ground's blue
+            with tempfile.TemporaryDirectory() as tmp:
+                a, p = self.shot(tmp, "code", {"file": "a.ts", "code": "one\ntwo\nthree", "steps": steps}, step["at"] + 1)
+            fill, bar = self.row(a, p, i, p["win"]["inner"] - 60, 20)[5, 5], self.row(a, p, i, 0, 4)[5, 1]
+            self.assertGreater(fill[high], fill[low] + 20, step)
+            if "tone" in step:
+                self.assertGreater(bar[high], bar[low] + 80, step)
+
+    def test_the_terminal_draws_heavy_marks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, p = self.shot(tmp, "terminal", {"title": "a", "lines": [{"at": 1, "error": "a"}, {"at": 2, "ok": "b"}]}, 4)
+        m = p["m"]
+        size = 0.9 * m["s"]
+        for i, drawn in enumerate((2 * 12 * 2 ** .5, 16 * 2 ** .5)):  # their paths' lengths, of 24: x, and check
+            area = self.ink(self.row(a, p, i, m["pad"] - 4, m["cell"] + 8)).sum()
+            self.assertGreater(area / (drawn / 24 * size), 0.1 * m["s"], i)
+
+    def test_the_terminal_prints_nothing_while_its_command_is_typed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, p = self.shot(tmp, "terminal", {"title": "a", "lines": [{"at": 2, "run": "aaaa"}, {"at": 2, "print": "aaaa"}]}, 1.9)
+        command, output = [self.row(a, p, i, p["m"]["pad"], 6 * p["m"]["cell"]) for i in (0, 1)]
+        self.assertGreater(command.std((0, 1)).max(), 5)
+        self.assertEqual(output.std((0, 1)).max(), 0)
 
     def test_gsap_matches_hyperframes(self):
         hf_version = illustration.HF[1].split("@", 1)[1]

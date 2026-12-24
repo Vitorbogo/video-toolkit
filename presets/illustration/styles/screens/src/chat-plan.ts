@@ -2,6 +2,7 @@
 // not be seen, or not for long enough to read, is refused here: no frame shows that a message is missing.
 import { born, clearOf, layout, metrics, type Msg, READ_AFTER, TRAVEL } from './cinetic/thread.ts';
 import { typingTimes } from './cinetic/type.ts';
+import { HOLD, sec, seconds, stay, text } from './checks.ts';
 import { FPS, frames } from './frame.ts';
 import { type Box, fields, MIN_TEXT, refuse, wrap } from './stage.ts';
 
@@ -15,20 +16,6 @@ const MIN_LEAD = 6;
 const DOTS = 27;
 /** Characters a second in the composer when there is time; faster when there is not. */
 const CPS = 17;
-/** The least frames a message, or `read`, stays before the window or the video goes, or a later message pushes it out. */
-const HOLD = 30;
-
-const text = (o: Record<string, any>, k: string, where: string): string | undefined => {
-  if (o[k] === undefined) return undefined;
-  if (typeof o[k] !== 'string' || !o[k].trim()) refuse(`${where}"${k}" must be a text`);
-  return o[k].trim().replace(/\s+/g, ' '); // a line break would spill out of the composer
-};
-const seconds = (o: Record<string, any>, k: string, where: string): number | undefined => {
-  if (o[k] !== undefined && !(Number.isFinite(o[k]) && o[k] >= 0)) refuse(`${where}"${k}" must be a number of seconds, 0 or more`);
-  return o[k];
-};
-/** A frame as the seconds to write in content.js: rounded down, or up. */
-const sec = (f: number, round = Math.floor) => String(round((f / FPS) * 100 + (round === Math.floor ? 1e-6 : -1e-6)) / 100);
 
 export const planChat = (content: unknown, { w: boxW, h: boxH, margin, duration, measure }: Box) => {
   const c = fields(content, 'CONTENT', ['person', 'placeholder', 'messages'], ['avatar', 'status', 'typing', 'day', 'read', 'enter', 'leave']);
@@ -36,16 +23,8 @@ export const planChat = (content: unknown, { w: boxW, h: boxH, margin, duration,
   const avatar = c.avatar ?? 'user';
   if (!AVATARS.includes(avatar)) refuse(`"avatar" must be one of ${AVATARS.join(', ')}`);
   if (typing && !status) refuse('"typing" shows in the place of "status": add "status", or take "typing" out');
-  const enter = seconds(c, 'enter', '') ?? 0;
-  const leave = seconds(c, 'leave', '');
+  const { enter, leave, end, until, later } = stay(c, duration);
   if (!Array.isArray(c.messages) || !c.messages.length) refuse('"messages" needs at least one message');
-
-  // what is on screen goes at `end`: with the window, or with the video
-  if (leave !== undefined && leave >= duration) refuse(`"leave" ${leave} is not before the illustration's end (${duration} s): take it out for a window that stays`);
-  const end = frames(leave ?? duration);
-  const until = leave === undefined ? `the illustration ends (${duration} s)` : `"leave" (${leave})`;
-  const later = leave === undefined ? '' : ', or a later "leave"';
-  if (frames(enter) + HOLD > end) refuse(`"enter" ${enter} is less than ${HOLD / FPS} s before ${until}, too late to be read: ${sec(end - HOLD)} at the latest${later}`);
 
   // 44 px text on the vertical panel (882 px wide), 54 px on the 16:9 content box
   const s = Math.min(54, Math.max(44, Math.round(boxW / 20)));

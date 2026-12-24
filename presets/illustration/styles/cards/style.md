@@ -13,7 +13,7 @@ danger for error or anger.
 ## Doesn't fit
 
 - Abstract ideas with no object to show.
-- A conversation in a chat window: use `screens`.
+- A conversation in a chat window, code or a terminal: use `screens`.
 - Long text: the burned-in captions already show every word.
 
 ## Structure

@@ -6,9 +6,9 @@ export const brandLook = (): Look => {
   const css = getComputedStyle(document.documentElement);
   const slot = (name: string) => css.getPropertyValue(`--${name}`).trim();
   return {
-    surface: slot('surface'), ink: slot('ink'), muted: slot('muted'), line: slot('line'), success: slot('success'),
+    surface: slot('surface'), ink: slot('ink'), muted: slot('muted'), line: slot('line'), success: slot('success'), danger: slot('danger'),
     accent: slot('accent'), accentInk: slot('accent-ink'),
     fill: mixColor(slot('surface'), slot('muted'), 0.24),
-    font: '"brand-text"',
+    font: '"brand-text"', code: '"screens-code"',
   };
 };

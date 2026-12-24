@@ -108,11 +108,24 @@ class Catalog(unittest.TestCase):
             self.assertIsNone(re.search(r"(?i)\b(?:rgba?|hsla?)\(", html), s)
 
     def test_fonts_only_brand(self):
+        """The brand's two, or one of the style's own: declared from its assets/, its licence there and on record."""
+        notices = read(ROOT, "THIRD_PARTY_LICENSES.md")
         for s in self.each():
             html = read(STYLES, s, "example.html")
+            own = {}
+            for face in re.findall(r"@font-face\s*\{([^}]*)\}", html):
+                family, = re.findall(r"font-family:\s*([^;]+)", face)
+                own[family.strip()], = re.findall(r'url\("(assets/[^"]+)"\)', face)
+            for f in own.values():
+                self.assertTrue(os.path.isfile(os.path.join(STYLES, s, f)), f)
+                path = "/".join((illustration.STYLES_DIR, s, f)).replace(os.sep, "/")
+                self.assertIn(f"`{path}`", notices)
+                licence, = re.findall(rf"(?s)`{re.escape(path)}`.*?`(presets/[^`]*OFL[^`]*)`", notices)[:1]
+                self.assertTrue(os.path.isfile(os.path.join(ROOT, licence)), licence)
+            html = re.sub(r"@font-face\s*\{[^}]*\}", "", html)
             for v in re.findall(r"font-family:\s*([^;}]+)", html):
                 v = v.strip()
-                self.assertTrue(v in ('"brand-title"', '"brand-text"') or v.startswith("var("),
+                self.assertTrue(v in ('"brand-title"', '"brand-text"', *own) or v.startswith("var("),
                                 f"{s}: {v}")
 
     def test_deterministic(self):

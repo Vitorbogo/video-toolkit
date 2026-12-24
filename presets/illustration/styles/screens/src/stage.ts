@@ -9,8 +9,9 @@ export const MIN_TEXT = 40;
 /** Width (px) of one line of text at a size (px), in the brand's font. */
 export type Measure = (text: string, size: number) => number;
 
-/** `w`, `h`: the content box (px). `margin`: px to leave free above and below. `duration`: seconds. */
-export type Box = { w: number; h: number; margin: number; duration: number; measure: Measure };
+/** `w`, `h`: the content box (px). `margin`: px to leave free above and below. `duration`: seconds. `code`: the
+ * ruler of the monospaced font. */
+export type Box = { w: number; h: number; margin: number; duration: number; measure: Measure; code: Measure };
 export type Stage = Box & { L: Look };
 
 /** A variant: window.CONTENT checked and laid out. `instants`: seconds at which, together, everything has shown. */
@@ -21,9 +22,12 @@ export const refuse = (why: string): never => {
   throw new Error(`content.js: ${why}`);
 };
 
-/** What content.js left in `win`: nothing when the browser could not read the file. */
-export const contentOf = (win: { CONTENT?: unknown }) =>
-  win.CONTENT === undefined ? refuse('the file did not load: look for an unescaped quote in a text, or a missing comma (it must set window.CONTENT)') : win.CONTENT;
+/** What content.js left in `win`: nothing when the browser could not read the file. `variant`: `code` is the one
+ * written between backticks. */
+export const contentOf = (win: { CONTENT?: unknown }, variant?: string) => {
+  const ticks = variant === 'code' ? ', an unescaped backtick or ${ in the code (write \\` and \\${)' : '';
+  return win.CONTENT === undefined ? refuse(`the file did not load: look for an unescaped quote in a text${ticks}, or a missing comma (it must set window.CONTENT)`) : win.CONTENT;
+};
 
 /** `value` as an object holding every `required` key and no key outside `required` and `optional`. */
 export const fields = (value: unknown, where: string, required: string[], optional: string[] = []): Record<string, any> => {
@@ -49,11 +53,14 @@ const greedy = (words: string[], width: (text: string) => number, max: number) =
   return lines;
 };
 
+/** `text` broken at its spaces, each line filled before the next one starts, as a terminal does. */
+export const fill = (text: string, size: number, measure: Measure, max: number) => greedy(text.split(' '), (line) => measure(line, size), max);
+
 /** `text` broken at its spaces into as few lines as fit in `max`, evened out so the last one is not a lone word.
  * Refused when one word alone is wider. */
 export const wrap = (text: string, size: number, measure: Measure, max: number) => {
-  const words = text.split(' ');
   const width = (line: string) => measure(line, size);
+  const words = text.split(' ');
   const widest = Math.max(...words.map(width));
   if (widest > max) refuse(`"${text}" has a word wider than its line: shorten it`);
   let lines = greedy(words, width, max);

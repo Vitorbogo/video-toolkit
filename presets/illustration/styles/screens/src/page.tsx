@@ -4,12 +4,15 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { chat } from './chat';
+import { CODE_WEIGHT } from './cinetic/shared';
 import { FrameCtx } from './clock';
+import { code } from './code';
 import { frames } from './frame';
 import { brandLook } from './look';
 import { checkSizes, contentOf, type Measure, MIN_TEXT, type Screen } from './stage';
+import { terminal } from './terminal';
 
-const SCREENS: Record<string, Screen> = { chat };
+const SCREENS: Record<string, Screen> = { chat, code, terminal };
 /** Free space (px) above and below a window on a panel without a camera over it. */
 const MARGIN = 30;
 
@@ -29,10 +32,10 @@ const shown = () => {
   return out;
 };
 
-const ruler = (font: string): Measure => {
+const ruler = (font: string, weight = 700): Measure => {
   const ctx = document.createElement('canvas').getContext('2d')!;
   return (text, size) => {
-    ctx.font = `700 ${size}px ${font}`;
+    ctx.font = `${weight} ${size}px ${font}`;
     return ctx.measureText(text).width;
   };
 };
@@ -45,10 +48,14 @@ const margin = () => {
 };
 
 const setUp = async () => {
-  await Promise.all(['brand-text', 'brand-title'].map((f) => document.fonts.load(`700 ${MIN_TEXT}px "${f}"`)));
   const L = brandLook();
-  const screen = SCREENS[root.dataset.variant!](contentOf(window as { CONTENT?: unknown }), {
-    L, w: mount.clientWidth, h: mount.clientHeight, margin: margin(), duration: Number(root.dataset.duration), measure: ruler(L.font),
+  // measured before it is there, text would be laid out for another font
+  for (const f of [`700 ${MIN_TEXT}px ${L.font}`, `${CODE_WEIGHT} ${MIN_TEXT}px ${L.code}`]) {
+    if (!(await document.fonts.load(f)).length) throw new Error(`screens: no @font-face for ${f}`);
+  }
+  const variant = root.dataset.variant!;
+  const screen = SCREENS[variant](contentOf(window as { CONTENT?: unknown }, variant), {
+    L, w: mount.clientWidth, h: mount.clientHeight, margin: margin(), duration: Number(root.dataset.duration), measure: ruler(L.font), code: ruler(L.code, CODE_WEIGHT),
   });
   view = screen.view;
   for (const t of screen.instants) {
